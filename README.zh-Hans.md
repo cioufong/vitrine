@@ -220,7 +220,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。
 - 加密的虚拟机磁盘：每台虚拟机一个加密的 APFS sparse bundle，密钥存放在钥匙串中并由触控 ID 保护；停止中的虚拟机磁盘无法读取，解锁前也无法启动（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
-- 一键安装 Ubuntu 和 Fedora 桌面，与现有的 Debian 13 Xfce 并列。
+- 一键安装 Ubuntu 和 Fedora 桌面，与现有的 Debian 13 Xfce 并列。和 Debian 镜像一样，按需下载并显示进度条，不内置于应用，因此安装包保持小巧。
 - AI 代理（MCP）：以文本读取客户机屏幕，通过 OCR 或无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
 - 通过客户机代理而非 SSH 执行命令和复制文件（目前 MCP 的 `exec`、`push_file`、`pull_file` 需要客户机的 SSH 服务器），作为 Packer 和 Vagrant 集成的基础。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。

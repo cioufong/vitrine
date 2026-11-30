@@ -314,7 +314,8 @@ and scripted agents; they never boot guests.
 - Encrypted VM disks: an encrypted APFS sparse bundle per VM, its key in the Keychain behind
   Touch ID, so a stopped VM's disks can't be read and it can't start until you unlock it ([#4](https://github.com/cioufong/vitrine/issues/4)).
 - Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
-- One-click Ubuntu and Fedora desktops, alongside the Debian 13 Xfce one.
+- One-click Ubuntu and Fedora desktops, alongside the Debian 13 Xfce one. Like the Debian image, they
+  are downloaded on demand with a progress bar and never bundled in the app, so the download stays small.
 - AI agents (MCP): read a guest screen as text, through OCR or accessibility trees (AT-SPI on Linux,
   UI Automation on Windows); command jobs that survive disconnects and agent restarts; throwaway
   sandbox VMs with offline or allow-listed networking.

@@ -306,7 +306,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 加密的虛擬機器磁碟：每台虛擬機器一個加密的 APFS sparse bundle，金鑰存在鑰匙圈並以 Touch ID 保護；
   停止中的虛擬機器磁碟無法讀取，解鎖前也無法啟動（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客體系統：接收拖放到虛擬機器視窗的檔案（macOS 與 Windows 客體系統已支援）。
-- 一鍵安裝 Ubuntu 與 Fedora 桌面，與現有的 Debian 13 Xfce 並列。
+- 一鍵安裝 Ubuntu 與 Fedora 桌面，與現有的 Debian 13 Xfce 並列。和 Debian 映像一樣，按需下載並顯示進度列，不內建於 App，因此安裝包維持小巧。
 - AI agent（MCP）：以文字讀取客體系統畫面，透過 OCR 或無障礙樹（Linux 的 AT-SPI、Windows 的
   UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
 - 透過客體系統 agent 而非 SSH 執行指令與複製檔案（目前 MCP 的 `exec`、`push_file`、`pull_file` 需要客體系統的 SSH 伺服器），作為 Packer 與 Vagrant 整合的基礎。
