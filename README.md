@@ -293,12 +293,16 @@ and scripted agents; they never boot guests.
 - Windows: resolution that follows the window or seamless screen — the stock viogpudo driver only
   offers a fixed list of standard modes (640×480 … 5120×2160), so arbitrary sizes need a custom-mode
   driver or agent-side closest-mode selection; faster installer
-  media than USB mass storage; Windows acceptance runs with Secure Boot on; drag-and-drop into
-  Linux guests.
+  media than USB mass storage; Windows acceptance runs with Secure Boot on.
 - Secure Boot on Arm guests (Homebrew's QEMU ships no Arm firmware with Secure Boot) and a populated
   revocation list (dbx; currently empty).
 - Linux 3D acceleration: QEMU + virglrenderer/ANGLE child process or libkrun Venus —
   [docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md).
+- Windows 3D acceleration: an OpenGL driver on top of Metal, so CAD, GIS and similar applications in
+  Windows guests don't fall back to a 2D display.
+- Apple's Scalable Matrix Extension (SME) in Linux and Windows guests on M4 and later Macs, for local
+  AI inference and other matrix-heavy work. Whether Virtualization.framework and QEMU can expose it
+  still needs to be checked.
 - Guest menu bar in seamless mode; dragging files from guest to host.
 - Networking: a bridged run through the installed root helper on more Macs; a headless Linux agent
   mode so servers without X report their address.
@@ -309,6 +313,22 @@ and scripted agents; they never boot guests.
 - Bluetooth: guest-side advertising and peripheral role, L2CAP channels, more devices tested.
 - Encrypted VM disks: an encrypted APFS sparse bundle per VM, its key in the Keychain behind
   Touch ID, so a stopped VM's disks can't be read and it can't start until you unlock it ([#4](https://github.com/cioufong/vitrine/issues/4)).
+- Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
+- One-click Ubuntu and Fedora desktops, alongside the Debian 13 Xfce one.
+- AI agents (MCP): read a guest screen as text, through OCR or accessibility trees (AT-SPI on Linux,
+  UI Automation on Windows); command jobs that survive disconnects and agent restarts; throwaway
+  sandbox VMs with offline or allow-listed networking.
+- Command execution and file copy over the guest agent instead of SSH (MCP `exec`, `push_file` and
+  `pull_file` need the guest's SSH server today), as the base for Packer and Vagrant integrations.
+- Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
+- Distribution: in-app update checks, and a Homebrew cask alongside the download from the releases page.
+- Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,
+  which macOS guests already have.
+- Backup and restore: export a VM or snapshot as a single portable file, and incremental backups.
+- Export to other formats, the reverse of the importers.
+- Templates for every guest type, not only Windows: install once, create many.
+- Start VMs at login, and scheduled start and stop.
+- Per-VM resource limits and alerts for CPU, memory and disk; the status bar only shows usage today.
 
 ## License
 

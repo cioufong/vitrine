@@ -208,15 +208,29 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 ## 路线图
 
 - Windows x64 模拟：提升速度，并在更多主机／ISO 配置上重复验收；“一次安装”模板以及在主机上应用 install.wim 仍是可能的后续工作。
-- Windows：分辨率跟随窗口或无缝模式屏幕——自带的 viogpudo 驱动程序只提供一组固定的标准模式（640×480 … 5120×2160），因此任意尺寸需要支持自定义模式的驱动程序，或在代理端选择最接近的模式；比 USB 大容量存储更快的安装介质；在开启安全启动的情况下进行 Windows 验收运行；拖放文件到 Linux 客户机。
+- Windows：分辨率跟随窗口或无缝模式屏幕——自带的 viogpudo 驱动程序只提供一组固定的标准模式（640×480 … 5120×2160），因此任意尺寸需要支持自定义模式的驱动程序，或在代理端选择最接近的模式；比 USB 大容量存储更快的安装介质；在开启安全启动的情况下进行 Windows 验收运行。
 - Arm 客户机的安全启动（Homebrew 的 QEMU 未附带支持安全启动的 Arm 固件），以及已填充的吊销列表（dbx；目前为空）。
 - Linux 3D 加速：QEMU＋virglrenderer/ANGLE 子进程或 libkrun Venus——[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)。
+- Windows 3D 加速：基于 Metal 的 OpenGL 驱动程序，让 Windows 客户机中的 CAD、GIS 等应用程序不必退回 2D 显示。
+- 在 M4 及更新的 Mac 上，让 Linux 和 Windows 客户机使用 Apple 的 Scalable Matrix Extension（SME），用于本地 AI 推理等大量矩阵运算。Virtualization.framework 和 QEMU 能否提供，仍待确认。
 - 无缝模式下的客户机菜单栏；从客户机向主机拖动文件。
 - 网络：在更多 Mac 上通过已安装的 root 辅助程序进行桥接运行；无头 Linux 代理模式，让没有 X 的服务器也能报告其地址。
 - 更广泛的 USB 直通验收测试；VZ 物理 USB 和 VZ 自带的桥接网络需要受限权限（entitlement），因此只能在由团队签名的构建中使用（[docs/signing.md](docs/signing.md)）。
 - 在 Windows 11 上测试 Windows 客户机摄像头；用团队签名的代理端到端测试 macOS 客户机摄像头。
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。
 - 加密的虚拟机磁盘：每台虚拟机一个加密的 APFS sparse bundle，密钥存放在钥匙串中并由触控 ID 保护；停止中的虚拟机磁盘无法读取，解锁前也无法启动（[#4](https://github.com/cioufong/vitrine/issues/4)）。
+- Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
+- 一键安装 Ubuntu 和 Fedora 桌面，与现有的 Debian 13 Xfce 并列。
+- AI 代理（MCP）：以文本读取客户机屏幕，通过 OCR 或无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
+- 通过客户机代理而非 SSH 执行命令和复制文件（目前 MCP 的 `exec`、`push_file`、`pull_file` 需要客户机的 SSH 服务器），作为 Packer 和 Vagrant 集成的基础。
+- 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
+- 分发：应用内检查更新，并在发布页面下载之外提供 Homebrew cask。
+- Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
+- 备份与还原：把虚拟机或快照导出为单个可移植文件，以及增量备份。
+- 导出为其他格式，与导入功能相对应。
+- 所有客户机类型都支持模板，不只 Windows：安装一次，创建多台。
+- 登录时自动启动虚拟机，以及定时启动和停止。
+- 每台虚拟机的 CPU、内存和磁盘资源上限与警报；目前状态栏只显示用量。
 
 ## 许可证
 

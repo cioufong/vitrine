@@ -287,12 +287,15 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - Windows：跟隨視窗或無縫畫面變動的解析度——內建的 viogpudo 驅動程式只提供
   固定的一組標準模式（640×480 … 5120×2160），因此任意尺寸需要支援自訂模式的
   驅動程式，或由 agent 端選擇最接近的模式；比 USB 大量儲存裝置更快的安裝
-  媒體；在開啟 Secure Boot 的情況下進行 Windows 驗收；拖放檔案到
-  Linux 客體系統。
+  媒體；在開啟 Secure Boot 的情況下進行 Windows 驗收。
 - Arm 客體系統的 Secure Boot（Homebrew 的 QEMU 沒有附帶支援 Secure Boot 的 Arm 韌體），以及填入內容的
   撤銷清單（dbx；目前為空）。
 - Linux 3D 加速：QEMU＋virglrenderer/ANGLE 子行程，或 libkrun Venus——
   [docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)。
+- Windows 3D 加速：以 Metal 為基礎的 OpenGL 驅動程式，讓 Windows 客體系統中的 CAD、GIS 等應用程式
+  不必退回 2D 顯示。
+- 在 M4 及更新的 Mac 上，讓 Linux 與 Windows 客體系統使用 Apple 的 Scalable Matrix Extension（SME），
+  用於本機 AI 推論等大量矩陣運算。Virtualization.framework 與 QEMU 能否提供，仍待確認。
 - 無縫模式中的客體系統選單列；從客體系統把檔案拖到主機。
 - 網路：在更多台 Mac 上透過已安裝的 root 輔助程式測試橋接執行；無介面的 Linux agent
   模式，讓沒有 X 的伺服器也能回報其位址。
@@ -302,6 +305,19 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 藍牙：客體系統端的廣播與周邊裝置角色、L2CAP 通道、測試更多裝置。
 - 加密的虛擬機器磁碟：每台虛擬機器一個加密的 APFS sparse bundle，金鑰存在鑰匙圈並以 Touch ID 保護；
   停止中的虛擬機器磁碟無法讀取，解鎖前也無法啟動（[#4](https://github.com/cioufong/vitrine/issues/4)）。
+- Linux 客體系統：接收拖放到虛擬機器視窗的檔案（macOS 與 Windows 客體系統已支援）。
+- 一鍵安裝 Ubuntu 與 Fedora 桌面，與現有的 Debian 13 Xfce 並列。
+- AI agent（MCP）：以文字讀取客體系統畫面，透過 OCR 或無障礙樹（Linux 的 AT-SPI、Windows 的
+  UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
+- 透過客體系統 agent 而非 SSH 執行指令與複製檔案（目前 MCP 的 `exec`、`push_file`、`pull_file` 需要客體系統的 SSH 伺服器），作為 Packer 與 Vagrant 整合的基礎。
+- 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
+- 發佈：App 內檢查更新，並在發佈頁面下載之外提供 Homebrew cask。
+- Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼簿支援 RTF 與 HTML（macOS 客體系統已支援）。
+- 備份與還原：把虛擬機器或快照匯出成單一可攜檔案，以及增量備份。
+- 匯出成其他格式，與匯入功能相對應。
+- 所有客體系統類型都支援範本，不只 Windows：安裝一次，建立多台。
+- 登入時自動啟動虛擬機器，以及排程啟動與停止。
+- 每台虛擬機器的 CPU、記憶體與磁碟資源上限與警示；目前狀態列只顯示用量。
 
 ## 授權
 
