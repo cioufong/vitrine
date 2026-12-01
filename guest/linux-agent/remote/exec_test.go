@@ -113,3 +113,13 @@ func TestExecStartFailure(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 }
+
+// cmd.exe strips the first and last quote of a /c line with more than two, so
+// a quoted program plus a quoted argument only survives inside outer quotes.
+func TestWindowsCmdLineKeepsQuotes(t *testing.T) {
+	got := windowsCmdLine(`"C:\Program Files\Git\bin\git.exe" -C "C:\my repo" status`)
+	want := `cmd.exe /s /c ""C:\Program Files\Git\bin\git.exe" -C "C:\my repo" status"`
+	if got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}

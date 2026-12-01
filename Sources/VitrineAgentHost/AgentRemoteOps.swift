@@ -85,6 +85,14 @@ public final class AgentRemoteOps {
         try send(.filePush(FilePush(id: id, path: guestPath, name: h.name, kind: h.kind, size: h.size, mode: h.mode)))
         let deadline = watchdog(id, op, after: transferTimeout)
         defer { deadline.cancel() }
+        do { try await pushChunks(id, op, sender) } catch {
+            // Failed on this side (unreadable source, tar error): the guest drops its partial copy.
+            if !(error is RemoteOpsError) { _ = session.send(.remoteCancel(RemoteCancel(id: id))) }
+            throw error
+        }
+    }
+
+    private func pushChunks(_ id: UInt32, _ op: Op, _ sender: FileSender) async throws {
         var acked: Int64 = -1, sent: Int64 = 0, lastSent = false
         func absorb(_ m: AgentMessage) throws -> Bool {
             switch m {

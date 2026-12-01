@@ -141,6 +141,25 @@ final class AgentRemoteOpsTests: XCTestCase {
         }
     }
 
+    /// A push that fails on the Mac side (here: an unreadable file in the folder) tells the guest to
+    /// stop, so it drops its partial copy and frees the transfer.
+    func testPushFailureOnHostCancelsGuest() async throws {
+        let g = ScriptedGuest(capabilities: ["fileCopy"])
+        g.onMessage = { m in if case .fileChunk(let c) = m { g.send(.fileAck(FileAck(id: c.id, seq: c.seq))) } }
+        try await g.waitReady()
+        let dir = tmp.appendingPathComponent("tree")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let locked = dir.appendingPathComponent("locked")
+        try Data("secret".utf8).write(to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+        let ops = AgentRemoteOps(session: g.session)
+        do { try await ops.push(dir, to: "/tmp"); XCTFail("no error") } catch {}
+        try await Task.sleep(nanoseconds: 200_000_000)
+        guard case .filePush(let p)? = g.received.first else { return XCTFail("no push") }
+        XCTAssertTrue(g.received.contains(.remoteCancel(RemoteCancel(id: p.id))), "guest not told to stop")
+    }
+
     func testPullWritesIntoFolder() async throws {
         let g = ScriptedGuest(capabilities: ["fileCopy"])
         let src = tmp.appendingPathComponent("guest-file.txt")

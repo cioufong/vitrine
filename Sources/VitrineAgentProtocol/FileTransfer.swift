@@ -215,13 +215,13 @@ public enum TarExtractor {
             offset += 512
             let type = block[156]
             var size = paxSize ?? number(block.subdata(in: 124..<136))
-            guard size >= 0, offset + size <= data.count else { throw fail("truncated archive") }
+            guard size >= 0, size <= data.count - offset else { throw fail("truncated archive") }
             let body = data.subdata(in: offset..<(offset + size))
             offset += (size + 511) / 512 * 512
             switch type {
             case UInt8(ascii: "x"):
                 let records = pax(body)
-                paxPath = records["path"]; paxLink = records["linkpath"]; paxSize = records["size"].flatMap(Int.init)
+                paxPath = records["path"]; paxLink = records["linkpath"]; paxSize = records["size"].map { Int($0) ?? -1 }
                 continue
             case UInt8(ascii: "g"): continue
             case UInt8(ascii: "L"): longName = cString(body); continue
@@ -303,10 +303,15 @@ public enum TarExtractor {
         return prefix.isEmpty ? name : prefix + "/" + name
     }
 
-    /// Octal (space/NUL padded) or base-256 (high bit set) numeric field.
+    /// Octal (space/NUL padded) or base-256 (high bit set) numeric field; -1 when invalid or too large.
     static func number(_ d: Data) -> Int {
         if let first = d.first, first & 0x80 != 0 {
-            return d.dropFirst().reduce(Int(first & 0x7F)) { $0 << 8 | Int($1) }
+            var n = Int(first & 0x7F)
+            for byte in d.dropFirst() {
+                guard n <= (Int.max >> 8) else { return -1 }
+                n = n << 8 | Int(byte)
+            }
+            return n
         }
         let s = String(decoding: d.prefix { $0 != 0 }, as: UTF8.self).trimmingCharacters(in: .whitespaces)
         return Int(s, radix: 8) ?? -1

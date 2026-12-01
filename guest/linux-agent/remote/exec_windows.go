@@ -17,7 +17,7 @@ var shell = `C:\Windows\System32\cmd.exe`
 // quoting would mangle cmd's own quoting rules.
 func command(c string) *exec.Cmd {
 	cmd := exec.Command(shell)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /c ` + c, HideWindow: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: windowsCmdLine(c), HideWindow: true}
 	return cmd
 }
 

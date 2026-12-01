@@ -54,6 +54,10 @@ func (w *capWriter) bytes() []byte {
 	return append([]byte{}, w.buf...)
 }
 
+// windowsCmdLine is the command line for cmd.exe: /s with outer quotes keeps
+// the command's own quotes as written (like Win32-OpenSSH's cmd /c "…").
+func windowsCmdLine(c string) string { return `cmd.exe /s /c "` + c + `"` }
+
 func clamp(n, lo, hi int) int { return max(lo, min(n, hi)) }
 
 // Exec runs req.Command in the user's home and reports how it ended. Timeout

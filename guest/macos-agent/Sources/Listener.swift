@@ -61,11 +61,24 @@ final class Listener {
         guard listen(fd, 4) == 0 else { throw posixError("listen") }
     }
 
-    /// Blocks until a client connects; returns its descriptor.
+    /// VMADDR_CID_HOST: where the VM's host connects from.
+    static let hostCID: UInt32 = 2
+
+    /// Whether a vsock peer is the host; a process inside the guest must not take its place.
+    static func fromHost(cid: UInt32) -> Bool { cid == hostCID }
+
+    /// Blocks until a client connects; returns its descriptor. Over vsock, only the host.
     func accept() throws -> Int32 {
         while true {
-            let c = Darwin.accept(fd, nil, nil)
-            if c >= 0 { return c }
+            var peer = SockaddrVM(svm_len: 0, svm_family: 0, svm_reserved1: 0, svm_port: 0, svm_cid: 0)
+            var len = socklen_t(MemoryLayout<SockaddrVM>.size)
+            let c = withUnsafeMutablePointer(to: &peer) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.accept(fd, $0, &len) }
+            }
+            if c >= 0 {
+                if isVsock && !Self.fromHost(cid: peer.svm_cid) { close(c); continue }
+                return c
+            }
             if errno == EINTR { continue }
             throw posixError("accept")
         }

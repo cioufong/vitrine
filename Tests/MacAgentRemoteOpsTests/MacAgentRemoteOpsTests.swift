@@ -85,6 +85,12 @@ final class MacAgentRemoteOpsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(result(15)).error, "the host disconnected")
     }
 
+    /// Only the host (CID 2) may connect over vsock, not a process inside the guest (CID 1).
+    func testOnlyHostPeerAccepted() {
+        XCTAssertTrue(Listener.fromHost(cid: 2))
+        for cid: UInt32 in [0, 1, 3, 0xFFFF_FFFF] { XCTAssertFalse(Listener.fromHost(cid: cid), "\(cid)") }
+    }
+
     func testResolveGuestPathMacOS() throws {
         let home = NSHomeDirectory()
         XCTAssertEqual(try MacRemoteOps.resolveGuestPath("~").path, home)

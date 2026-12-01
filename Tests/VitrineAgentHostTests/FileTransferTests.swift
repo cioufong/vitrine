@@ -64,6 +64,27 @@ final class FileTransferTests: XCTestCase {
         }
     }
 
+    /// A guest can send any size field: one that overflows must be refused, not crash the owner.
+    func testTarExtractorRejectsHugeSizes() throws {
+        var base256 = TarFixture.archive([.init(name: "f", type: "0", body: Data("x".utf8))])
+        base256.replaceSubrange(124..<136, with: [0x80, 0, 0, 0] + [UInt8](repeating: 0xFF, count: 8))
+        base256[128] = 0x7F
+        let record = { (v: String) -> String in let body = " size=\(v)\n"; return "\(body.utf8.count + 2)\(body)" }
+        for (name, archive) in [
+            ("base-256", base256),
+            ("pax max", TarFixture.archive([.init(name: "P", type: "x", body: Data(record("9223372036854775807").utf8)),
+                                            .init(name: "f", type: "0", body: Data("x".utf8))])),
+            ("pax huge", TarFixture.archive([.init(name: "P", type: "x", body: Data(record("99999999999999999999999").utf8)),
+                                             .init(name: "f", type: "0", body: Data("x".utf8))])),
+        ] {
+            let dir = tmp.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let tarFile = tmp.appendingPathComponent("\(UUID().uuidString).tar")
+            try archive.write(to: tarFile)
+            XCTAssertThrowsError(try TarExtractor.extract(tarFile, into: dir), name)
+        }
+    }
+
     func testTarExtractorWritesTree() throws {
         let tarFile = tmp.appendingPathComponent("a.tar"), dir = tmp.appendingPathComponent("out")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
