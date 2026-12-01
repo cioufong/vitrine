@@ -12,7 +12,7 @@ QEMU when Apple's framework can't (Windows 11, x86_64 emulation). Apache-2.0 lic
 
 - **For AI agents**: `vitrinectl mcp` is a [Model Context Protocol](docs/mcp.md) server. An agent can
   create a Windows 11 or Debian VM with an unattended install (macOS too, on a macOS 27 host), then
-  watch its screen, click, type in any language, run commands and copy files over SSH, and snapshot
+  watch its screen, click, type in any language, run commands and copy files (through the guest agent, or SSH), and snapshot
   or clone it: a clean machine to test an app in, reproduce a bug on, or let an agent work in instead
   of on your Mac. Everything runs locally; nothing goes to a cloud service.
 - **For you**: the integration features people pay for: guest apps as ordinary windows on your
@@ -51,7 +51,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Feature | Vitrine support and requirements |
 |---|---|
 | Price / license | Free, Apache-2.0 |
-| AI agents (MCP) | Create (unattended Debian 13, Windows 11, macOS), clone, start/stop, screenshots, click, type (US keyboard, or any characters through the guest agent), SSH exec and file copy, snapshots — [docs/mcp.md](docs/mcp.md) |
+| AI agents (MCP) | Create (unattended Debian 13, Windows 11, macOS), clone, start/stop, screenshots, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), snapshots — [docs/mcp.md](docs/mcp.md) |
 | Seamless guest windows | macOS, Linux/X11 and Windows guest agents |
 | One-click macOS | macOS 27 provisioning + automatic agent installation |
 | One-click Linux desktop | Debian 13 Xfce from cloud image + cloud-init |
@@ -115,7 +115,7 @@ Verified end-to-end on an M1 Max running macOS 27:
 - **AI agents (MCP)**: `vitrinectl mcp` lets an MCP client create VMs with unattended Debian,
   Windows 11 or macOS installs, clone them, start and stop them, see their screens, type
   and click (as the VM's own keyboard and pointer, so also at login screens and in installers), run
-  commands and copy files over SSH, and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
+  commands and copy files (through the guest agent while a user is logged in, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
   keyboard can't type (accents, CJK, emoji) goes through the guest agent. Created end to end through
   MCP so far: headless Debian 13, Windows 11 Arm and macOS 27; Unicode typing checked byte for byte
   in a Debian Xfce terminal, Windows PowerShell and macOS Terminal (pasted through the guest
@@ -319,8 +319,6 @@ and scripted agents; they never boot guests.
 - AI agents (MCP): read a guest screen as text, through OCR or accessibility trees (AT-SPI on Linux,
   UI Automation on Windows); command jobs that survive disconnects and agent restarts; throwaway
   sandbox VMs with offline or allow-listed networking.
-- Command execution and file copy over the guest agent instead of SSH (MCP `exec`, `push_file` and
-  `pull_file` need the guest's SSH server today), as the base for Packer and Vagrant integrations.
 - Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
 - Distribution: in-app update checks, and a Homebrew cask alongside the download from the releases page.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,

@@ -164,10 +164,14 @@ enum MCPServer {
             """)
     }
 
-    /// pull_file: scp into a fresh private folder, check where every item would land, then move
+    /// How long the MCP tools wait for a file copy through the VM's owner.
+    static let transferWait: TimeInterval = 3600 + 60
+
+    /// pull_file: copy (through the agent, or scp) into a fresh private folder, check where every item would land, then move
     /// it all into place. Approving a protected `local` covers what lands below it in the same
     /// protected location; anything else protected is asked about (or refused) again.
-    static func pullFile(_ b: VMBundle, remote: String, local: URL) throws {
+    @discardableResult
+    static func pullFile(_ b: VMBundle, remote: String, local: URL) throws -> (via: String, note: String) {
         let use = "write a file from the VM \(b.name) to"
         let approved = try checkPath(local.path, use, destination: true) ? MCPPathPolicy.resolve(local.path) : nil
         var template = Array(FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-pull-XXXXXX").path.utf8CString)
@@ -183,7 +187,16 @@ enum MCPServer {
             }
             try? FileManager.default.removeItem(at: staging)
         }
-        try blocking { try await AgentInstaller.pull(in: b, remote: remote, local: staging) }
+        var via = "agent", note = ""
+        switch try RemoteRouting.ask(VMControl.Request(op: .pullFile, localPath: staging.path, guestPath: remote), in: b,
+                                     timeout: transferWait) {
+        case .agent(let r): note = RemoteRouting.skippedNote(r.skipped)
+        case .ssh(let why):
+            via = "SSH"
+            do { try blocking { try await AgentInstaller.pull(in: b, remote: remote, local: staging) } } catch {
+                throw RemoteRouting.bothFailed(agent: why, ssh: error)
+            }
+        }
         let policy = MCPPathPolicy()
         let plan = try policy.planDownload(staging: staging, to: local)
         let refused = MCPPathPolicy.needingApproval(plan, approved: approved)
@@ -191,6 +204,7 @@ enum MCPServer {
             try confirm(MCPPathPolicy.resolve(first.destination.path), in: root, use, more: refused.count - 1)
         }
         try policy.place(plan)
+        return (via, note)
     }
 
     static let instructions = """
@@ -200,8 +214,9 @@ enum MCPServer {
     Look at a guest with screenshot, then click (coordinates are pixels of the last screenshot), \
     type_text and press_keys; these act as a USB keyboard and mouse, so they also work at login \
     screens and in installers. Text a US keyboard can't type (accents, CJK, emoji) goes through \
-    the guest agent once a user is logged in. exec, push_file and pull_file need the guest's SSH account (set up by \
-    Vitrine's unattended installs). A VM started with start_vm keeps running after this server exits.
+    the guest agent once a user is logged in. exec, push_file and pull_file go through the guest agent while \
+    a user is logged in and the VM runs in Vitrine or vitrinectl; otherwise they use the guest's SSH account (set up by \
+    Vitrine's unattended installs). Results say which was used. A VM started with start_vm keeps running after this server exits.
     """
 
     // MARK: Tools
@@ -344,7 +359,7 @@ enum MCPServer {
             guard b.runningPID() != nil else {
                 throw VitrineError.backend("\(b.name) didn't start; see \(runnerLog(b).path)")
             }
-            return [text("\(b.name) is starting. Use screenshot to watch it boot; exec works once the guest's SSH server is up.")]
+            return [text("\(b.name) is starting. Use screenshot to watch it boot; exec works once a user is logged in (through the guest agent) or the guest's SSH server is up.")]
         },
         Tool(name: "stop_vm", title: "Shut down VM",
              description: "Shuts a running VM down (an ACPI power button press; force=true pulls the plug, losing unsaved guest data).",
@@ -417,14 +432,25 @@ enum MCPServer {
             return [text("pressed \(chords.map { $0.joined(separator: "+") }.joined(separator: " "))")]
         },
         Tool(name: "exec", title: "Run command",
-             description: "Runs a shell command in the guest over SSH and returns its output (cmd.exe on Windows guests).",
-             properties: ["name": vmName, "command": ["type": "string"]], required: ["name", "command"], destructive: true) { a in
+             description: "Runs a shell command in the guest and returns its exit code and output (cmd.exe on Windows guests, elevated as the logged-on user). Goes through the guest agent when a user is logged in, otherwise over SSH. Each output stream is cut at 256 KiB.",
+             properties: ["name": vmName, "command": ["type": "string"],
+                          "timeout": ["type": "number", "description": "Seconds before the command is stopped (default 600, at most 3600)"]],
+             required: ["name", "command"], destructive: true) { a in
             let b = try a.vm()
             let command = try a.string("command")
-            let out = try blocking { try await AgentInstaller.run(in: b, command: command) }
-            return [text(out.isEmpty ? "(no output)" : out)]
+            let timeout = try a.values["timeout"] == nil ? 600 : min(max(a.int("timeout"), 1), 3600)
+            switch try RemoteRouting.ask(VMControl.Request(op: .exec, command: command, timeout: timeout), in: b,
+                                         timeout: VMControl.remoteTimeout(forExec: timeout)) {
+            case .agent(let r): return [text(RemoteRouting.formatExec(r))]
+            case .ssh(let why):
+                let out: String
+                do { out = try blocking { try await AgentInstaller.run(in: b, command: command, timeout: TimeInterval(timeout)) } } catch {
+                    throw RemoteRouting.bothFailed(agent: why, ssh: error)
+                }
+                return [text("via SSH\n" + (out.isEmpty ? "(no output)" : out))]
+            }
         },
-        Tool(name: "push_file", title: "Copy into guest", description: "Copies a file or folder from the Mac into the guest (scp). Protected locations (Vitrine's VM library, credentials, keychains, login items) are refused unless the user allows them.",
+        Tool(name: "push_file", title: "Copy into guest", description: "Copies a file or folder from the Mac into the guest, through the guest agent or else scp. A guest_path that is an existing folder receives it inside; a folder pushed onto a folder of the same name merges into it (same-named files replaced). Links pointing outside a copied folder are left out and listed. Protected locations (Vitrine's VM library, credentials, keychains, login items) are refused unless the user allows them.",
              properties: ["name": vmName, "local_path": ["type": "string"], "guest_path": ["type": "string"]],
              required: ["name", "local_path", "guest_path"], destructive: true) { a in
             let b = try a.vm()
@@ -432,17 +458,26 @@ enum MCPServer {
             let remote = try a.string("guest_path")
             guard FileManager.default.fileExists(atPath: local.path) else { throw VitrineError.invalidConfig("\(local.path) not found") }
             try checkPath(local.path, "copy into the VM \(b.name)")
-            try blocking { try await AgentInstaller.push(in: b, local: local, remote: remote) }
-            return [text("copied \(local.path) to \(b.name):\(remote)")]
+            var via = "agent", note = ""
+            switch try RemoteRouting.ask(VMControl.Request(op: .pushFile, localPath: local.path, guestPath: remote),
+                                         in: b, timeout: transferWait) {
+            case .agent(let r): note = RemoteRouting.skippedNote(r.skipped)
+            case .ssh(let why):
+                via = "SSH"
+                do { try blocking { try await AgentInstaller.push(in: b, local: local, remote: remote) } } catch {
+                    throw RemoteRouting.bothFailed(agent: why, ssh: error)
+                }
+            }
+            return [text("copied \(local.path) to \(b.name):\(remote) (via \(via))" + note)]
         },
-        Tool(name: "pull_file", title: "Copy from guest", description: "Copies a file or folder from the guest to the Mac (scp). Protected locations (Vitrine's VM library, credentials, keychains, login items, shell and agent settings) are refused unless the user allows them.",
+        Tool(name: "pull_file", title: "Copy from guest", description: "Copies a file or folder from the guest to the Mac, through the guest agent or else scp. Protected locations (Vitrine's VM library, credentials, keychains, login items, shell and agent settings) are refused unless the user allows them.",
              properties: ["name": vmName, "guest_path": ["type": "string"], "local_path": ["type": "string"]],
              required: ["name", "guest_path", "local_path"], destructive: true) { a in
             let b = try a.vm()
             let local = URL(fileURLWithPath: (try a.string("local_path") as NSString).expandingTildeInPath).standardizedFileURL
             let remote = try a.string("guest_path")
-            try pullFile(b, remote: remote, local: local)
-            return [text("copied \(b.name):\(remote) to \(local.path)")]
+            let (via, note) = try pullFile(b, remote: remote, local: local)
+            return [text("copied \(b.name):\(remote) to \(local.path) (via \(via))" + note)]
         },
         Tool(name: "serial_console", title: "Serial console",
              description: "Sends text to the guest's serial console (a newline presses Return) and returns what it prints until the regular expression `expect` matches or `timeout` seconds pass. Useful for Linux guests without a network.",
@@ -579,7 +614,7 @@ enum MCPServer {
         case .running where d["agentInstalled"] as? Bool == true:
             d["next"] = "Set up, with Vitrine's agent installed. Once it has booted, exec, screenshot, click and type_text work; type_text sends non-US characters through the agent (in macOS guests once it is allowed Accessibility)."
         case .running:
-            d["next"] = "The guest is booting and finishing setup; screenshot shows how far. exec works once its SSH server is up (agentInstalled turns true when Vitrine's agent is in)."
+            d["next"] = "The guest is booting and finishing setup; screenshot shows how far. exec works once its SSH server is up or a user is logged in with the agent (agentInstalled turns true when Vitrine's agent is in)."
         case .created:
             d["next"] = "Created. start_vm boots it; setup finishes inside the guest."
         case .failed:

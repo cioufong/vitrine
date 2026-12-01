@@ -16,11 +16,15 @@ public enum VMControl {
         /// backends), refused when no agent with input is connected.
         /// `requestPermissions`: have a macOS guest's agent show the prompts for Screen Recording and
         /// Accessibility, for the person at the VM's screen to answer.
+        /// `exec`, `pushFile`, `pullFile`: run `command` / copy `localPath` to `guestPath` / copy
+        /// `guestPath` into the folder `localPath`, through the guest agent. When no agent can take
+        /// them the answer has `agentUnavailable` (nothing reached the guest; SSH may be used).
         public enum Op: String, Codable, Sendable {
             case portAdd, portRemove
             case stop, suspend, forceStop
             case ping, usbList, usbAttach, usbDetach, reloadShares, dropFiles, screenshot, keys, pointer, sample, text
             case requestPermissions
+            case exec, pushFile, pullFile
         }
         public var op: Op
         public var portForward: VMConfig.PortForward?
@@ -43,14 +47,24 @@ public enum VMControl {
         public var clicks: Int?
         /// text: what to type.
         public var text: String?
+        /// exec: the shell command line.
+        public var command: String?
+        /// exec: seconds the command may run (default 600, at most 3600).
+        public var timeout: Int?
+        /// pushFile: the Mac file or folder to send; pullFile: the existing Mac folder to put it in.
+        public var localPath: String?
+        /// pushFile: where in the guest; pullFile: what to fetch from the guest.
+        public var guestPath: String?
         public init(op: Op, attachment: USBAttachment? = nil, id: String? = nil, paths: [String]? = nil,
                     chords: [[String]]? = nil, x: Int? = nil, y: Int? = nil, width: Int? = nil, height: Int? = nil,
                     button: String? = nil, clicks: Int? = nil,
-                    portForward: VMConfig.PortForward? = nil, hostPort: Int? = nil, text: String? = nil) {
+                    portForward: VMConfig.PortForward? = nil, hostPort: Int? = nil, text: String? = nil,
+                    command: String? = nil, timeout: Int? = nil, localPath: String? = nil, guestPath: String? = nil) {
             self.portForward = portForward; self.hostPort = hostPort
             self.op = op; self.attachment = attachment; self.id = id; self.paths = paths
             self.chords = chords; self.x = x; self.y = y; self.width = width; self.height = height
             self.button = button; self.clicks = clicks; self.text = text
+            self.command = command; self.timeout = timeout; self.localPath = localPath; self.guestPath = guestPath
         }
     }
 
@@ -70,10 +84,33 @@ public enum VMControl {
         /// text: "agent" (the agent typed it) or "paste" (guest clipboard and ⌘V, for an agent that
         /// may not inject input).
         public var via: String?
+        /// exec: how the command ended (nil exit code: killed, see `timedOut` and `error`). The
+        /// output is UTF-8 with invalid bytes replaced, each stream at most 256 KiB of guest bytes.
+        public var exitCode: Int?
+        public var stdout: String?
+        public var stderr: String?
+        public var stdoutTruncated: Bool?
+        public var stderrTruncated: Bool?
+        public var timedOut: Bool?
+        /// exec, pushFile, pullFile: true when nothing reached the guest because no agent could take
+        /// the request (not connected, too old, or an owner that predates these ops).
+        public var agentUnavailable: Bool?
+        /// A suggestion for the person (e.g. a missing guest permission).
+        public var hint: String?
+        /// pushFile/pullFile: links in a folder left out because they pointed outside it.
+        public var skipped: [String]?
+        /// pullFile: where the item landed.
+        public var paths: [String]?
         public init(ok: Bool, error: String? = nil, usb: [AttachedUSB]? = nil, attached: AttachedUSB? = nil,
-                    refused: Bool? = nil, width: Int? = nil, height: Int? = nil, color: [Double]? = nil, via: String? = nil) {
+                    refused: Bool? = nil, width: Int? = nil, height: Int? = nil, color: [Double]? = nil, via: String? = nil,
+                    exitCode: Int? = nil, stdout: String? = nil, stderr: String? = nil, stdoutTruncated: Bool? = nil,
+                    stderrTruncated: Bool? = nil, timedOut: Bool? = nil, agentUnavailable: Bool? = nil, hint: String? = nil,
+                    paths: [String]? = nil, skipped: [String]? = nil) {
             self.ok = ok; self.error = error; self.usb = usb; self.attached = attached; self.refused = refused
             self.width = width; self.height = height; self.color = color; self.via = via
+            self.exitCode = exitCode; self.stdout = stdout; self.stderr = stderr; self.stdoutTruncated = stdoutTruncated
+            self.stderrTruncated = stderrTruncated; self.timedOut = timedOut; self.agentUnavailable = agentUnavailable
+            self.hint = hint; self.paths = paths; self.skipped = skipped
         }
         public static func failure(_ error: Error) -> Response { Response(ok: false, error: error.localizedDescription) }
     }
@@ -85,6 +122,20 @@ public enum VMControl {
     /// `automationTimeout` (about 10 ms each).
     public static let maxKeyChords = 2000
 
+    /// Requests are small; responses carry command output (two streams of 256 KiB, up to six
+    /// bytes each once escaped).
+    public static let maxResponseLine = 4 << 20
+
+    /// How long a client waits for an `exec` answer: the command's own time plus the owner's slack.
+    public static func remoteTimeout(forExec seconds: Int) -> TimeInterval { TimeInterval(seconds + 30) }
+
+    /// Nothing is listening on the VM's control socket: no owner received the request.
+    public struct OwnerUnreachable: Error, LocalizedError, Equatable {
+        public let message: String
+        public init(message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
     public static func socketURL(for bundle: VMBundle) -> URL {
         bundle.socketDirectory.appendingPathComponent("control.sock")
     }
@@ -93,7 +144,7 @@ public enum VMControl {
     public static func send(_ request: Request, to bundle: VMBundle, timeout: TimeInterval = 60) throws -> Response {
         let path = socketURL(for: bundle).path
         guard let fd = try? UnixSocket.connect(path: path) else {
-            throw VitrineError.io("\(bundle.name) isn't running in Vitrine or vitrinectl (no control socket)")
+            throw OwnerUnreachable(message: "\(bundle.name) isn't running in Vitrine or vitrinectl (no control socket)")
         }
         defer { close(fd) }
         var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
@@ -101,14 +152,14 @@ public enum VMControl {
         var line = try JSONEncoder().encode(request)
         line.append(0x0A)
         guard UnixSocket.writeAll(fd, line) else { throw VitrineError.io("control socket write failed") }
-        guard let reply = try readLine(fd) else { throw VitrineError.io("no answer from the VM's owner") }
+        guard let reply = try readLine(fd, limit: maxResponseLine) else { throw VitrineError.io("no answer from the VM's owner") }
         return try JSONDecoder().decode(Response.self, from: reply)
     }
 
     /// Reads one request or response line (at most 1 MiB); shared with the server. nil = closed
     /// before a full line.
-    public static func readLine(_ fd: Int32) throws -> Data? {
-        do { return try UnixSocket.readLine(fd, limit: 1 << 20) } catch let e as UnixSocket.ReadError {
+    public static func readLine(_ fd: Int32, limit: Int = 1 << 20) throws -> Data? {
+        do { return try UnixSocket.readLine(fd, limit: limit) } catch let e as UnixSocket.ReadError {
             switch e {
             case .timedOut: throw VitrineError.io("the VM's owner didn't answer in time")
             case .failed: throw VitrineError.io("control socket read failed")

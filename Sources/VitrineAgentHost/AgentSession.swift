@@ -37,6 +37,10 @@ public final class AgentSession {
     public var onBluetoothStatus: ((BluetoothStatus) -> Void)?
     /// HCI packets from the guest's Bluetooth stack (H4 framing).
     public var onBluetoothHCI: ((Data) -> Void)?
+    /// Exec and file copy answers from the guest (`AgentRemoteOps` installs this).
+    public var onRemoteOp: ((AgentMessage) -> Void)?
+    /// Called once when the session closes, so waiting exec and file copy requests fail at once.
+    public var onRemoteClose: (() -> Void)?
     /// The guest's interfaces as last reported by the agent.
     public private(set) var guestNetwork: GuestNetworkInfo?
 
@@ -270,8 +274,11 @@ public final class AgentSession {
         case .bluetoothHCI(let packet):
             onBluetoothHCI?(packet)
         case .pointer, .key, .windowAction, .setCoherence, .fileDrop, .mountShares, .appIconRequest, .appCatalogRequest, .launchApp, .timeSync,
-             .cameraStart, .cameraFrame, .cameraStop, .bluetoothStart, .bluetoothStop, .requestPermissions:
+             .cameraStart, .cameraFrame, .cameraStop, .bluetoothStart, .bluetoothStop, .requestPermissions,
+             .execRequest, .filePush, .filePull, .remoteCancel:
             break // host-to-guest only
+        case .execResult, .fileHeader, .fileChunk, .fileAck, .fileResult:
+            onRemoteOp?(message)
         }
     }
 
@@ -296,6 +303,7 @@ public final class AgentSession {
         pingTimer = nil
         if case .closed = state { return }
         state = .closed(error?.localizedDescription)
+        onRemoteClose?()
     }
 
     static var hostOSDescription: String {

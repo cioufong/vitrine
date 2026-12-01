@@ -440,9 +440,9 @@ public enum AgentInstaller {
     }
 
     /// Runs a command in the guest (e.g. for diagnostics).
-    public static func run(in bundle: VMBundle, command: String) async throws -> String {
+    public static func run(in bundle: VMBundle, command: String, timeout: TimeInterval = 600) async throws -> String {
         let t = try target(for: bundle)
-        return try await Task.detached { try run(t, command: command) }.value
+        return try await Task.detached { try run(t, command: command, timeout: timeout) }.value
     }
 
     /// Copies a file or folder from the Mac into the guest (scp over the guest's SSH server).

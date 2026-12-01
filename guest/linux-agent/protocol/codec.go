@@ -56,7 +56,8 @@ func EncodeParts(m Message) (head, body []byte, err error) {
 	switch v := normalize(m).(type) {
 	case Hello, WindowList, DisplayInfo, WindowAction, SetCoherence, Clipboard, FileDrop, MountShares,
 		AppIconRequest, AppIcon, AppCatalogRequest, AppCatalog, LaunchApp, TimeSync, GuestNetwork, GuestStats,
-		CameraStart, CameraStatus, BluetoothStatus:
+		CameraStart, CameraStatus, BluetoothStatus,
+		ExecRequest, ExecResult, FilePush, FilePull, FileHeader, FileAck, FileResult, RemoteCancel:
 		if payload, err = json.Marshal(v); err != nil {
 			return nil, nil, err
 		}
@@ -68,6 +69,14 @@ func EncodeParts(m Message) (head, body []byte, err error) {
 	case CameraFrame:
 		payload = binary.LittleEndian.AppendUint32(nil, v.Width)
 		payload = binary.LittleEndian.AppendUint32(payload, v.Height)
+		body = v.Data
+	case FileChunk:
+		if len(v.Data) > MaxFileChunk {
+			return nil, nil, MalformedError("file chunk too large")
+		}
+		payload = binary.LittleEndian.AppendUint32(make([]byte, 0, 9), v.ID)
+		payload = binary.LittleEndian.AppendUint32(payload, v.Seq)
+		payload = append(payload, boolByte(v.Last))
 		body = v.Data
 	case Ping:
 		payload = binary.LittleEndian.AppendUint64(nil, uint64(v))
@@ -133,6 +142,14 @@ func normalize(m Message) Message {
 			ifs[i] = n
 		}
 		v.Interfaces = ifs
+		return v
+	case ExecResult:
+		if v.Stdout == nil {
+			v.Stdout = []byte{}
+		}
+		if v.Stderr == nil {
+			v.Stderr = []byte{}
+		}
 		return v
 	case FileDrop:
 		if v.Files == nil {
@@ -253,6 +270,36 @@ func Decode(t uint8, payload []byte) (Message, error) {
 			return nil, MalformedError("camera frame length")
 		}
 		return CameraFrame{Width: w, Height: h, Data: append([]byte(nil), rest...)}, nil
+	case TypeExecRequest:
+		return decodeJSON[ExecRequest](payload)
+	case TypeExecResult:
+		return decodeJSON[ExecResult](payload)
+	case TypeFilePush:
+		return decodeJSON[FilePush](payload)
+	case TypeFilePull:
+		return decodeJSON[FilePull](payload)
+	case TypeFileHeader:
+		return decodeJSON[FileHeader](payload)
+	case TypeFileAck:
+		return decodeJSON[FileAck](payload)
+	case TypeFileResult:
+		return decodeJSON[FileResult](payload)
+	case TypeRemoteCancel:
+		return decodeJSON[RemoteCancel](payload)
+	case TypeFileChunk:
+		if len(payload) < 9 {
+			return nil, ErrTruncated
+		}
+		rest := payload[9:]
+		if len(rest) > MaxFileChunk {
+			return nil, MalformedError("file chunk too large")
+		}
+		return FileChunk{
+			ID:   binary.LittleEndian.Uint32(payload),
+			Seq:  binary.LittleEndian.Uint32(payload[4:]),
+			Last: payload[8]&1 != 0,
+			Data: append(make([]byte, 0, len(rest)), rest...),
+		}, nil
 	case TypeLog:
 		return Log(payload), nil
 	case TypePing:

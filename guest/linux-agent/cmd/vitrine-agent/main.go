@@ -144,6 +144,7 @@ func vsockOrSerial(a *agent.Agent, port uint32) {
 	if err != nil {
 		fatalf("%v (and %s does not exist)", err, transport.DefaultSerialPath)
 	}
+	a.RemoteOps = true // only the host can open a vsock connection to the guest
 	acceptLoop(a, l, nil)
 }
 
@@ -175,6 +176,7 @@ func acceptLoop(a *agent.Agent, l transport.Listener, allow func(remote string) 
 // is the port already opened by the caller and is served before any reopen.
 func serialLoop(a *agent.Agent, path string, first io.ReadWriteCloser) {
 	a.AnnounceOnHello = true
+	a.RemoteOps = true // the port's other end is the VM's host process alone
 	logf("using virtio-serial port %s", path)
 	const minBackoff, maxBackoff = 250 * time.Millisecond, 2 * time.Second
 	backoff := minBackoff
