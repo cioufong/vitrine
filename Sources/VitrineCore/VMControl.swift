@@ -127,6 +127,13 @@ public enum VMControl {
     /// How long a client waits for an `exec` answer: the command's own time plus the owner's slack.
     public static func remoteTimeout(forExec seconds: Int) -> TimeInterval { TimeInterval(seconds + 30) }
 
+    /// Nothing is listening on the VM's control socket: no owner received the request.
+    public struct OwnerUnreachable: Error, LocalizedError, Equatable {
+        public let message: String
+        public init(message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
     public static func socketURL(for bundle: VMBundle) -> URL {
         bundle.socketDirectory.appendingPathComponent("control.sock")
     }
@@ -135,7 +142,7 @@ public enum VMControl {
     public static func send(_ request: Request, to bundle: VMBundle, timeout: TimeInterval = 60) throws -> Response {
         let path = socketURL(for: bundle).path
         guard let fd = try? UnixSocket.connect(path: path) else {
-            throw VitrineError.io("\(bundle.name) isn't running in Vitrine or vitrinectl (no control socket)")
+            throw OwnerUnreachable(message: "\(bundle.name) isn't running in Vitrine or vitrinectl (no control socket)")
         }
         defer { close(fd) }
         var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)

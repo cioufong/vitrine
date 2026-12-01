@@ -9,7 +9,7 @@
 
 Vitrine 通过 Apple 的 Virtualization.framework 以原生速度运行虚拟机（macOS 和 Linux 客户机）；在 Apple 的框架无法胜任时（Windows 11、x86_64 模拟）则改用 QEMU。采用 Apache-2.0 许可证。
 
-- **面向 AI 智能体**：`vitrinectl mcp` 是一个 [Model Context Protocol](docs/mcp.md) 服务器。智能体可以通过无人值守安装创建 Windows 11 或 Debian 虚拟机（在 macOS 27 主机上也可以创建 macOS），然后查看它的屏幕、点按、以任意语言输入文字、通过 SSH 运行命令和复制文件，并为它拍摄快照或克隆：一台干净的机器，可用来测试应用、复现 bug，或让智能体在里面工作，而不是直接在你的 Mac 上操作。一切都在本地运行，不会发送到任何云服务。
+- **面向 AI 智能体**：`vitrinectl mcp` 是一个 [Model Context Protocol](docs/mcp.md) 服务器。智能体可以通过无人值守安装创建 Windows 11 或 Debian 虚拟机（在 macOS 27 主机上也可以创建 macOS），然后查看它的屏幕、点按、以任意语言输入文字、通过客户机代理（或 SSH）运行命令和复制文件，并为它拍摄快照或克隆：一台干净的机器，可用来测试应用、复现 bug，或让智能体在里面工作，而不是直接在你的 Mac 上操作。一切都在本地运行，不会发送到任何云服务。
 - **面向你**：那些人们愿意付费购买的集成功能：客户机应用作为普通窗口出现在你的桌面上（无缝模式）、共享剪贴板、共享文件夹、即时快照、挂起／恢复以及一键安装。
 
 ![Windows 11 的记事本、文件资源管理器和计算器以独立窗口显示在 Mac 上，旁边是 Vitrine 的控制中心](docs/images/seamless-windows.png)
@@ -34,7 +34,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 功能 | Vitrine 支持情况与要求 |
 |---|---|
 | 价格／许可证 | 免费，Apache-2.0 |
-| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Windows 11、macOS）、克隆、启动／停止、屏幕截图、点按、输入（美式键盘，或通过客户机代理输入任意字符）、SSH 执行与文件复制、快照——[docs/mcp.md](docs/mcp.md) |
+| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Windows 11、macOS）、克隆、启动／停止、屏幕截图、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
 | 无缝客户机窗口 | macOS、Linux/X11 和 Windows 客户机代理 |
 | 一键安装 macOS | macOS 27 自动配置＋自动安装代理 |
 | 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13 Xfce |
@@ -68,7 +68,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 - **验证**：哪些功能在全新安装的 Debian、Windows 11 Arm 和 macOS 上测试过、在哪一天和哪个提交上测试，以及显示延迟和已知问题——[docs/verification.md](docs/verification.md)。
 - **日常虚拟机功能**：一次性模式（每次运行都从同一个磁盘开始）、拥有独立 MAC 地址和 DHCP 主机名的 APFS 克隆、NAT／仅主机／带固定地址的命名虚拟机间网络／桥接（通过一个只需安装一次的小型 root 辅助程序，以 root 运行前会先验证其代码签名）／无网络，两种后端均支持 TCP 和 UDP 端口转发（[docs/networking.md](docs/networking.md)）、共享文件夹（VZ 上为 virtiofs，QEMU Linux 上为 9p）、串口控制台（`vitrinectl console`，可脚本化）、QEMU GDB stub、通过 SSH 推送／拉取文件、导入 VMware、Parallels、VirtualBox、UTM 的虚拟机和 OVA/OVF 包（或单个 qcow2/VMDK/VHDX/VDI 磁盘）、用于自动化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虚拟机运行期间保持 Mac 不休眠，以及为 x86_64 QEMU 客户机提供使用 Microsoft 密钥的安全启动（已验证 Debian 的签名 shim → GRUB；开启安全启动的 Windows 尚未验证）。
 - **语言**：应用提供英语、繁体中文、简体中文和日语界面，并跟随“系统设置”中设定的语言；如何添加新语言见 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 为英文。
-- **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕，进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），通过 SSH 运行命令和复制文件，以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
+- **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕，进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），运行命令和复制文件（有用户登录时通过客户机代理，否则通过 SSH），以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
 - **客户机代理**：macOS（Swift）、Linux/X11 和 Windows（同一套 Go 代码）。Windows 使用 GDI 捕获和 `SendInput`；其代理默认等待 virtio-serial。TCP 是一种需要显式启用、安全性较弱的兼容性传输方式，不会作为客户机代理的自动回退方案。
 
 > **恢复需要 Mac 处于解锁状态。** Virtualization.framework 使用一个安全隔区（Secure Enclave）密钥加密已保存的虚拟机内存，而 macOS 只有在你已登录且已解锁时才会释放该密钥。在屏幕锁定时尝试恢复会失败；Vitrine 会保留已保存的状态，并提示你解锁后重试（或者通过 **丢弃挂起状态（Discard Suspended State）**／`vitrinectl discard-state` 丢弃它）。
@@ -222,7 +222,6 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
 - 一键安装 Ubuntu 和 Fedora 桌面，与现有的 Debian 13 Xfce 并列。和 Debian 镜像一样，按需下载并显示进度条，不内置于应用，因此安装包保持小巧。
 - AI 代理（MCP）：以文本读取客户机屏幕，通过 OCR 或无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
-- 通过客户机代理而非 SSH 执行命令和复制文件（目前 MCP 的 `exec`、`push_file`、`pull_file` 需要客户机的 SSH 服务器），作为 Packer 和 Vagrant 集成的基础。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
 - 分发：应用内检查更新，并在发布页面下载之外提供 Homebrew cask。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
