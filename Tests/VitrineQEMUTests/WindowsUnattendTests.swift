@@ -75,7 +75,7 @@ final class WindowsUnattendTests: XCTestCase {
                 let values = try text(doc, "\(base)/*[local-name()='\(tag)']")
                 XCTAssertEqual(values, ["zh-TW"], "\(pass) \(tag)")
             }
-            XCTAssertEqual(try text(doc, "\(base)/*[local-name()='InputLocale']"), ["en-US;zh-TW"], pass)
+            XCTAssertEqual(try text(doc, "\(base)/*[local-name()='InputLocale']"), ["0404:00000409;zh-TW"], pass)
         }
         XCTAssertEqual(try text(doc, "//*[local-name()='SetupUILanguage']/*[local-name()='UILanguage']"), ["zh-TW"])
     }

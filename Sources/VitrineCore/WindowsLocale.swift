@@ -56,9 +56,20 @@ public enum WindowsLocale {
         available.contains(fallback) ? fallback : available.first
     }
 
-    /// Input locales for a UI language: the US layout first (an IME such as zh-TW's Bopomofo as the
-    /// default would turn typed Latin text and passwords into composition), then the language's own.
+    /// Windows language ID (`0404` for zh-TW), or nil when macOS doesn't know the tag.
+    public static func languageID(_ tag: String) -> String? {
+        let id = CFLocaleIdentifier(rawValue: tag.replacingOccurrences(of: "-", with: "_") as CFString)
+        let lcid = CFLocaleGetWindowsLocaleCodeFromLocaleIdentifier(id) & 0xFFFF
+        return lcid == 0 ? nil : String(format: "%04x", lcid)
+    }
+
+    /// Input locales for a UI language: the US keyboard layout under that language first, then the
+    /// language's own input (an IME such as zh-TW's Bopomofo as the default would turn typed Latin
+    /// text and passwords into composition). Naming the US layout as `<language>:00000409` rather than
+    /// en-US keeps en-US out of the user's language list, where it would rank above the UI language.
     public static func inputLocale(forUILanguage ui: String) -> String {
-        ui == fallback ? fallback : "\(fallback);\(ui)"
+        if ui == fallback { return fallback }
+        guard let id = languageID(ui) else { return "\(fallback);\(ui)" }
+        return "\(id):00000409;\(ui)"
     }
 }

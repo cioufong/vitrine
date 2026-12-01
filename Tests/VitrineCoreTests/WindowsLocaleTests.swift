@@ -47,6 +47,10 @@ final class WindowsLocaleTests: XCTestCase {
 
     func testInputLocaleKeepsTheUSLayoutFirst() {
         XCTAssertEqual(WindowsLocale.inputLocale(forUILanguage: "en-US"), "en-US")
-        XCTAssertEqual(WindowsLocale.inputLocale(forUILanguage: "zh-TW"), "en-US;zh-TW")
+        XCTAssertEqual(WindowsLocale.inputLocale(forUILanguage: "zh-TW"), "0404:00000409;zh-TW")
+        XCTAssertEqual(WindowsLocale.inputLocale(forUILanguage: "de-DE"), "0407:00000409;de-DE")
+        XCTAssertEqual(WindowsLocale.languageID("sr-Latn-RS"), "241a")
+        XCTAssertNil(WindowsLocale.languageID("xx-YY"))
+        XCTAssertEqual(WindowsLocale.inputLocale(forUILanguage: "xx-YY"), "en-US;xx-YY")
     }
 }
