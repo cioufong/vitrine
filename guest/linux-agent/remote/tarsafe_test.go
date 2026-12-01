@@ -6,7 +6,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +75,29 @@ func TestExtractTarWritesTree(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "top/empty")); err != nil || !fi.IsDir() {
 		t.Errorf("empty dir: %v", err)
+	}
+}
+
+// The host (and macOS agent) create folder archives with the system tar
+// (bsdtar on macOS); the result must unpack here.
+func TestExtractSystemTarOutput(t *testing.T) {
+	tarBin, err := exec.LookPath("tar")
+	if err != nil {
+		t.Skip("no tar")
+	}
+	src := filepath.Join(t.TempDir(), "tree")
+	os.MkdirAll(filepath.Join(src, "sub", "empty"), 0o755)
+	os.WriteFile(filepath.Join(src, "sub", "下載 "+strings.Repeat("長", 60)+".txt"), []byte("A"), 0o644)
+	os.Symlink("sub", filepath.Join(src, "link"))
+	out, err := exec.Command(tarBin, "-c", "-f", "-", "-C", filepath.Dir(src), "tree").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := ExtractTar(bytes.NewReader(out), dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "tree", "link", "下載 "+strings.Repeat("長", 60)+".txt")); string(b) != "A" {
+		t.Errorf("got %q", b)
 	}
 }
