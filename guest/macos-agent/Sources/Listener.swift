@@ -13,6 +13,9 @@ final class Listener {
 
     init(_ endpoint: Endpoint) { self.endpoint = endpoint }
 
+    /// Only the VM's own vsock is trusted with running commands and copying files.
+    var isVsock: Bool { if case .vsock = endpoint { return true } else { return false } }
+
     /// sockaddr_vm from <sys/vsock.h> (packed, 12 bytes).
     private struct SockaddrVM {
         var svm_len: UInt8

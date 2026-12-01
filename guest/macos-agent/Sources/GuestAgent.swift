@@ -7,6 +7,8 @@ final class GuestAgent {
 
     private let listener: Listener
     private var channel: AgentChannel?
+    /// Commands and file copies for the host; nil when not connected or not over vsock.
+    private var remote: MacRemoteOps?
     private var streamer: ScreenStreamer?
     private let pasteboard = PasteboardSync()
     private let input = InputInjector()
@@ -96,6 +98,10 @@ final class GuestAgent {
         if ScreenStreamer.hasPermission { caps.append("coherence") }
         if InputInjector.isTrusted { caps.append("input") }
         if CameraSink.isBundled { caps.append("camera") }
+        if listener.isVsock {
+            remote = MacRemoteOps(send: { [weak ch] in ch?.send($0) })
+            caps += ["exec", "fileCopy"]
+        }
         let v = ProcessInfo.processInfo.operatingSystemVersion
         ch.send(.hello(Hello(role: "guest", os: "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
                              agentVersion: Self.version, capabilities: caps)))
@@ -110,6 +116,8 @@ final class GuestAgent {
         statsTimer = nil
         lastNetwork = nil
         camera.stop()
+        remote?.closeAll()
+        remote = nil
         input.releaseAll()
         setCoherence(false, fps: 0)
         channel?.close()
@@ -156,9 +164,21 @@ final class GuestAgent {
             camera.stop()
         case .requestPermissions:
             requestPermissions()
+        case .execRequest(let r):
+            if let remote { remote.exec(r) } else { channel?.send(.execResult(MacRemoteOps.failed(r.id, Self.untrusted))) }
+        case .filePush(let p):
+            if let remote { remote.push(p) } else { channel?.send(.fileResult(FileResult(id: p.id, ok: false, error: Self.untrusted))) }
+        case .filePull(let p):
+            if let remote { remote.pull(p) } else { channel?.send(.fileResult(FileResult(id: p.id, ok: false, error: Self.untrusted))) }
+        case .fileChunk(let c):
+            remote?.chunk(c)
+        case .fileAck(let a):
+            remote?.ack(a)
+        case .remoteCancel(let c):
+            remote?.cancel(c.id)
         case .pong, .windowList, .frame, .displayInfo, .log, .mountShares, .appIcon, .appCatalog, .timeSync, .guestNetwork, .guestStats,
              .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus,
-             .execRequest, .execResult, .filePush, .filePull, .fileHeader, .fileChunk, .fileAck, .fileResult, .remoteCancel:
+             .execResult, .fileHeader, .fileResult:
             break
         }
     }
@@ -166,6 +186,8 @@ final class GuestAgent {
     /// Shows the system prompts for whatever is missing, then watches for the user's answer: the
     /// host learns what the agent may do from its hello, so once a permission is granted the agent
     /// exits and launchd starts it again (KeepAlive), which reconnects with the new capabilities.
+    static let untrusted = "not available over this transport"
+
     private func requestPermissions() {
         let before = (screen: ScreenStreamer.hasPermission, input: InputInjector.isTrusted)
         guard !before.screen || !before.input else { return log("permissions already granted") }
