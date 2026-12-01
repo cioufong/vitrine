@@ -101,6 +101,7 @@ final class GuestAgent {
         if listener.isVsock {
             remote = MacRemoteOps(send: { [weak ch] in ch?.send($0) })
             caps += ["exec", "fileCopy"]
+            if FullDiskAccess.isGranted { caps.append("fullDisk") }
         }
         let v = ProcessInfo.processInfo.operatingSystemVersion
         ch.send(.hello(Hello(role: "guest", os: "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
@@ -189,14 +190,18 @@ final class GuestAgent {
     static let untrusted = "not available over this transport"
 
     private func requestPermissions() {
-        let before = (screen: ScreenStreamer.hasPermission, input: InputInjector.isTrusted)
-        guard !before.screen || !before.input else { return log("permissions already granted") }
-        log("asking for \([before.screen ? nil : "Screen Recording", before.input ? nil : "Accessibility"].compactMap { $0 }.joined(separator: " and "))")
+        let before = (screen: ScreenStreamer.hasPermission, input: InputInjector.isTrusted, disk: FullDiskAccess.isGranted)
+        guard !before.screen || !before.input || !before.disk else { return log("permissions already granted") }
+        log("asking for \([before.screen ? nil : "Screen Recording", before.input ? nil : "Accessibility", before.disk ? nil : "Full Disk Access"].compactMap { $0 }.joined(separator: ", "))")
         // macOS shows each prompt once per app; asked again, open the list to switch it on in instead.
         let defaults = UserDefaults.standard
         let askedKey = "askedPermissions"
         let asked = Set(defaults.stringArray(forKey: askedKey) ?? [])
-        if !before.screen && asked.contains("screen") {
+        if before.screen && before.input {
+            // Full Disk Access has no prompt: open its list to switch Vitrine Agent on in. Asked
+            // after the other two, so only one thing asks the user at a time.
+            openPrivacyPane("Privacy_AllFiles")
+        } else if !before.screen && asked.contains("screen") {
             openPrivacyPane("Privacy_ScreenCapture")
         } else if !before.input && asked.contains("input") {
             openPrivacyPane("Privacy_Accessibility")
@@ -208,7 +213,8 @@ final class GuestAgent {
         permissionTimer?.invalidate()
         let deadline = Date().addingTimeInterval(600)
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
-            if InputInjector.isTrusted != before.input || ScreenStreamer.hasPermission != before.screen {
+            if InputInjector.isTrusted != before.input || ScreenStreamer.hasPermission != before.screen
+                || FullDiskAccess.isGranted != before.disk {
                 self?.log("permissions changed; restarting to offer them")
                 exit(0)
             }
