@@ -52,10 +52,15 @@ func realParents(dir, rel string) error {
 }
 
 // ExtractTar unpacks regular files, folders and symlinks from r into dir.
-// It refuses absolute paths, "..", other entry types, duplicates, symlinks
-// pointing outside dir and anything that would be written through a symlink.
-// Ownership is not restored.
-func ExtractTar(r io.Reader, dir string) error {
+// It refuses absolute paths, "..", other entry types, duplicates and anything
+// that would be written through a symlink. Symlinks pointing outside dir are
+// left out and returned. Ownership is not restored.
+func ExtractTar(r io.Reader, dir string) (skipped []string, err error) {
+	err = extractTar(r, dir, &skipped)
+	return skipped, err
+}
+
+func extractTar(r io.Reader, dir string, skipped *[]string) error {
 	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
@@ -102,11 +107,16 @@ func ExtractTar(r io.Reader, dir string) error {
 			}
 		case tar.TypeSymlink:
 			link := filepath.ToSlash(h.Linkname)
-			if link == "" || path.IsAbs(link) || filepath.VolumeName(h.Linkname) != "" {
-				return fmt.Errorf("%s: link to %q leaves the folder", rel, h.Linkname)
+			if link == "" {
+				return fmt.Errorf("%s: empty link", rel)
+			}
+			if path.IsAbs(link) || filepath.VolumeName(h.Linkname) != "" {
+				*skipped = append(*skipped, rel)
+				continue
 			}
 			if resolved := path.Clean(path.Join(path.Dir(rel), link)); resolved == ".." || strings.HasPrefix(resolved, "../") {
-				return fmt.Errorf("%s: link to %q leaves the folder", rel, h.Linkname)
+				*skipped = append(*skipped, rel)
+				continue
 			}
 			if err := os.Symlink(filepath.FromSlash(link), target); err != nil {
 				return fmt.Errorf("%s: %w", rel, err)

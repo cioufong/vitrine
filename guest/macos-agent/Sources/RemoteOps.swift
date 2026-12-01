@@ -307,7 +307,7 @@ final class MacRemoteOps {
             do {
                 let done = try receiver.write(c)
                 sendOnMain(.fileAck(FileAck(id: c.id, seq: c.seq)))
-                if done { finish(FileResult(id: c.id, ok: true, error: nil)) }
+                if done { finish(FileResult(id: c.id, ok: true, error: nil, skipped: receiver.skipped.isEmpty ? nil : receiver.skipped)) }
             } catch {
                 receiver.abort()
                 finish(FileResult(id: c.id, ok: false, error: error.localizedDescription))

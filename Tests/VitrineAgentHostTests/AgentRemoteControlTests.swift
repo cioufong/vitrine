@@ -95,12 +95,30 @@ final class AgentRemoteControlTests: XCTestCase {
     func testPushOp() async throws {
         let g = ScriptedGuest(capabilities: ["fileCopy"])
         g.onMessage = { m in
-            if case .fileChunk(let c) = m, c.last { g.send(.fileResult(FileResult(id: c.id, ok: true, error: nil))) }
+            if case .fileChunk(let c) = m, c.last { g.send(.fileResult(FileResult(id: c.id, ok: true, error: nil, skipped: ["d/l"]))) }
         }
         try await g.waitReady()
         let src = tmp.appendingPathComponent("a.txt"); try Data("hi".utf8).write(to: src)
         let r = await AgentRemoteControl.handle(VMControl.Request(op: .pushFile, localPath: src.path, guestPath: "~/"),
                                                 ops: AgentRemoteOps(session: g.session))
         XCTAssertTrue(r.ok, r.error ?? ""); XCTAssertEqual(r.via, "agent")
+        XCTAssertEqual(r.skipped, ["d/l"], "links the guest left out are reported")
+    }
+
+    func testPullOpReportsSkippedLinks() async throws {
+        let g = ScriptedGuest(capabilities: ["fileCopy"])
+        let tarData = TarFixture.archive([.init(name: "venv/", type: "5"),
+                                          .init(name: "venv/python3", type: "2", link: "/usr/bin/python3")])
+        g.onMessage = { m in
+            if case .filePull(let p) = m {
+                g.send(.fileHeader(FileHeader(id: p.id, name: "venv", kind: .tar, size: -1, mode: nil)))
+                g.send(.fileChunk(FileChunk(id: p.id, seq: 0, last: true, data: tarData)))
+            }
+        }
+        try await g.waitReady()
+        let r = await AgentRemoteControl.handle(VMControl.Request(op: .pullFile, localPath: tmp.path, guestPath: "~/venv"),
+                                                ops: AgentRemoteOps(session: g.session))
+        XCTAssertTrue(r.ok, r.error ?? "")
+        XCTAssertEqual(r.skipped, ["venv/python3"])
     }
 }

@@ -75,8 +75,10 @@ public final class AgentRemoteOps {
         }
     }
 
-    /// Copies the file or folder at `local` to `guestPath` (inside it when it is a folder).
-    public func push(_ local: URL, to guestPath: String) async throws {
+    /// Copies the file or folder at `local` to `guestPath` (inside it when it is a folder) and
+    /// returns the links the guest left out because they pointed outside the folder.
+    @discardableResult
+    public func push(_ local: URL, to guestPath: String) async throws -> [String] {
         let (id, op) = try begin("fileCopy")
         defer { ops[id] = nil }
         let sender = try FileSender(item: local, id: id)
@@ -85,31 +87,32 @@ public final class AgentRemoteOps {
         try send(.filePush(FilePush(id: id, path: guestPath, name: h.name, kind: h.kind, size: h.size, mode: h.mode)))
         let deadline = watchdog(id, op, after: transferTimeout)
         defer { deadline.cancel() }
-        do { try await pushChunks(id, op, sender) } catch {
+        do { return try await pushChunks(id, op, sender) } catch {
             // Failed on this side (unreadable source, tar error): the guest drops its partial copy.
             if !(error is RemoteOpsError) { _ = session.send(.remoteCancel(RemoteCancel(id: id))) }
             throw error
         }
     }
 
-    private func pushChunks(_ id: UInt32, _ op: Op, _ sender: FileSender) async throws {
-        var acked: Int64 = -1, sent: Int64 = 0, lastSent = false
+    private func pushChunks(_ id: UInt32, _ op: Op, _ sender: FileSender) async throws -> [String] {
+        var acked: Int64 = -1, sent: Int64 = 0, lastSent = false, skipped: [String] = []
         func absorb(_ m: AgentMessage) throws -> Bool {
             switch m {
             case .fileAck(let a): acked = max(acked, Int64(a.seq)); return false
             case .fileResult(let r):
                 guard r.ok else { throw RemoteOpsError.guest(r.error ?? "the guest couldn't write the file") }
                 guard lastSent else { throw RemoteOpsError.guest("the guest ended the copy early") }
+                skipped = r.skipped ?? []
                 return true
             default: return false
             }
         }
         while true {
             // Take whatever arrived without waiting, then wait only when the window is full.
-            while let m = op.events.first { op.events.removeFirst(); if try absorb(m) { return } }
+            while let m = op.events.first { op.events.removeFirst(); if try absorb(m) { return skipped } }
             if let failure = op.failure { throw failure }
             if lastSent || sent - acked > Self.window {
-                if try absorb(try await nextEvent(op)) { return }
+                if try absorb(try await nextEvent(op)) { return skipped }
                 continue
             }
             guard let chunk = try await Task.detached(operation: { try sender.nextChunk() }).value else { continue }
@@ -119,9 +122,15 @@ public final class AgentRemoteOps {
         }
     }
 
-    /// Copies the guest's file or folder at `guestPath` into the existing folder `folder` and
-    /// returns where it landed (named as in the guest).
-    public func pull(_ guestPath: String, into folder: URL) async throws -> URL {
+    /// Where a pull landed (named as in the guest), and the links left out because they
+    /// pointed outside the folder.
+    public struct Pulled: Equatable, Sendable {
+        public var url: URL
+        public var skipped: [String]
+    }
+
+    /// Copies the guest's file or folder at `guestPath` into the existing folder `folder`.
+    public func pull(_ guestPath: String, into folder: URL) async throws -> Pulled {
         let (id, op) = try begin("fileCopy")
         defer { ops[id] = nil }
         try send(.filePull(FilePull(id: id, path: guestPath)))
@@ -141,7 +150,7 @@ public final class AgentRemoteOps {
                     guard let r = receiver, let dest = destination else { throw RemoteOpsError.guest("file data before its header") }
                     let done = try await Task.detached(operation: { try r.write(c) }).value
                     _ = session.send(.fileAck(FileAck(id: id, seq: c.seq)))
-                    if done { return dest }
+                    if done { return Pulled(url: dest, skipped: r.skipped) }
                 default: continue
                 }
             }

@@ -26,6 +26,10 @@ final class RemoteOpsProtocolTests: XCTestCase {
         try roundTrip(.fileAck(FileAck(id: 5, seq: 1)))
         try roundTrip(.fileResult(FileResult(id: 3, ok: false, error: "no such folder")))
         try roundTrip(.remoteCancel(RemoteCancel(id: 2)))
+        try roundTrip(.fileResult(FileResult(id: 3, ok: true, error: nil, skipped: ["venv/bin/python3"])))
+        // What a Go agent sends: the same JSON.
+        XCTAssertEqual(try AgentCodec.decode(type: MessageType.fileResult.rawValue, payload: Data(#"{"id":3,"ok":true,"skipped":["a/b"]}"#.utf8)),
+                       .fileResult(FileResult(id: 3, ok: true, error: nil, skipped: ["a/b"])))
     }
 
     func testFileChunkWireFormat() throws {

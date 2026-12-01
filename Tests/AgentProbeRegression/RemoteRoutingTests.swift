@@ -61,6 +61,15 @@ final class RemoteRoutingTests: XCTestCase {
                        "via agent · exit code 0\n(no output)")
     }
 
+    func testSkippedLinksNote() {
+        XCTAssertEqual(RemoteRouting.skippedNote(nil), "")
+        XCTAssertEqual(RemoteRouting.skippedNote(["venv/bin/python3"]),
+                       "\nLeft out 1 link that points outside the folder: venv/bin/python3")
+        let many = (1...12).map { "d/l\($0)" }
+        XCTAssertEqual(RemoteRouting.skippedNote(many),
+                       "\nLeft out 12 links that point outside the folder: " + many.prefix(10).joined(separator: ", ") + ", …")
+    }
+
     func testSSHFallbackErrorNamesBoth() {
         let e = RemoteRouting.bothFailed(agent: "not logged in", ssh: VitrineError.invalidConfig("no guest account"))
         XCTAssertTrue(e.localizedDescription.contains("not logged in"))

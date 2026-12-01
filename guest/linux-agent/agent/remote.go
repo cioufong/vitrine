@@ -207,7 +207,7 @@ func (s *session) startPush(p protocol.FilePush) {
 				}
 				s.conn.Send(protocol.FileAck{ID: p.ID, Seq: c.Seq})
 				if done {
-					s.conn.Send(protocol.FileResult{ID: p.ID, OK: true})
+					s.conn.Send(protocol.FileResult{ID: p.ID, OK: true, Skipped: rcv.Skipped})
 					return
 				}
 			}

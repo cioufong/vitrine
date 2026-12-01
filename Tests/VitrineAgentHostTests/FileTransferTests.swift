@@ -47,8 +47,6 @@ final class FileTransferTests: XCTestCase {
         let cases: [String: [TarFixture.Entry]] = [
             "absolute": [.init(name: "/tmp/evil", type: "0", body: Data("x".utf8))],
             "dotdot": [.init(name: "d/../../evil", type: "0", body: Data("x".utf8))],
-            "symlink escape": [.init(name: "d", type: "5"), .init(name: "d/l", type: "2", link: "../../outside")],
-            "absolute link": [.init(name: "l", type: "2", link: "/etc")],
             "through symlink": [.init(name: "l", type: "2", link: "."), .init(name: "l/f", type: "0", body: Data("x".utf8))],
             "device": [.init(name: "dev", type: "3")],
             "duplicate": [.init(name: "f", type: "0", body: Data("1".utf8)), .init(name: "f", type: "0", body: Data("2".utf8))],
@@ -83,6 +81,49 @@ final class FileTransferTests: XCTestCase {
             try archive.write(to: tarFile)
             XCTAssertThrowsError(try TarExtractor.extract(tarFile, into: dir), name)
         }
+    }
+
+    /// Links pointing outside the folder are left out and reported; the rest is extracted.
+    func testTarExtractorSkipsEscapingLinks() throws {
+        let tarFile = tmp.appendingPathComponent("s.tar"), dir = tmp.appendingPathComponent("out")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try TarFixture.archive([
+            .init(name: "d/", type: "5"), .init(name: "d/f", type: "0", body: Data("x".utf8)),
+            .init(name: "d/abs", type: "2", link: "/usr/bin/python3"), .init(name: "d/up", type: "2", link: "../../outside"),
+            .init(name: "d/ok", type: "2", link: "f"),
+        ]).write(to: tarFile)
+        XCTAssertEqual(try TarExtractor.extract(tarFile, into: dir), ["d/abs", "d/up"])
+        let fm = FileManager.default
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: dir.appendingPathComponent("d/abs").path))
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: dir.appendingPathComponent("d/up").path))
+        XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent("d/ok"), encoding: .utf8), "x")
+    }
+
+    /// A folder received onto an existing folder merges into it, like scp.
+    func testReceiverMergesFolder() throws {
+        let fm = FileManager.default
+        let dst = tmp.appendingPathComponent("d")
+        try fm.createDirectory(at: dst.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: dst.appendingPathComponent("keep.txt"))
+        try Data("old".utf8).write(to: dst.appendingPathComponent("a.txt"))
+        let src = tmp.appendingPathComponent("src/d")
+        try fm.createDirectory(at: src.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: src.appendingPathComponent("a.txt"))
+        try Data("b".utf8).write(to: src.appendingPathComponent("sub/b.txt"))
+        try transfer(src, to: dst)
+        for (f, want) in ["keep.txt": "keep", "a.txt": "new", "sub/b.txt": "b"] {
+            XCTAssertEqual(try String(contentsOf: dst.appendingPathComponent(f), encoding: .utf8), want, f)
+        }
+        XCTAssertEqual(partials(tmp), [])
+        // A file where the copy has a folder, or a folder through an existing link, fails.
+        let outside = tmp.appendingPathComponent("outside")
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: dst.appendingPathComponent("l"), withDestinationURL: outside)
+        try fm.createDirectory(at: src.appendingPathComponent("l"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: src.appendingPathComponent("l/evil"))
+        XCTAssertThrowsError(try transfer(src, to: dst))
+        XCTAssertFalse(fm.fileExists(atPath: outside.appendingPathComponent("evil").path))
+        XCTAssertEqual(partials(tmp), [])
     }
 
     func testTarExtractorWritesTree() throws {

@@ -182,7 +182,7 @@ final class AgentRemoteOpsTests: XCTestCase {
         let out = tmp.appendingPathComponent("staging")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let ops = AgentRemoteOps(session: g.session)
-        let got = try await ops.pull("~/guest-file.txt", into: out)
+        let got = try await ops.pull("~/guest-file.txt", into: out).url
         XCTAssertEqual(got, out.appendingPathComponent("guest-file.txt"))
         XCTAssertEqual(try Data(contentsOf: got), data)
         try await Task.sleep(nanoseconds: 100_000_000)

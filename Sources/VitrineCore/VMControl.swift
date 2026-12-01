@@ -97,18 +97,20 @@ public enum VMControl {
         public var agentUnavailable: Bool?
         /// A suggestion for the person (e.g. a missing guest permission).
         public var hint: String?
+        /// pushFile/pullFile: links in a folder left out because they pointed outside it.
+        public var skipped: [String]?
         /// pullFile: where the item landed.
         public var paths: [String]?
         public init(ok: Bool, error: String? = nil, usb: [AttachedUSB]? = nil, attached: AttachedUSB? = nil,
                     refused: Bool? = nil, width: Int? = nil, height: Int? = nil, color: [Double]? = nil, via: String? = nil,
                     exitCode: Int? = nil, stdout: String? = nil, stderr: String? = nil, stdoutTruncated: Bool? = nil,
                     stderrTruncated: Bool? = nil, timedOut: Bool? = nil, agentUnavailable: Bool? = nil, hint: String? = nil,
-                    paths: [String]? = nil) {
+                    paths: [String]? = nil, skipped: [String]? = nil) {
             self.ok = ok; self.error = error; self.usb = usb; self.attached = attached; self.refused = refused
             self.width = width; self.height = height; self.color = color; self.via = via
             self.exitCode = exitCode; self.stdout = stdout; self.stderr = stderr; self.stdoutTruncated = stdoutTruncated
             self.stderrTruncated = stderrTruncated; self.timedOut = timedOut; self.agentUnavailable = agentUnavailable
-            self.hint = hint; self.paths = paths
+            self.hint = hint; self.paths = paths; self.skipped = skipped
         }
         public static func failure(_ error: Error) -> Response { Response(ok: false, error: error.localizedDescription) }
     }

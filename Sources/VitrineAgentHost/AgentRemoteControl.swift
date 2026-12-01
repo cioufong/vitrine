@@ -32,14 +32,15 @@ public enum AgentRemoteControl {
                 guard let local = request.localPath, let guest = request.guestPath, !guest.isEmpty else {
                     throw VitrineError.invalidConfig("pushFile needs localPath and guestPath")
                 }
-                try await ops.push(URL(fileURLWithPath: local), to: guest)
-                return VMControl.Response(ok: true, via: "agent")
+                let skipped = try await ops.push(URL(fileURLWithPath: local), to: guest)
+                return VMControl.Response(ok: true, via: "agent", skipped: skipped.isEmpty ? nil : skipped)
             case .pullFile:
                 guard let local = request.localPath, let guest = request.guestPath, !guest.isEmpty else {
                     throw VitrineError.invalidConfig("pullFile needs localPath and guestPath")
                 }
                 let landed = try await ops.pull(guest, into: URL(fileURLWithPath: local, isDirectory: true))
-                return VMControl.Response(ok: true, via: "agent", paths: [landed.path])
+                return VMControl.Response(ok: true, via: "agent", paths: [landed.url.path],
+                                          skipped: landed.skipped.isEmpty ? nil : landed.skipped)
             default:
                 throw VitrineError.invalidConfig("not an agent operation: \(request.op.rawValue)")
             }

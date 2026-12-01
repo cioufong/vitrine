@@ -633,7 +633,11 @@ public struct FileResult: Codable, Equatable, Sendable {
     public var id: UInt32
     public var ok: Bool
     public var error: String?
-    public init(id: UInt32, ok: Bool, error: String?) { self.id = id; self.ok = ok; self.error = error }
+    /// Links in a pushed folder that pointed outside it and were left out (paths in the archive).
+    public var skipped: [String]?
+    public init(id: UInt32, ok: Bool, error: String?, skipped: [String]? = nil) {
+        self.id = id; self.ok = ok; self.error = error; self.skipped = skipped
+    }
 }
 
 /// host → guest: stop command or transfer `id` (kill it, delete what was partly written).

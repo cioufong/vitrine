@@ -100,8 +100,11 @@ This is on for every VM; there is no setting to turn it off. What it means:
   that may have run into it say so.
 - File copies place a file or folder inside `guest_path` when that is an existing folder, otherwise
   at `guest_path` itself (whose parent must exist). Data is written to a temporary name and renamed
-  when complete, so an interrupted copy leaves nothing half written. A folder is never merged into
-  an existing one.
+  when complete, so an interrupted copy leaves nothing half written. A folder copied onto a folder
+  of the same name merges into it, like `scp`: same-named files are replaced, others kept; a file
+  never replaces a folder, and nothing is written through a link already there.
+- Links inside a copied folder that point outside it (such as a Python virtual environment's
+  `bin/python3 -> /usr/bin/python3`) are left out, and the result lists them.
 
 ## How input works
 

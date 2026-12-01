@@ -40,6 +40,14 @@ enum RemoteRouting {
         Failure(message: "The guest agent couldn't be used (\(agent)), and SSH failed too: \(ssh.localizedDescription)")
     }
 
+    /// The line naming links a folder copy left out (empty when none).
+    static func skippedNote(_ skipped: [String]?) -> String {
+        guard let skipped, !skipped.isEmpty else { return "" }
+        let n = skipped.count
+        let list = skipped.prefix(10).joined(separator: ", ") + (n > 10 ? ", …" : "")
+        return "\nLeft out \(n) link\(n == 1 ? " that points" : "s that point") outside the folder: \(list)"
+    }
+
     static func formatExec(_ r: VMControl.Response) -> String {
         var lines: [String] = []
         if r.timedOut == true {

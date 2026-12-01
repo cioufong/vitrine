@@ -40,8 +40,6 @@ func TestExtractTarRejects(t *testing.T) {
 	cases := map[string][]entry{
 		"absolute":        {{name: "/tmp/evil", typ: tar.TypeReg, body: "x"}},
 		"dotdot":          {{name: "d/../../evil", typ: tar.TypeReg, body: "x"}},
-		"symlink escape":  {{name: "d", typ: tar.TypeDir}, {name: "d/l", link: "../../outside", typ: tar.TypeSymlink}},
-		"absolute link":   {{name: "l", link: "/etc", typ: tar.TypeSymlink}},
 		"through symlink": {{name: "l", link: ".", typ: tar.TypeSymlink}, {name: "l/f", typ: tar.TypeReg, body: "x"}},
 		"device":          {{name: "dev", typ: tar.TypeChar}},
 		"duplicate":       {{name: "f", typ: tar.TypeReg, body: "1"}, {name: "f", typ: tar.TypeReg, body: "2"}},
@@ -50,7 +48,7 @@ func TestExtractTarRejects(t *testing.T) {
 		parent := t.TempDir()
 		dir := filepath.Join(parent, "in")
 		os.Mkdir(dir, 0o755)
-		if err := ExtractTar(tarOf(t, entries...), dir); err == nil {
+		if _, err := ExtractTar(tarOf(t, entries...), dir); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if _, err := os.Lstat(filepath.Join(parent, "evil")); err == nil {
@@ -59,9 +57,38 @@ func TestExtractTarRejects(t *testing.T) {
 	}
 }
 
+// Links pointing outside the folder (a venv's bin/python3 -> /usr/bin/python3)
+// are left out and reported, and the rest is copied.
+func TestExtractTarSkipsEscapingLinks(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "in")
+	os.Mkdir(dir, 0o755)
+	skipped, err := ExtractTar(tarOf(t,
+		entry{name: "d/", typ: tar.TypeDir},
+		entry{name: "d/f", typ: tar.TypeReg, body: "x"},
+		entry{name: "d/abs", link: "/usr/bin/python3", typ: tar.TypeSymlink},
+		entry{name: "d/up", link: "../../outside", typ: tar.TypeSymlink},
+		entry{name: "d/ok", link: "f", typ: tar.TypeSymlink},
+	), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(skipped, ",") != "d/abs,d/up" {
+		t.Errorf("skipped %v", skipped)
+	}
+	for _, gone := range []string{"d/abs", "d/up"} {
+		if _, err := os.Lstat(filepath.Join(dir, gone)); err == nil {
+			t.Errorf("%s was created", gone)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "d", "ok")); string(b) != "x" {
+		t.Errorf("inside link reads %q", b)
+	}
+}
+
 func TestExtractTarWritesTree(t *testing.T) {
 	dir := t.TempDir()
-	err := ExtractTar(tarOf(t,
+	_, err := ExtractTar(tarOf(t,
 		entry{name: "top/", typ: tar.TypeDir},
 		entry{name: "top/a.txt", typ: tar.TypeReg, body: "hello"},
 		entry{name: "top/empty/", typ: tar.TypeDir},
@@ -94,7 +121,7 @@ func TestExtractSystemTarOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := ExtractTar(bytes.NewReader(out), dir); err != nil {
+	if _, err := ExtractTar(bytes.NewReader(out), dir); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "tree", "link", "下載 "+strings.Repeat("長", 60)+".txt")); string(b) != "A" {

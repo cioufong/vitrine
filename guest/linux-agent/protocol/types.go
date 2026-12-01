@@ -152,6 +152,8 @@ type FileResult struct {
 	Error *string `json:"error,omitempty"`
 	ID    uint32  `json:"id"`
 	OK    bool    `json:"ok"`
+	// Skipped: links in a pushed folder that pointed outside it and were left out.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // RemoteCancel stops command or transfer ID.

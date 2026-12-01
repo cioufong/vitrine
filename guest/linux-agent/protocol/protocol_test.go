@@ -357,6 +357,7 @@ func TestRemoteOpsRoundTrip(t *testing.T) {
 		FileAck{ID: 5, Seq: 1},
 		FileResult{ID: 3, Error: strp("no such folder")},
 		FileResult{ID: 3, OK: true},
+		FileResult{ID: 3, OK: true, Skipped: []string{"venv/bin/python3"}},
 		RemoteCancel{ID: 2},
 	} {
 		b, err := Encode(m)

@@ -160,19 +160,95 @@ func TestOutOfOrderChunkFails(t *testing.T) {
 	}
 }
 
-func TestPushExistingFolderRefused(t *testing.T) {
-	dir := t.TempDir()
-	os.Mkdir(filepath.Join(dir, "d"), 0o755)
-	var tarball bytes.Buffer
-	src := t.TempDir()
-	os.Mkdir(filepath.Join(src, "d"), 0o755)
-	if err := WriteTar(&tarball, filepath.Join(src, "d")); err != nil {
+func tarFolder(t *testing.T, src string) *bytes.Buffer {
+	t.Helper()
+	var b bytes.Buffer
+	if err := WriteTar(&b, src); err != nil {
 		t.Fatal(err)
 	}
-	// Destination is dir (an existing folder) → dir/d, which exists.
-	err := push(t, protocol.FilePush{ID: 3, Path: dir, Name: "d", Kind: protocol.FileKindTar, Size: -1}, &tarball)
-	if err == nil {
-		t.Error("existing folder overwritten")
+	return &b
+}
+
+// Pushing a folder again merges it into the copy already there, like scp:
+// same-named files are replaced, others kept.
+func TestPushFolderMergesIntoExisting(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "d", "sub"), 0o755)
+	os.WriteFile(filepath.Join(dir, "d", "keep.txt"), []byte("keep"), 0o644)
+	os.WriteFile(filepath.Join(dir, "d", "a.txt"), []byte("old"), 0o644)
+	src := filepath.Join(t.TempDir(), "d")
+	os.MkdirAll(filepath.Join(src, "sub", "new"), 0o755)
+	os.WriteFile(filepath.Join(src, "a.txt"), []byte("new"), 0o644)
+	os.WriteFile(filepath.Join(src, "sub", "b.txt"), []byte("b"), 0o644)
+	if err := push(t, protocol.FilePush{ID: 3, Path: dir, Name: "d", Kind: protocol.FileKindTar, Size: -1}, tarFolder(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	for f, want := range map[string]string{"keep.txt": "keep", "a.txt": "new", "sub/b.txt": "b"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, "d", f)); string(b) != want {
+			t.Errorf("%s = %q, want %q", f, b, want)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "d", "sub", "new")); err != nil || !fi.IsDir() {
+		t.Errorf("new subfolder: %v", err)
+	}
+	if p := partials(t, dir); len(p) != 0 {
+		t.Errorf("left %v", p)
+	}
+}
+
+// A file where the copy has a folder (or the reverse) fails, and nothing is
+// written through a link that is already in the guest.
+func TestPushFolderMergeConflicts(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "d", "x"), 0o755)
+	os.Symlink(outside, filepath.Join(dir, "d", "l"))
+	src := filepath.Join(t.TempDir(), "d")
+	os.MkdirAll(src, 0o755)
+	os.WriteFile(filepath.Join(src, "x"), []byte("file"), 0o644)
+	if err := push(t, protocol.FilePush{ID: 3, Path: dir, Name: "d", Kind: protocol.FileKindTar, Size: -1}, tarFolder(t, src)); err == nil {
+		t.Error("file replaced a folder")
+	}
+	os.RemoveAll(src)
+	os.MkdirAll(filepath.Join(src, "l"), 0o755)
+	os.WriteFile(filepath.Join(src, "l", "evil"), []byte("x"), 0o644)
+	if err := push(t, protocol.FilePush{ID: 4, Path: dir, Name: "d", Kind: protocol.FileKindTar, Size: -1}, tarFolder(t, src)); err == nil {
+		t.Error("merged through a link")
+	}
+	if _, err := os.Lstat(filepath.Join(outside, "evil")); err == nil {
+		t.Error("wrote through the guest's link")
+	}
+	if p := partials(t, dir); len(p) != 0 {
+		t.Errorf("left %v", p)
+	}
+}
+
+// A folder pushed onto an existing file is refused.
+func TestPushFolderOntoFileRefused(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "d"), []byte("f"), 0o644)
+	src := filepath.Join(t.TempDir(), "d")
+	os.MkdirAll(src, 0o755)
+	if err := push(t, protocol.FilePush{ID: 3, Path: dir, Name: "d", Kind: protocol.FileKindTar, Size: -1}, tarFolder(t, src)); err == nil {
+		t.Error("folder replaced a file")
+	}
+}
+
+// Links that point outside the folder are reported back to the host.
+func TestPushReportsSkippedLinks(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "venv")
+	os.MkdirAll(filepath.Join(src, "bin"), 0o755)
+	os.Symlink("/usr/bin/python3", filepath.Join(src, "bin", "python3"))
+	dst := t.TempDir()
+	r, err := NewReceiver(protocol.FilePush{ID: 7, Path: dst, Name: "venv", Kind: protocol.FileKindTar, Size: -1}, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := r.Write(protocol.FileChunk{ID: 7, Last: true, Data: tarFolder(t, src).Bytes()}); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	if strings.Join(r.Skipped, ",") != "venv/bin/python3" {
+		t.Errorf("skipped %v", r.Skipped)
 	}
 }
 

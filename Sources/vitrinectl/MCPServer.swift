@@ -171,7 +171,7 @@ enum MCPServer {
     /// it all into place. Approving a protected `local` covers what lands below it in the same
     /// protected location; anything else protected is asked about (or refused) again.
     @discardableResult
-    static func pullFile(_ b: VMBundle, remote: String, local: URL) throws -> String {
+    static func pullFile(_ b: VMBundle, remote: String, local: URL) throws -> (via: String, note: String) {
         let use = "write a file from the VM \(b.name) to"
         let approved = try checkPath(local.path, use, destination: true) ? MCPPathPolicy.resolve(local.path) : nil
         var template = Array(FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-pull-XXXXXX").path.utf8CString)
@@ -187,10 +187,10 @@ enum MCPServer {
             }
             try? FileManager.default.removeItem(at: staging)
         }
-        let via: String
+        var via = "agent", note = ""
         switch try RemoteRouting.ask(VMControl.Request(op: .pullFile, localPath: staging.path, guestPath: remote), in: b,
                                      timeout: transferWait) {
-        case .agent: via = "agent"
+        case .agent(let r): note = RemoteRouting.skippedNote(r.skipped)
         case .ssh(let why):
             via = "SSH"
             do { try blocking { try await AgentInstaller.pull(in: b, remote: remote, local: staging) } } catch {
@@ -204,7 +204,7 @@ enum MCPServer {
             try confirm(MCPPathPolicy.resolve(first.destination.path), in: root, use, more: refused.count - 1)
         }
         try policy.place(plan)
-        return via
+        return (via, note)
     }
 
     static let instructions = """
@@ -450,7 +450,7 @@ enum MCPServer {
                 return [text("via SSH\n" + (out.isEmpty ? "(no output)" : out))]
             }
         },
-        Tool(name: "push_file", title: "Copy into guest", description: "Copies a file or folder from the Mac into the guest, through the guest agent or else scp. A guest_path that is an existing folder receives it inside. Protected locations (Vitrine's VM library, credentials, keychains, login items) are refused unless the user allows them.",
+        Tool(name: "push_file", title: "Copy into guest", description: "Copies a file or folder from the Mac into the guest, through the guest agent or else scp. A guest_path that is an existing folder receives it inside; a folder pushed onto a folder of the same name merges into it (same-named files replaced). Links pointing outside a copied folder are left out and listed. Protected locations (Vitrine's VM library, credentials, keychains, login items) are refused unless the user allows them.",
              properties: ["name": vmName, "local_path": ["type": "string"], "guest_path": ["type": "string"]],
              required: ["name", "local_path", "guest_path"], destructive: true) { a in
             let b = try a.vm()
@@ -458,15 +458,17 @@ enum MCPServer {
             let remote = try a.string("guest_path")
             guard FileManager.default.fileExists(atPath: local.path) else { throw VitrineError.invalidConfig("\(local.path) not found") }
             try checkPath(local.path, "copy into the VM \(b.name)")
-            var via = "agent"
-            if case .ssh(let why) = try RemoteRouting.ask(VMControl.Request(op: .pushFile, localPath: local.path, guestPath: remote),
-                                                          in: b, timeout: transferWait) {
+            var via = "agent", note = ""
+            switch try RemoteRouting.ask(VMControl.Request(op: .pushFile, localPath: local.path, guestPath: remote),
+                                         in: b, timeout: transferWait) {
+            case .agent(let r): note = RemoteRouting.skippedNote(r.skipped)
+            case .ssh(let why):
                 via = "SSH"
                 do { try blocking { try await AgentInstaller.push(in: b, local: local, remote: remote) } } catch {
                     throw RemoteRouting.bothFailed(agent: why, ssh: error)
                 }
             }
-            return [text("copied \(local.path) to \(b.name):\(remote) (via \(via))")]
+            return [text("copied \(local.path) to \(b.name):\(remote) (via \(via))" + note)]
         },
         Tool(name: "pull_file", title: "Copy from guest", description: "Copies a file or folder from the guest to the Mac, through the guest agent or else scp. Protected locations (Vitrine's VM library, credentials, keychains, login items, shell and agent settings) are refused unless the user allows them.",
              properties: ["name": vmName, "guest_path": ["type": "string"], "local_path": ["type": "string"]],
@@ -474,8 +476,8 @@ enum MCPServer {
             let b = try a.vm()
             let local = URL(fileURLWithPath: (try a.string("local_path") as NSString).expandingTildeInPath).standardizedFileURL
             let remote = try a.string("guest_path")
-            let via = try pullFile(b, remote: remote, local: local)
-            return [text("copied \(b.name):\(remote) to \(local.path) (via \(via))")]
+            let (via, note) = try pullFile(b, remote: remote, local: local)
+            return [text("copied \(b.name):\(remote) to \(local.path) (via \(via))" + note)]
         },
         Tool(name: "serial_console", title: "Serial console",
              description: "Sends text to the guest's serial console (a newline presses Return) and returns what it prints until the regular expression `expect` matches or `timeout` seconds pass. Useful for Linux guests without a network.",

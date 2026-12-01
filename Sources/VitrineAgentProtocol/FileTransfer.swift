@@ -129,17 +129,19 @@ public final class FileReceiver: @unchecked Sendable {
     private var next: UInt32 = 0
     private var written: Int64 = 0
     private var done = false
+    /// Links in a received folder that pointed outside it and were left out (paths in the archive).
+    public private(set) var skipped: [String] = []
 
     /// Prepares to write an item of `kind` at `destination` (the final path, see
-    /// `FileDestination`). An existing file there is replaced at the end; an existing folder is
-    /// never replaced.
+    /// `FileDestination`). An existing file there is replaced at the end; a folder received onto
+    /// an existing folder merges into it (see `FileMerge`); a file never replaces a folder.
     public init(id: UInt32, kind: FileKind, size: Int64, mode: UInt32?, destination: URL) throws {
         self.kind = kind; self.size = size; self.mode = mode; final = destination
         let fm = FileManager.default
         var isDir: ObjCBool = false
         let exists = fm.fileExists(atPath: destination.path, isDirectory: &isDir)
             || (try? fm.destinationOfSymbolicLink(atPath: destination.path)) != nil
-        if exists && (kind == .tar || isDir.boolValue) { throw FileTransferError.exists(destination.path) }
+        if exists && (kind == .tar) != isDir.boolValue { throw FileTransferError.exists(destination.path) }
         let dir = destination.deletingLastPathComponent()
         let url = dir.appendingPathComponent(".vitrine-partial-\(id)-\(UUID().uuidString)\(kind == .tar ? ".tar" : "")")
         let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
@@ -176,10 +178,10 @@ public final class FileReceiver: @unchecked Sendable {
             let dir = final.deletingLastPathComponent().appendingPathComponent(".vitrine-partial-\(UUID().uuidString)")
             try fm.createDirectory(at: dir, withIntermediateDirectories: false)
             defer { try? fm.removeItem(at: dir) }
-            try TarExtractor.extract(partial, into: dir)
+            skipped = try TarExtractor.extract(partial, into: dir)
             let items = try fm.contentsOfDirectory(atPath: dir.path)
             guard items.count == 1 else { throw FileTransferError.unsafeArchive("archive has \(items.count) top-level items, expected 1") }
-            try fm.moveItem(at: dir.appendingPathComponent(items[0]), to: final)
+            try FileMerge.merge(dir.appendingPathComponent(items[0]), into: final)
             try? fm.removeItem(at: partial)
             self.partial = nil
         }
@@ -196,13 +198,51 @@ public final class FileReceiver: @unchecked Sendable {
     deinit { if !done { abort() } }
 }
 
+// MARK: - Merging
+
+/// Moves an item into place; a folder onto an existing real folder merges into it.
+public enum FileMerge {
+    /// Same-named files are replaced (each with one rename); a folder never replaces a file or
+    /// link, a file never replaces a folder, and nothing is written through a link at `dst`.
+    public static func merge(_ src: URL, into dst: URL) throws {
+        var s = stat(), d = stat()
+        guard lstat(src.path, &s) == 0 else { throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: src.path]) }
+        let srcDir = s.st_mode & S_IFMT == S_IFDIR
+        if lstat(dst.path, &d) != 0 {
+            guard errno == ENOENT else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: dst.path]) }
+            return try move(src, dst)
+        }
+        let dstDir = d.st_mode & S_IFMT == S_IFDIR
+        switch (srcDir, dstDir) {
+        case (true, true):
+            for name in try FileManager.default.contentsOfDirectory(atPath: src.path) {
+                try merge(src.appendingPathComponent(name), into: dst.appendingPathComponent(name))
+            }
+        case (false, false):
+            try move(src, dst)
+        default:
+            throw FileTransferError.exists("\(dst.path) (a folder and a file or link have the same name)")
+        }
+    }
+
+    private static func move(_ src: URL, _ dst: URL) throws {
+        guard rename(src.path, dst.path) == 0 else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: dst.path,
+                                                           NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)])
+        }
+    }
+}
+
 // MARK: - Tar extraction
 
 /// A minimal tar reader (ustar, pax `path`/`linkpath`/`size`, GNU long names) that unpacks only
 /// regular files, folders and symlinks, and refuses anything that could land outside `dir`:
-/// absolute paths, "..", links pointing out, writing through a link, duplicates.
+/// absolute paths, "..", writing through a link, duplicates. Links pointing outside `dir` are
+/// left out and returned.
 public enum TarExtractor {
-    public static func extract(_ tarFile: URL, into dir: URL) throws {
+    @discardableResult
+    public static func extract(_ tarFile: URL, into dir: URL) throws -> [String] {
+        var skipped: [String] = []
         let data = try Data(contentsOf: tarFile, options: .mappedIfSafe)
         var offset = 0
         var paxPath: String?, paxLink: String?, paxSize: Int?
@@ -211,7 +251,7 @@ public enum TarExtractor {
 
         while offset + 512 <= data.count {
             let block = data.subdata(in: offset..<(offset + 512))
-            if block.allSatisfy({ $0 == 0 }) { return }
+            if block.allSatisfy({ $0 == 0 }) { return skipped }
             offset += 512
             let type = block[156]
             var size = paxSize ?? number(block.subdata(in: 124..<136))
@@ -257,9 +297,8 @@ public enum TarExtractor {
                 try h.write(contentsOf: body)
                 try h.close()
             case UInt8(ascii: "2"):
-                guard !link.isEmpty, !link.hasPrefix("/"), staysInside(rel, link) else {
-                    throw fail("\(rel): link to \"\(link)\" leaves the folder")
-                }
+                guard !link.isEmpty else { throw fail("\(rel): empty link") }
+                guard !link.hasPrefix("/"), staysInside(rel, link) else { skipped.append(rel); continue }
                 guard symlink(link, target.path) == 0 else { throw fail("\(rel): \(String(cString: strerror(errno)))") }
             default:
                 throw fail("\(rel): unsupported entry type in archive")
