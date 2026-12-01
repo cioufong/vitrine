@@ -28,7 +28,13 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
     }
     @Published public private(set) var lastError: String?
-    @Published public private(set) var agent: AgentSession?
+    @Published public private(set) var agent: AgentSession? {
+        // Exec and file copy follow the session: a new session gets fresh ops, and requests still
+        // waiting on a closed one have already failed (AgentSession.onRemoteClose).
+        didSet { if agent !== oldValue { remoteOps = agent.map { AgentRemoteOps(session: $0) } } }
+    }
+    /// Exec and file copy through the current agent session (control socket `exec`, `pushFile`, `pullFile`).
+    public private(set) var remoteOps: AgentRemoteOps?
     /// Connection to the guest agent. The app shows its own translated text for each case.
     public enum AgentConnection: Equatable, Sendable {
         case notConnected, connecting
