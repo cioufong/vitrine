@@ -157,7 +157,8 @@ final class GuestAgent {
         case .requestPermissions:
             requestPermissions()
         case .pong, .windowList, .frame, .displayInfo, .log, .mountShares, .appIcon, .appCatalog, .timeSync, .guestNetwork, .guestStats,
-             .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus:
+             .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus,
+             .execRequest, .execResult, .filePush, .filePull, .fileHeader, .fileChunk, .fileAck, .fileResult, .remoteCancel:
             break
         }
     }
