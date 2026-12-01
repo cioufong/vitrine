@@ -410,6 +410,14 @@ func (s *session) handle(m protocol.Message) {
 		s.startExec(v)
 	case protocol.RemoteCancel:
 		s.remote.cancel(v.ID)
+	case protocol.FilePush:
+		s.startPush(v)
+	case protocol.FileChunk:
+		s.pushChunk(v)
+	case protocol.FilePull:
+		s.startPull(v)
+	case protocol.FileAck:
+		s.ack(v)
 	case protocol.FileDrop:
 		if r, ok := a.backend.(FileReceiver); ok {
 			s.enqueue(false, "file drop", func() {

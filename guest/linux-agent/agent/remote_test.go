@@ -3,6 +3,10 @@
 package agent
 
 import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -103,5 +107,137 @@ func TestTeardownKillsRunningExec(t *testing.T) {
 	}
 	if n := s.remote.running(); n != 0 {
 		t.Errorf("%d commands still running after teardown", n)
+	}
+}
+
+func TestFileOpsRefusedWithoutTrustedTransport(t *testing.T) {
+	a, _ := remoteAgent(false)
+	h, _ := newHost(t, a)
+	dir := t.TempDir()
+	h.send(protocol.FilePush{ID: 1, Path: dir, Name: "f", Kind: protocol.FileKindFile, Size: 1})
+	if r := next[protocol.FileResult](h); r.ID != 1 || r.OK || r.Error == nil || *r.Error != errUntrustedTransport {
+		t.Fatalf("push: %+v", r)
+	}
+	h.send(protocol.FilePull{ID: 2, Path: "/etc/hostname"})
+	if r := next[protocol.FileResult](h); r.ID != 2 || r.OK {
+		t.Fatalf("pull: %+v", r)
+	}
+	h.send(protocol.FileChunk{ID: 1, Seq: 0, Last: true, Data: []byte("x")})
+	time.Sleep(100 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(dir, "f")); err == nil {
+		t.Error("file written over an untrusted transport")
+	}
+}
+
+func TestPushThroughSession(t *testing.T) {
+	a, _ := remoteAgent(true)
+	h, _ := newHost(t, a)
+	dir := t.TempDir()
+	h.send(protocol.FilePush{ID: 3, Path: dir, Name: "f.txt", Kind: protocol.FileKindFile, Size: 5})
+	h.send(protocol.FileChunk{ID: 3, Seq: 0, Data: []byte("hel")})
+	h.send(protocol.FileChunk{ID: 3, Seq: 1, Last: true, Data: []byte("lo")})
+	for seq := uint32(0); seq < 2; seq++ {
+		if ack := next[protocol.FileAck](h); ack.ID != 3 || ack.Seq != seq {
+			t.Fatalf("ack %+v", ack)
+		}
+	}
+	if r := next[protocol.FileResult](h); r.ID != 3 || !r.OK {
+		t.Fatalf("result %+v", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "f.txt")); string(b) != "hello" {
+		t.Errorf("got %q", b)
+	}
+}
+
+func TestPushErrorReported(t *testing.T) {
+	a, _ := remoteAgent(true)
+	h, _ := newHost(t, a)
+	h.send(protocol.FilePush{ID: 4, Path: "/nonexistent/dir/x", Name: "x", Kind: protocol.FileKindFile, Size: 1})
+	if r := next[protocol.FileResult](h); r.ID != 4 || r.OK || r.Error == nil {
+		t.Fatalf("result %+v", r)
+	}
+}
+
+func TestPartialRemovedOnTeardown(t *testing.T) {
+	a, _ := remoteAgent(true)
+	h, done := newHost(t, a)
+	dir := t.TempDir()
+	h.send(protocol.FilePush{ID: 5, Path: dir, Name: "big", Kind: protocol.FileKindFile, Size: 100})
+	h.send(protocol.FileChunk{ID: 5, Seq: 0, Data: []byte("partial")})
+	next[protocol.FileAck](h)
+	h.conn.Close()
+	<-done
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ents, _ := os.ReadDir(dir)
+		if len(ents) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("left %v", ents)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestTransferLimit(t *testing.T) {
+	a, _ := remoteAgent(true)
+	h, _ := newHost(t, a)
+	dir := t.TempDir()
+	for i := range maxTransfers + 1 {
+		h.send(protocol.FilePush{ID: uint32(10 + i), Path: dir, Name: fmt.Sprint("f", i), Kind: protocol.FileKindFile, Size: -1})
+	}
+	r := next[protocol.FileResult](h)
+	if r.ID != uint32(10+maxTransfers) || r.OK || r.Error == nil || !strings.Contains(*r.Error, "at once") {
+		t.Fatalf("got %+v", r)
+	}
+	h.send(protocol.RemoteCancel{ID: 10})
+	time.Sleep(100 * time.Millisecond)
+	if p, _ := filepath.Glob(filepath.Join(dir, ".vitrine-partial-10-*")); len(p) != 0 {
+		t.Errorf("cancelled transfer left %v", p)
+	}
+}
+
+func TestPullFlowControl(t *testing.T) {
+	a, _ := remoteAgent(true)
+	h, _ := newHost(t, a)
+	f := filepath.Join(t.TempDir(), "big.bin")
+	data := make([]byte, 6*protocol.MaxFileChunk+3)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	os.WriteFile(f, data, 0o644)
+	h.send(protocol.FilePull{ID: 7, Path: f})
+	if hd := next[protocol.FileHeader](h); hd.ID != 7 || hd.Size != int64(len(data)) || hd.Kind != protocol.FileKindFile {
+		t.Fatalf("header %+v", hd)
+	}
+	var got []byte
+	for seq := uint32(0); seq < pullWindow; seq++ {
+		c := next[protocol.FileChunk](h)
+		if c.Seq != seq {
+			t.Fatalf("seq %d want %d", c.Seq, seq)
+		}
+		got = append(got, c.Data...)
+	}
+	select {
+	case m := <-h.msgs:
+		if c, ok := m.(protocol.FileChunk); ok {
+			t.Fatalf("chunk %d sent without an ack", c.Seq)
+		}
+	case <-time.After(300 * time.Millisecond):
+	}
+	for seq := uint32(0); ; seq++ {
+		h.send(protocol.FileAck{ID: 7, Seq: seq})
+		if seq+pullWindow > 6 {
+			break
+		}
+		c := next[protocol.FileChunk](h)
+		got = append(got, c.Data...)
+		if c.Last {
+			break
+		}
+	}
+	if !bytes.Equal(got, data) {
+		t.Errorf("got %d bytes, want %d", len(got), len(data))
 	}
 }
