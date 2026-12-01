@@ -61,7 +61,103 @@ const (
 	// gets it (it doesn't offer the "permissions" capability).
 	TypeRequestPermissions MessageType = 0x36
 	TypeLog                MessageType = 0x40
+
+	// Exec and file copy (capabilities "exec" and "fileCopy"; only over vsock or virtio-serial).
+	TypeExecRequest  MessageType = 0x50
+	TypeExecResult   MessageType = 0x51
+	TypeFilePush     MessageType = 0x52
+	TypeFilePull     MessageType = 0x53
+	TypeFileHeader   MessageType = 0x54
+	TypeFileChunk    MessageType = 0x55 // binary: u32 id · u32 seq · u8 flags (bit 0 = last) · data
+	TypeFileAck      MessageType = 0x56
+	TypeFileResult   MessageType = 0x57
+	TypeRemoteCancel MessageType = 0x58
 )
+
+// MaxFileChunk bounds one FileChunk's data (Swift: FileChunk.maxData).
+const MaxFileChunk = 1 << 20
+
+// File kinds: one file's bytes, or a folder as a tar stream.
+const (
+	FileKindFile = "file"
+	FileKindTar  = "tar"
+)
+
+// ExecRequest asks the agent to run Command with the guest's shell (cmd.exe /c
+// on Windows, /bin/sh -c elsewhere) in the user's home, answering ExecResult.
+type ExecRequest struct {
+	Command        string `json:"command"`
+	ID             uint32 `json:"id"`
+	MaxOutputBytes int    `json:"maxOutputBytes"`
+	TimeoutSeconds int    `json:"timeoutSeconds"`
+}
+
+// ExecResult is how a command ended. ExitCode is nil when it was killed or
+// never started (Error says why, or TimedOut is set).
+type ExecResult struct {
+	Error           *string `json:"error,omitempty"`
+	ExitCode        *int    `json:"exitCode,omitempty"`
+	ID              uint32  `json:"id"`
+	Stderr          []byte  `json:"stderr"`
+	StderrTruncated bool    `json:"stderrTruncated"`
+	Stdout          []byte  `json:"stdout"`
+	StdoutTruncated bool    `json:"stdoutTruncated"`
+	TimedOut        bool    `json:"timedOut"`
+}
+
+// FilePush announces a file or folder (Name) whose FileChunks follow; it is
+// placed at Path, or inside it when Path is an existing folder. Size is -1
+// when unknown (tar).
+type FilePush struct {
+	ID   uint32  `json:"id"`
+	Kind string  `json:"kind"`
+	Mode *uint32 `json:"mode,omitempty"`
+	Name string  `json:"name"`
+	Path string  `json:"path"`
+	Size int64   `json:"size"`
+}
+
+// FilePull asks for the file or folder at Path (answered with FileHeader and
+// chunks, or a failed FileResult).
+type FilePull struct {
+	ID   uint32 `json:"id"`
+	Path string `json:"path"`
+}
+
+// FileHeader precedes the chunks of a pull.
+type FileHeader struct {
+	ID   uint32  `json:"id"`
+	Kind string  `json:"kind"`
+	Mode *uint32 `json:"mode,omitempty"`
+	Name string  `json:"name"`
+	Size int64   `json:"size"`
+}
+
+// FileChunk is the next piece of a transfer, numbered from 0; Last ends it.
+type FileChunk struct {
+	ID   uint32
+	Seq  uint32
+	Last bool
+	Data []byte
+}
+
+// FileAck says chunk Seq was written (flow control).
+type FileAck struct {
+	ID  uint32 `json:"id"`
+	Seq uint32 `json:"seq"`
+}
+
+// FileResult is how a transfer ended.
+type FileResult struct {
+	Error *string `json:"error,omitempty"`
+	ID    uint32  `json:"id"`
+	OK    bool    `json:"ok"`
+}
+
+// RemoteCancel stops command or transfer ID.
+type RemoteCancel struct {
+	ID uint32 `json:"id"`
+}
 
 // Message is any protocol message.
 type Message interface {
@@ -362,6 +458,16 @@ type (
 	// Log is free-form UTF-8 diagnostic text.
 	Log string
 )
+
+func (ExecRequest) Type() MessageType  { return TypeExecRequest }
+func (ExecResult) Type() MessageType   { return TypeExecResult }
+func (FilePush) Type() MessageType     { return TypeFilePush }
+func (FilePull) Type() MessageType     { return TypeFilePull }
+func (FileHeader) Type() MessageType   { return TypeFileHeader }
+func (FileChunk) Type() MessageType    { return TypeFileChunk }
+func (FileAck) Type() MessageType      { return TypeFileAck }
+func (FileResult) Type() MessageType   { return TypeFileResult }
+func (RemoteCancel) Type() MessageType { return TypeRemoteCancel }
 
 func (Hello) Type() MessageType             { return TypeHello }
 func (WindowList) Type() MessageType        { return TypeWindowList }
