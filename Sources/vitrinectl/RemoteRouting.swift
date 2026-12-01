@@ -1,5 +1,6 @@
 import Foundation
 import VitrineCore
+import VitrineVZ
 
 /// How the MCP tools exec, push_file and pull_file reach the guest: through the VM owner's
 /// agent session first, over SSH only when nothing reached the guest (no owner, no agent, or an
@@ -37,7 +38,9 @@ enum RemoteRouting {
     }
 
     static func bothFailed(agent: String, ssh: Error) -> Error {
-        Failure(message: "The guest agent couldn't be used (\(agent)), and SSH failed too: \(ssh.localizedDescription)")
+        // The command ran over SSH and exited non-zero (or a copy failed there): that is SSH's answer.
+        if case AgentInstaller.SSHError.commandFailed(let m) = ssh { return Failure(message: "via SSH · \(m)") }
+        return Failure(message: "The guest agent couldn't be used (\(agent)), and SSH failed too: \(ssh.localizedDescription)")
     }
 
     /// The line naming links a folder copy left out (empty when none).

@@ -1,6 +1,7 @@
 import XCTest
 @testable import vitrinectl
 import VitrineCore
+import VitrineVZ
 
 /// exec, push_file and pull_file go through the guest agent and fall back to SSH only when
 /// nothing reached the guest.
@@ -68,6 +69,12 @@ final class RemoteRoutingTests: XCTestCase {
         let many = (1...12).map { "d/l\($0)" }
         XCTAssertEqual(RemoteRouting.skippedNote(many),
                        "\nLeft out 12 links that point outside the folder: " + many.prefix(10).joined(separator: ", ") + ", …")
+    }
+
+    /// Over SSH a non-zero exit means the command ran: say so, not that both ways failed.
+    func testSSHCommandFailureIsNotBothFailed() {
+        let e = RemoteRouting.bothFailed(agent: "not connected", ssh: AgentInstaller.SSHError.commandFailed("ssh vitrine@h failed (4): out"))
+        XCTAssertEqual(e.localizedDescription, "via SSH · ssh vitrine@h failed (4): out")
     }
 
     func testSSHFallbackErrorNamesBoth() {
