@@ -31,4 +31,32 @@ final class WindowsCreatorDefaultsTests: XCTestCase {
         explicit.cpuCount = 3
         XCTAssertNotEqual(explicit.cpuCount, WindowsCreator.Options.defaultCPUCount(for: .aarch64))
     }
+
+    func testLocaleComesFromTheISO() throws {
+        XCTAssertEqual(try WindowsCreator.resolveLocale(requested: nil, available: ["zh-TW"]).locale, "zh-TW")
+        XCTAssertEqual(try WindowsCreator.resolveLocale(requested: nil, available: ["de-DE", "en-US"]).locale, "en-US")
+        let unknown = try WindowsCreator.resolveLocale(requested: nil, available: [])
+        XCTAssertEqual(unknown.locale, "en-US")
+        XCTAssertNotNil(unknown.undetected)
+    }
+
+    func testExplicitLocaleWinsButMustBeOnTheISO() throws {
+        XCTAssertEqual(try WindowsCreator.resolveLocale(requested: "zh-tw", available: ["zh-TW"]).locale, "zh-TW")
+        // Nothing detected: trust the caller.
+        let blind = try WindowsCreator.resolveLocale(requested: "ja-JP", available: [])
+        XCTAssertEqual(blind.locale, "ja-JP")
+        XCTAssertNil(blind.undetected)
+        XCTAssertThrowsError(try WindowsCreator.resolveLocale(requested: "fr-FR", available: ["zh-TW"]))
+        XCTAssertThrowsError(try WindowsCreator.resolveLocale(requested: "zh-TW;en-US", available: []))
+    }
+
+    func testInstallerLanguagesFromAnUnpackedISO() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("iso-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertEqual(WindowsCreator.installerLanguages(root: root), [])
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("sources"), withIntermediateDirectories: true)
+        try Data("\r\n[Available UI Languages]\r\nzh-tw = 3\r\n\r\n[Fallback Languages]\r\nzh-tw = en-us\r\n".utf8)
+            .write(to: root.appendingPathComponent("sources/lang.ini"))
+        XCTAssertEqual(WindowsCreator.installerLanguages(root: root), ["zh-TW"])
+    }
 }

@@ -13,7 +13,11 @@ public enum WindowsUnattend {
         public var username: String
         public var password: String
         public var edition: String = "Windows 11 Pro"
-        public var locale: String = "en-US"
+        /// Setup, UI, system and user language. Must be a language the installer image has (see
+        /// WindowsCreator's detection), or Setup stops at its language page.
+        public var locale: String = WindowsLocale.fallback
+        /// Keyboard input locales; nil = the US layout, plus `locale`'s own when it differs.
+        public var inputLocale: String?
         /// Windows time zone ID; defaults to the Mac's zone (QEMU gives Windows a local-time RTC).
         public var timeZone: String = WindowsTimeZone.current
         /// Skip OOBE's screens entirely (deprecated switches that Windows 11 still honours). For the
@@ -43,6 +47,7 @@ public enum WindowsUnattend {
     public static func xml(_ o: Options) -> String {
         let arch = o.architecture == .aarch64 ? "arm64" : "amd64"
         let e = xmlEscape
+        let input = o.inputLocale ?? WindowsLocale.inputLocale(forUILanguage: o.locale)
         func component(_ name: String, _ body: String) -> String {
             """
                     <component name="\(name)" processorArchitecture="\(arch)" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -88,7 +93,7 @@ public enum WindowsUnattend {
             <settings pass="windowsPE">
         \(component("Microsoft-Windows-International-Core-WinPE", """
                         <SetupUILanguage><UILanguage>\(e(o.locale))</UILanguage></SetupUILanguage>
-                        <InputLocale>\(e(o.locale))</InputLocale>
+                        <InputLocale>\(e(input))</InputLocale>
                         <SystemLocale>\(e(o.locale))</SystemLocale>
                         <UILanguage>\(e(o.locale))</UILanguage>
                         <UserLocale>\(e(o.locale))</UserLocale>
@@ -149,7 +154,7 @@ public enum WindowsUnattend {
             </settings>
             <settings pass="oobeSystem">
         \(component("Microsoft-Windows-International-Core", """
-                        <InputLocale>\(e(o.locale))</InputLocale>
+                        <InputLocale>\(e(input))</InputLocale>
                         <SystemLocale>\(e(o.locale))</SystemLocale>
                         <UILanguage>\(e(o.locale))</UILanguage>
                         <UserLocale>\(e(o.locale))</UserLocale>

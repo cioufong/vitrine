@@ -37,15 +37,18 @@ public enum WindowsCreator {
         public var agentExecutable: URL?
         /// OpenSSH MSI to install from the seed disc (see fetchOpenSSH); nil = Windows Update.
         public var openSSHInstaller: URL?
+        /// Language for unattended setup (UI, system and user locale). nil = the installer ISO's own
+        /// (see installerLanguages), which `prepare` fills in; en-US when it can't be read.
+        public var locale: String?
         public init(name: String, installISO: URL) { self.name = name; self.installISO = installISO }
     }
 
     /// Drivers Windows needs on Vitrine's QEMU machine (network, serial, balloon, RNG, input, GPU).
     static let driverFolders = ["NetKVM", "vioserial", "Balloon", "viorng", "vioinput", "viogpudo", "vioscsi"]
 
-    /// Copies the Windows 11 drivers for `arch` out of a virtio-win ISO into `dest`.
-    static func extractDrivers(iso: URL, arch: VMConfig.Architecture, to dest: URL) throws {
-        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("virtio-win-\(UUID().uuidString)")
+    /// Mounts `iso` read-only for the duration of `body`.
+    static func withMountedISO<T>(_ iso: URL, _ body: (URL) throws -> T) throws -> T {
+        let mount = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-iso-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: mount) }
         func run(_ args: [String]) throws {
@@ -58,6 +61,43 @@ public enum WindowsCreator {
         }
         try run(["attach", "-readonly", "-nobrowse", "-mountpoint", mount.path, iso.path])
         defer { try? run(["detach", mount.path, "-force"]) }
+        return try body(mount)
+    }
+
+    /// The UI languages a Windows installer offers, from `sources/lang.ini` under `root` (a mounted
+    /// ISO). Empty when the file is missing or lists none.
+    static func installerLanguages(root: URL) -> [String] {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("sources/lang.ini")) else { return [] }
+        return WindowsLocale.availableLanguages(langIni: data)
+    }
+
+    /// The UI languages of a Windows installer ISO (see installerLanguages(root:)).
+    public static func installerLanguages(iso: URL) throws -> [String] {
+        try withMountedISO(iso) { installerLanguages(root: $0) }
+    }
+
+    /// The locale unattended setup uses: `requested` (checked against what the ISO offers, when that
+    /// is known) or the ISO's own language. nil with a reason when nothing could be detected.
+    static func resolveLocale(requested: String?, available: [String]) throws -> (locale: String, undetected: String?) {
+        if let requested {
+            guard let tag = WindowsLocale.normalized(requested) else {
+                throw VitrineError.invalidConfig("\(requested) is not a language tag such as en-US or zh-TW")
+            }
+            guard available.isEmpty || available.contains(tag) else {
+                throw VitrineError.invalidConfig("the installer ISO has no \(tag) (it offers \(available.joined(separator: ", ")))")
+            }
+            return (tag, nil)
+        }
+        if let tag = WindowsLocale.preferred(from: available) { return (tag, nil) }
+        return (WindowsLocale.fallback, "the installer ISO lists no language in sources/lang.ini")
+    }
+
+    /// Copies the Windows 11 drivers for `arch` out of a virtio-win ISO into `dest`.
+    static func extractDrivers(iso: URL, arch: VMConfig.Architecture, to dest: URL) throws {
+        try withMountedISO(iso) { mount in try copyDrivers(from: mount, arch: arch, to: dest) }
+    }
+
+    static func copyDrivers(from mount: URL, arch: VMConfig.Architecture, to dest: URL) throws {
         let archDir = arch == .aarch64 ? "ARM64" : "amd64"
         try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
         for folder in driverFolders {
@@ -122,6 +162,9 @@ public enum WindowsCreator {
         case fetchingOpenSSH, openSSH(Double)
         /// The OpenSSH download failed (the message says why): Setup gets SSH from Windows Update.
         case openSSHUnavailable(String)
+        /// The installer's language could not be read (the message says why): setup answers en-US,
+        /// and Windows Setup stops at its language page if the ISO has no en-US.
+        case languageUndetected(String)
     }
 
     /// Fetches what an unattended setup puts on the seed disc (virtio-win drivers, and OpenSSH when
@@ -129,6 +172,14 @@ public enum WindowsCreator {
     public static func prepare(options o: Options, progress: @escaping @Sendable (PreparePhase) -> Void) async throws -> Options {
         guard o.account != nil else { return o }
         var o = o
+        let available: [String]
+        var readError: String?
+        do { available = try installerLanguages(iso: o.installISO) } catch {
+            available = []; readError = error.localizedDescription
+        }
+        let resolved = try resolveLocale(requested: o.locale, available: available)
+        if let why = resolved.undetected { progress(.languageUndetected(readError ?? why)) }
+        o.locale = resolved.locale
         progress(.fetchingVirtioWin)
         o.virtioWinISO = try await fetchVirtioWin { progress(.virtioWin($0)) }
         progress(.fetchingOpenSSH)
@@ -172,6 +223,7 @@ public enum WindowsCreator {
                 var unattend = WindowsUnattend.Options(architecture: o.architecture,
                                                        computerName: WindowsUnattend.computerName(forVMName: o.name),
                                                        fullName: acct.fullName, username: acct.username, password: acct.password)
+                unattend.locale = o.locale ?? WindowsLocale.fallback
                 unattend.skipOOBE = o.architecture == .x86_64 // emulated: OOBE's watchdog trips (see Options)
                 try WindowsUnattend.makeSeedISO(at: bundle.resolve("seed.iso"), options: unattend,
                                                 driversDirectory: drivers, agentExecutable: o.agentExecutable,
