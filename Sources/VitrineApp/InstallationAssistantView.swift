@@ -331,7 +331,9 @@ extension InstallationAssistantView {
                 let opts = try await WindowsCreator.prepare(options: options) { p in
                     Task { @MainActor in
                         switch p {
-                        case .fetchingVirtioWin, .openSSHUnavailable: break // shown before the task; OpenSSH is optional
+                        // virtio-win is shown before the task; OpenSSH is optional; an unreadable ISO
+                        // language falls back to en-US (Setup then asks for it on a localized ISO).
+                        case .fetchingVirtioWin, .openSSHUnavailable, .languageUndetected: break
                         case .virtioWin(let f), .openSSH(let f): progress = f
                         case .fetchingOpenSSH:
                             phase = String(localized: "Downloading OpenSSH…"); detail = String(localized: "for installing the Vitrine Agent and its updates"); progress = 0

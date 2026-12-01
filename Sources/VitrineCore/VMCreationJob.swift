@@ -18,6 +18,8 @@ public struct VMCreationJob: Sendable {
         public var x64 = false
         /// Windows: installer ISO. macOS: "latest" or a path to an IPSW.
         public var image: String?
+        /// Windows: Setup's language (e.g. zh-TW); nil = the ISO's own.
+        public var locale: String?
         public var cpus: Int?
         public var memory: String?
         public var disk: String?
@@ -96,6 +98,12 @@ public struct VMCreationJob: Sendable {
             guard let iso = windowsISO else { throw VitrineError.invalidConfig("no Windows 11 ISO") }
             args = ["create-windows", r.name, "--iso", iso.path]
             if r.x64 { args += ["--arch", "x64"] }
+            if let l = r.locale {
+                guard let tag = WindowsLocale.normalized(l) else {
+                    throw VitrineError.invalidConfig("locale looks like en-US or zh-TW")
+                }
+                args += ["--locale", tag]
+            }
         case .macOS:
             args = ["create", r.name, "--ipsw", r.image ?? "latest"]
         }
