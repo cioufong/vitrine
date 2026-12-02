@@ -15,12 +15,22 @@
 #
 # Output (dist/ is gitignored):
 #   dist/runtime3d/vitrine-runtime3d-<V>-arm64.tar.gz
-#   dist/runtime3d/manifest.json   { "version", "sha256", "sources": [{ "name", "repo", "commit" }] }
+#   dist/runtime3d/manifest.json   { "version", "sha256", "sources": [{ "name", "repo", "commit" }],
+#                                    "patches": [{ "component", "file", "sha256" }] }
 # Archive layout: bin/qemu-system-aarch64, bin/virgl_render_server, Frameworks/ (EGL, GLESv2,
 # dxmt-native, vulkan.1), lib/ (QEMU's dylib closure, Vulkan loader, MoltenVK),
 # share/vulkan/icd.d/MoltenVK_icd.json, share/qemu/ (keymaps, option ROMs, aarch64 edk2),
 # share/licenses/ (COMPONENTS.txt + every component's licence texts, per scripts/3d-runtime-components.txt),
-# SOURCES.txt.
+# share/patches/ (Vitrine's patches, see below), SOURCES.txt.
+#
+# Vitrine patches: every scripts/patches/<component>/*.patch (git format-patch output, applied in name
+# order) is applied to a clean export of that component's checkout in the UTM source tree at the commit
+# in scripts/3d-runtime.lock, and the component is rebuilt as UTM's build_dependencies.sh builds it
+# (same meson options and cross file, --wrap-mode=nodownload) and installed over an APFS clone of the
+# sysroot (build/runtime3d/sysroot), which is what gets packaged; the sysroot itself is never modified.
+# Full builds and --from-sysroot builds both do this. Needs meson and ninja on PATH. Only components with
+# a rebuild_<component> recipe in this script can carry patches (today: virglrenderer). The patches are
+# listed with their SHA-256 in SOURCES.txt and manifest.json ("patches") and shipped in share/patches/.
 #
 # Launch contract (no DYLD_* variables needed):
 #   RENDER_SERVER_EXEC_PATH=<runtime>/bin/virgl_render_server  (virglrenderer has the build path baked in)
@@ -106,6 +116,144 @@ for f in bin/qemu-system-aarch64 libexec/virgl_render_server lib/libMoltenVK.dyl
   Frameworks/EGL.framework Frameworks/GLESv2.framework Frameworks/dxmt-native.framework; do
   [ -e "$SYSROOT/$f" ] || die "$SYSROOT has no $f"
 done
+
+# ---- Patch: rebuild components that carry Vitrine patches ------------------------------------------
+# scripts/patches/<component>/*.patch (git format-patch output, applied in name order) are applied to a
+# clean export of that component's checkout in $SOURCES, taken at the commit in $LOCK; the component is
+# rebuilt the way UTM's build_dependencies.sh builds it and installed over a clone (cp -c) of the
+# sysroot, and that clone is packaged. The sysroot itself is never modified. Both a full build and
+# --from-sysroot go through here. A component needs a rebuild_<component> recipe below.
+PATCHES=scripts/patches
+# The sysroot's own install prefix, which the rebuilt component is configured with so that the paths it
+# bakes in (and its install names, rewritten to @rpath below anyway) are those of the rest of the sysroot.
+ORIG_SYSROOT=$SYSROOT
+patched_components() {
+  local d
+  for d in "$PATCHES"/*/; do
+    [ -d "$d" ] || continue
+    if ls "$d"*.patch >/dev/null 2>&1; then basename "$d"; fi
+  done
+}
+
+# export_source <component> <checkout> <out>: the locked commit of the checkout, patched, in <out>.
+export_source() {
+  local name=$1 src=$2 out=$3 commit have p
+  commit=$(lock_field "$name" 3)
+  [ -n "$commit" ] || die "$name has patches but no entry in $LOCK"
+  [ -d "$src/.git" ] || die "$name: no git checkout at $src"
+  have=$(git -C "$src" rev-parse HEAD)
+  [ "$have" = "$commit" ] || die "$name: $src is at $have, $LOCK says $commit"
+  rm -rf "$out"
+  mkdir -p "$out"
+  git -C "$src" archive --format=tar "$commit" | tar -xf - -C "$out"
+  git -C "$out" init -q  # so that git apply resolves paths against $out, not the Vitrine checkout
+  for p in "$PATCHES/$name"/*.patch; do
+    say "applying $p"
+    git -C "$out" apply --whitespace=nowarn "$REPO/$p" || die "$p does not apply to $name $commit"
+  done
+}
+
+# mq <string>: the string as a meson literal (no quote characters expected in paths).
+mq() { printf "'%s'" "$1"; }
+
+# meson_cross_file <out> <min-macos>: the cross file UTM's generate_meson_cross writes for a macOS arm64
+# build against $ORIG_SYSROOT (the "darwin" variant used for virglrenderer).
+meson_cross_file() {
+  local out=$1 min=$2 sdk flags link target
+  sdk=$(xcrun --sdk macosx --show-sdk-path)
+  target="'-target','arm64-apple-macos$min'"
+  flags="'-arch','arm64','-isysroot',$(mq "$sdk"),$(mq "-I$ORIG_SYSROOT/include"),$(mq "-F$ORIG_SYSROOT/Frameworks")"
+  link="'-arch','arm64','-isysroot',$(mq "$sdk"),$(mq "-L$ORIG_SYSROOT/lib"),$(mq "-F$ORIG_SYSROOT/Frameworks"),$target"
+  cat > "$out" <<EOF
+[properties]
+needs_exe_wrapper = true
+has_function_pipe2 = false
+has_function_dup3 = false
+[built-in options]
+c_args = [$flags]
+cpp_args = [$flags,$target]
+objc_args = [$flags,$target]
+objcpp_args = [$flags,$target]
+c_link_args = [$link]
+cpp_link_args = [$link]
+objc_link_args = [$link]
+objcpp_link_args = [$link]
+[binaries]
+c = [$(mq "$(xcrun --sdk macosx --find gcc)"),$target]
+cpp = [$(mq "$(xcrun --sdk macosx --find g++)")]
+objc = [$(mq "$(xcrun --sdk macosx --find clang)")]
+objcpp = [$(mq "$(xcrun --sdk macosx --find clang)")]
+ar = [$(mq "$(xcrun --sdk macosx --find ar)")]
+nm = [$(mq "$(xcrun --sdk macosx --find nm)")]
+pkgconfig = [$(mq "$ORIG_SYSROOT/host/bin/pkg-config")]
+ranlib = [$(mq "$(xcrun --sdk macosx --find ranlib)")]
+strip = [$(mq "$(xcrun --sdk macosx --find strip)"), '-x']
+python = [$(mq "$(command -v python3)")]
+[host_machine]
+system = 'darwin'
+kernel = 'xnu'
+subsystem = 'macos'
+cpu_family = 'aarch64'
+cpu = 'arm64'
+endian = 'little'
+EOF
+}
+
+# The macOS deployment target UTM builds with (MAC_SDKMINVER in its build_dependencies.sh).
+utm_min_macos() {
+  local script=$SOURCES/../scripts/build_dependencies.sh v=""
+  [ -f "$script" ] && v=$(sed -n 's/^MAC_SDKMINVER="\(.*\)"$/\1/p' "$script")
+  [ -n "$v" ] || die "cannot read MAC_SDKMINVER from $script"
+  echo "$v"
+}
+
+# rebuild_virglrenderer <sysroot clone>: build_dependencies.sh's virglrenderer build (meson, release,
+# render server as a separate process), patched, installed over the clone.
+rebuild_virglrenderer() {
+  local dest=$1 src=$SOURCES/virglrenderer.git dir=$WORK/patched/virglrenderer
+  export_source virglrenderer "$src" "$dir/src"
+  # A git-ignored meson subproject the checkout already fetched; copied so that meson needs no network.
+  [ -d "$src/subprojects/directx-native" ] || die "virglrenderer: $src/subprojects/directx-native is missing"
+  cp -R "$src/subprojects/directx-native" "$dir/src/subprojects/"
+  meson_cross_file "$dir/meson-darwin.cross" "$(utm_min_macos)"
+  rm -rf "$dir/build" "$dir/destdir"
+  env -u CC -u CXX -u OBJC -u CFLAGS -u CPPFLAGS -u CXXFLAGS -u OBJCFLAGS -u LDFLAGS \
+    meson setup "$dir/build" "$dir/src" --prefix="$ORIG_SYSROOT" --buildtype=release \
+      --cross-file "$dir/meson-darwin.cross" --wrap-mode=nodownload \
+      -Dtests=false -Dcheck-gl-errors=false -Dvenus=true -Dneptune=true -Dvulkan-dload=false \
+      -Drender-server-mode=process > "$dir/setup.log" 2>&1 || { tail -30 "$dir/setup.log" >&2; die "virglrenderer: meson setup failed ($dir/setup.log)"; }
+  ninja -C "$dir/build" > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log" >&2; die "virglrenderer: build failed ($dir/build.log)"; }
+  meson install -C "$dir/build" --no-rebuild --destdir "$dir/destdir" > "$dir/install.log" 2>&1 \
+    || { tail -30 "$dir/install.log" >&2; die "virglrenderer: install failed"; }
+  [ -f "$dir/destdir$ORIG_SYSROOT/lib/libvirglrenderer.1.dylib" ] && [ -f "$dir/destdir$ORIG_SYSROOT/libexec/virgl_render_server" ] \
+    || die "virglrenderer: install produced no libvirglrenderer.1.dylib / virgl_render_server"
+  ditto "$dir/destdir$ORIG_SYSROOT" "$dest"
+  # build_dependencies.sh ends with fixup_all (UTM's scripts/fixup.sh): every lib/*.dylib also becomes a
+  # framework, and libexec executables are relinked against those frameworks. Do the same for the files
+  # replaced here, so that virgl_render_server loads vulkan.1.framework exactly as in an unpatched build.
+  local fixup=$SOURCES/../scripts/fixup.sh
+  [ -x "$fixup" ] || die "no UTM scripts/fixup.sh next to $SOURCES"
+  "$fixup" -p macos -s "$dest" -m "$(utm_min_macos)" "$dest/lib/libvirglrenderer.1.dylib" > "$dir/fixup.log" 2>&1 \
+    && "$fixup" -p macos -s "$dest" -i "$dest/libexec/virgl_render_server" >> "$dir/fixup.log" 2>&1 \
+    || { cat "$dir/fixup.log" >&2; die "virglrenderer: UTM's fixup.sh failed"; }
+}
+
+PATCHED=$(patched_components)
+if [ -n "$PATCHED" ]; then
+  command -v meson >/dev/null && command -v ninja >/dev/null || die "patched components need meson and ninja on PATH"
+  for c in $PATCHED; do
+    declare -F "rebuild_$c" >/dev/null || die "$PATCHES/$c has patches, but this script has no rebuild_$c recipe"
+  done
+  clone=$WORK/sysroot
+  say "cloning $SYSROOT to $clone"
+  rm -rf "$clone"
+  cp -cR "$SYSROOT" "$clone"
+  for c in $PATCHED; do
+    say "rebuilding $c with $(ls "$PATCHES/$c"/*.patch | wc -l | tr -d ' ') patch(es)"
+    "rebuild_$c" "$clone"
+  done
+  SYSROOT=$clone
+fi
 
 NAME=vitrine-runtime3d-$VERSION-arm64
 STAGE=$WORK/stage/$NAME
@@ -258,7 +406,22 @@ cp "$q/firmware/60-edk2-aarch64.json" "$STAGE/share/qemu/firmware/"
   echo "firmware in share/qemu are the versions in patches/sources at the UTM commit above (QEMU's"
   echo "tarball for the firmware), with UTM's patches from patches/ applied."
   echo "Licences: share/licenses/ (COMPONENTS.txt lists each component, its licence and its files)."
+  if [ -n "$PATCHED" ]; then
+    echo
+    echo "Modified by Vitrine: these components were rebuilt from the commits above with the patches"
+    echo "below applied in order (scripts/patches/ in the Vitrine repository; copies in share/patches/):"
+    echo
+    for c in $PATCHED; do
+      for p in "$PATCHES/$c"/*.patch; do
+        printf '%-15s %s  sha256 %s\n' "$c" "$(basename "$p")" "$(shasum -a 256 "$p" | awk '{print $1}')"
+      done
+    done
+  fi
 } > "$STAGE/SOURCES.txt"
+for c in $PATCHED; do
+  mkdir -p "$STAGE/share/patches/$c"
+  cp "$PATCHES/$c"/*.patch "$STAGE/share/patches/$c/"
+done
 
 # Licence texts, copied from the sources the runtime was built from (GPL/LGPL require the licence to
 # accompany the binaries; BSD/MIT/Apache/OpenSSL/IJG require their notices to be reproduced).
@@ -278,6 +441,10 @@ mkdir -p "$LIC"
       cp "$src" "$LIC/$key/$(tr / _ <<<"${rel#sysroot:}")"
     done
   done < <(grep -vE '^[[:space:]]*(#|$)' scripts/3d-runtime-components.txt)
+  if [ -n "$PATCHED" ]; then
+    echo
+    echo "Modified by Vitrine (patches in share/patches/<component>/, listed in SOURCES.txt):" $PATCHED
+  fi
 } > "$LIC/COMPONENTS.txt"
 
 # ---- Sign: libraries and frameworks first, the executables last ------------------------------------
@@ -324,7 +491,16 @@ SHA=$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')
 {
   printf '{\n  "version": "%s",\n  "sha256": "%s",\n  "sources": [\n' "$VERSION" "$SHA"
   lock_entries | awk '{ printf "%s    { \"name\": \"%s\", \"repo\": \"%s\", \"commit\": \"%s\" }", (NR > 1 ? ",\n" : ""), $1, $2, $3 } END { print "" }'
-  printf '  ]\n}\n'
+  printf '  ],\n  "patches": ['
+  sep=""
+  for c in $PATCHED; do
+    for p in "$PATCHES/$c"/*.patch; do
+      printf '%s\n    { "component": "%s", "file": "%s", "sha256": "%s" }' "$sep" "$c" "$p" "$(shasum -a 256 "$p" | awk '{print $1}')"
+      sep=","
+    done
+  done
+  [ -z "$sep" ] || printf '\n  '
+  printf ']\n}\n'
 } > "$OUT/manifest.json"
 plutil -convert xml1 -o /dev/null "$OUT/manifest.json" || die "manifest.json is not valid JSON"
 size=$(stat -f %z "$ARCHIVE")
