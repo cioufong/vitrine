@@ -116,4 +116,84 @@ final class Runtime3DInstallerTests: XCTestCase {
         XCTAssertNil(Runtime3D.locate(environment: noEnv, installBase: base()))
         XCTAssertFalse(FileManager.default.fileExists(atPath: Runtime3D.installDirectory(base: base()).path))
     }
+
+    // MARK: fix round 1
+
+    func testWrongIntoThrowsAndDeletesNothing() async throws {
+        let a = try makeArchive()
+        let keep = base().appendingPathComponent("0.0.9")
+        let notes = base().appendingPathComponent("notes")
+        let wrong = base().appendingPathComponent("elsewhere")
+        for d in [keep, notes, wrong] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        do {
+            _ = try await Runtime3DInstaller.ensureInstalled(from: a.url, sha256: a.sha, into: wrong,
+                                                             environment: noEnv, progress: { _ in })
+            XCTFail("expected a refusal")
+        } catch {}
+        for d in [keep, notes, wrong] { XCTAssertTrue(FileManager.default.fileExists(atPath: d.path), d.lastPathComponent) }
+    }
+
+    func testOnlyVersionShapedSiblingsAreRemoved() async throws {
+        let a = try makeArchive()
+        let notes = base().appendingPathComponent("notes")
+        let oldV = base().appendingPathComponent("0.0.1")
+        for d in [notes, oldV] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        _ = try await install(a)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: notes.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldV.path))
+    }
+
+    func testInvalidOverrideThrowsWithoutDownloadingOrDeleting() async throws {
+        let a = try makeArchive()
+        _ = try await install(a)
+        let marker = Runtime3D.installDirectory(base: base()).appendingPathComponent(Runtime3D.completeMarker)
+        let env = ["VITRINE_QEMU3D_PREFIX": tmp.appendingPathComponent("nowhere").path]
+        do {
+            _ = try await Runtime3DInstaller.ensureInstalled(
+                from: tmp.appendingPathComponent("missing.tar.gz"), sha256: a.sha,
+                into: Runtime3D.installDirectory(base: base()), environment: env, progress: { _ in })
+            XCTFail("expected an error")
+        } catch let VitrineError.io(message) {
+            XCTAssertTrue(message.contains("VITRINE_QEMU3D_PREFIX"), message)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "the installed copy must survive")
+    }
+
+    func testMarkedButUnusableDirectoryIsNotDeleted() async throws {
+        let a = try makeArchive()
+        let dir = Runtime3D.installDirectory(base: base())
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let marker = dir.appendingPathComponent(Runtime3D.completeMarker)
+        try Data().write(to: marker)
+        do { _ = try await install(a); XCTFail("expected an error") } catch {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    func testMatchingLeftoverPartIsReusedWithoutDownloading() async throws {
+        let a = try makeArchive()
+        try FileManager.default.createDirectory(at: base(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: a.url, to: base().appendingPathComponent("\(Runtime3D.version).tar.gz.part"))
+        let rt = try await Runtime3DInstaller.ensureInstalled(
+            from: tmp.appendingPathComponent("missing.tar.gz"), sha256: a.sha,
+            into: Runtime3D.installDirectory(base: base()), environment: noEnv, progress: { _ in })
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: rt.qemu.path))
+    }
+
+    func testDownloadFailureIsWrappedWithContext() async throws {
+        do {
+            _ = try await Runtime3DInstaller.ensureInstalled(
+                from: tmp.appendingPathComponent("missing.tar.gz"), sha256: "00",
+                into: Runtime3D.installDirectory(base: base()), environment: noEnv, progress: { _ in })
+            XCTFail("expected an error")
+        } catch let VitrineError.io(message) {
+            XCTAssertTrue(message.hasPrefix("couldn't download the 3D runtime:"), message)
+        }
+    }
+
+    func testBaseDirectoryIsPrivate() async throws {
+        let a = try makeArchive()
+        _ = try await install(a)
+        let perms = try FileManager.default.attributesOfItem(atPath: base().path)[.posixPermissions] as? Int
+        XCTAssertEqual(perms.map { $0 & 0o777 }, 0o700)
+    }
 }

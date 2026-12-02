@@ -12,27 +12,44 @@ public enum Runtime3DInstaller {
                                        into dir: URL = Runtime3D.installDirectory(),
                                        environment: [String: String] = ProcessInfo.processInfo.environment,
                                        progress: @escaping @Sendable (Double) -> Void) async throws -> Runtime3D {
+        guard dir.lastPathComponent == Runtime3D.version else {
+            throw VitrineError.io("the 3D runtime must be installed into a directory named \(Runtime3D.version)")
+        }
         let base = dir.deletingLastPathComponent()
         if let found = Runtime3D.locate(environment: environment, installBase: base) { return found }
+        if let prefix = environment["VITRINE_QEMU3D_PREFIX"], !prefix.isEmpty {
+            // A deliberate override never falls back to (or replaces) the downloaded copy.
+            throw VitrineError.io("VITRINE_QEMU3D_PREFIX points at \(prefix), which has no bin/qemu-system-aarch64; unset it to use the downloaded runtime")
+        }
         let fm = FileManager.default
-        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+        try fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let lock = try await InstallLock.acquire(in: base)
         defer { lock.release() }
         // Another caller may have finished while we waited.
         if let found = Runtime3D.locate(environment: environment, installBase: base) { return found }
 
         let part = base.appendingPathComponent("\(Runtime3D.version).tar.gz.part")
-        if url.isFileURL {
-            // The resumable downloader speaks HTTP only; a local archive is simply copied.
-            try? fm.removeItem(at: part)
-            try fm.copyItem(at: url, to: part)
-            progress(1)
-        } else {
-            try await ResumableDownloader(remote: url, partial: part, progress: { f, _, _ in progress(f) }).run()
-        }
         defer {
             try? fm.removeItem(at: part)
             try? fm.removeItem(at: part.appendingPathExtension("http.json"))
+        }
+        // A kill during hashing or extraction leaves a complete .part; a resumed request would get HTTP 416.
+        let reusable = fm.fileExists(atPath: part.path) && ((try? sha256Hex(of: part)) == sha256.lowercased())
+        if !reusable {
+            do {
+                if url.isFileURL {
+                    // The resumable downloader speaks HTTP only; a local archive is simply copied.
+                    try? fm.removeItem(at: part)
+                    try fm.copyItem(at: url, to: part)
+                    progress(1)
+                } else {
+                    try await ResumableDownloader(remote: url, partial: part, progress: { f, _, _ in progress(f) }).run()
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw VitrineError.io("couldn't download the 3D runtime: \(error.localizedDescription); try again")
+            }
         }
         guard try sha256Hex(of: part) == sha256.lowercased() else {
             throw VitrineError.io("the 3D runtime download is damaged (checksum mismatch); try again")
@@ -48,7 +65,12 @@ public enum Runtime3DInstaller {
                 throw VitrineError.io("the 3D runtime archive is incomplete; try again")
             }
             // An earlier interrupted install (no marker) must not survive into the new directory.
-            if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
+            if fm.fileExists(atPath: dir.path) {
+                guard !fm.fileExists(atPath: dir.appendingPathComponent(Runtime3D.completeMarker).path) else {
+                    throw VitrineError.io("the installed 3D runtime is marked complete but unusable; remove \(dir.path) and try again")
+                }
+                try fm.removeItem(at: dir)
+            }
             try fm.moveItem(at: tmp, to: dir)
         } catch {
             try? fm.removeItem(at: tmp)
@@ -61,11 +83,16 @@ public enum Runtime3DInstaller {
         // Only sibling directories of other versions; nothing else in the base is touched.
         let siblings = (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
         for s in siblings where s.lastPathComponent != Runtime3D.version
-            && ((try? s.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
-            && !s.lastPathComponent.hasPrefix(".") && !s.lastPathComponent.hasSuffix(".tmp") {
+            && isVersionName(s.lastPathComponent)
+            && ((try? s.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false) {
             try? fm.removeItem(at: s)
         }
         return Runtime3D(root: dir)
+    }
+
+    /// Digits and dots only (e.g. "0.0.9"): the names this installer itself creates.
+    private static func isVersionName(_ name: String) -> Bool {
+        !name.isEmpty && name.contains(where: \.isNumber) && name.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
     }
 
     private static func sha256Hex(of file: URL) throws -> String {
