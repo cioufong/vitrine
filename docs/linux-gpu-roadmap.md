@@ -4,6 +4,13 @@ Status 2026-10: Virtualization.framework gives Linux guests 2D virtio-gpu only. 
 3D path depends on unmerged forks; pin exact commits.
 
 ## Path 1 — accelerated desktop (GL): UTM-fork QEMU as a child process
+
+**2026-12: this is now the implementation** — see the design,
+[`superpowers/specs/2026-12-02-3d-acceleration-design.md`](superpowers/specs/2026-12-02-3d-acceleration-design.md).
+The runtime (QEMU, virglrenderer, libepoxy, ANGLE, MoltenVK, DXMT) is built and packaged by
+`scripts/build-3d-runtime.sh` at the commits in `scripts/3d-runtime.lock`, checked by
+`scripts/tests/3d-runtime-check.sh`, and downloaded on demand. The notes below are the original research.
+
 - Stack: `utmapp/qemu` (utm-edition, 10.0.x, GPL — separate process only), virglrenderer `macos-next` (MIT),
   libepoxy `macos-venus` (MIT), ANGLE Metal backend (BSD-3), MoltenVK (Apache-2.0) or KosmicKrisp (MIT).
 - Display hand-off: QEMU renders through ANGLE into an IOSurface-backed pbuffer and sends its IOSurfaceID

@@ -1,0 +1,120 @@
+#!/bin/bash
+# Checks a 3D runtime archive made by scripts/build-3d-runtime.sh. Usage: 3d-runtime-check.sh ARCHIVE
+# Expects manifest.json next to the archive. Extracts to a temp dir and fails (listing every failed
+# check) if:
+#   (a) any Mach-O's dependencies, install name or LC_RPATH mention /Users/ or a build sysroot,
+#   (b) bin/qemu-system-aarch64 --version fails with no DYLD_* variables set,
+#   (c) -device help lacks virtio-gpu-gl-pci,
+#   (d) the QEMU binary lacks the com.apple.security.hypervisor entitlement,
+#   (e) the archive's SHA-256 differs from manifest.json,
+# plus layout checks: required files exist (including the dlopened EGL, GLESv2, dxmt-native and
+# MoltenVK, which (b) and (c) never load), every Mach-O has a valid signature, and the MoltenVK ICD
+# JSON has a relative library_path that resolves inside the runtime.
+set -uo pipefail
+
+archive=${1:?usage: 3d-runtime-check.sh ARCHIVE}
+[ -f "$archive" ] || { echo "no such archive: $archive" >&2; exit 2; }
+archive=$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")
+manifest=$(dirname "$archive")/manifest.json
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/runtime3d-check.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+fail() { echo "FAIL $*"; failures=$((failures + 1)); }
+pass() { echo "ok   $*"; }
+
+tar -xzf "$archive" -C "$tmp" || { echo "cannot extract $archive" >&2; exit 2; }
+root=$tmp
+qemu=$root/bin/qemu-system-aarch64
+
+# Layout.
+for f in bin/qemu-system-aarch64 bin/virgl_render_server lib/libMoltenVK.dylib \
+  Frameworks/EGL.framework/Versions/A/EGL Frameworks/GLESv2.framework/Versions/A/GLESv2 \
+  Frameworks/dxmt-native.framework/Versions/A/dxmt-native share/vulkan/icd.d/MoltenVK_icd.json SOURCES.txt; do
+  [ -e "$root/$f" ] || fail "layout: missing $f"
+done
+
+machos=()
+while IFS= read -r -d '' f; do
+  case $(file -b "$f") in *Mach-O*) machos+=("$f") ;; esac
+done < <(find "$root" -type f -print0)
+[ ${#machos[@]} -gt 0 ] || fail "layout: no Mach-O files in archive"
+
+# (a) No absolute build paths in load commands.
+bad=0
+for f in "${machos[@]}"; do
+  rel=${f#"$root"/}
+  hits=$( { otool -L "$f" | tail -n +2; otool -l "$f" | awk '/cmd LC_RPATH/{r=1} r&&/ path /{print; r=0}'; } |
+    grep -E '/Users/|sysroot' || true)
+  if [ -n "$hits" ]; then
+    bad=1
+    fail "(a) $rel references a build path:"
+    echo "$hits" | head -5 | sed 's/^/       /'
+  fi
+done
+[ $bad = 0 ] && pass "(a) no /Users/ or sysroot paths in ${#machos[@]} Mach-O files"
+
+# (b) Runs with a clean environment (no DYLD_*), from an unrelated working directory.
+if [ -x "$qemu" ]; then
+  if out=$(cd / && env -i PATH=/usr/bin:/bin "$qemu" --version 2>&1); then
+    pass "(b) --version: $(echo "$out" | head -1)"
+  else
+    fail "(b) qemu-system-aarch64 --version failed:"
+    echo "$out" | head -10 | sed 's/^/       /'
+  fi
+  # (c) The GL virtio-gpu device is compiled in.
+  if out=$(cd / && env -i PATH=/usr/bin:/bin "$qemu" -device help 2>&1) && grep -q '"virtio-gpu-gl-pci"' <<<"$out"; then
+    pass "(c) -device help lists virtio-gpu-gl-pci"
+  else
+    fail "(c) -device help lacks virtio-gpu-gl-pci"
+    echo "$out" | head -5 | sed 's/^/       /'
+  fi
+  # (d) Hypervisor entitlement.
+  ents=$(codesign -d --entitlements - "$qemu" 2>&1 || true)
+  if grep -q 'com.apple.security.hypervisor' <<<"$ents"; then
+    pass "(d) com.apple.security.hypervisor entitlement present"
+  else
+    fail "(d) qemu-system-aarch64 lacks com.apple.security.hypervisor"
+  fi
+else
+  fail "(b) bin/qemu-system-aarch64 missing or not executable"
+  fail "(c) skipped: no QEMU binary"
+  fail "(d) skipped: no QEMU binary"
+fi
+
+# (e) SHA-256 matches manifest.json.
+actual=$(shasum -a 256 "$archive" | awk '{print $1}')
+if [ -f "$manifest" ]; then
+  expected=$(plutil -extract sha256 raw -o - "$manifest" 2>/dev/null || true)
+  if [ "$expected" = "$actual" ]; then
+    pass "(e) sha256 $actual matches manifest.json"
+  else
+    fail "(e) sha256 $actual != manifest.json's '${expected}'"
+  fi
+else
+  fail "(e) no manifest.json next to the archive"
+fi
+
+# Signatures.
+badsig=0
+for f in "${machos[@]}"; do
+  codesign --verify --strict "$f" 2>/dev/null || { badsig=1; fail "signature: ${f#"$root"/} is not validly signed"; }
+done
+[ $badsig = 0 ] && pass "signature: all ${#machos[@]} Mach-O files verify"
+
+# ICD JSON: relative library_path that resolves from the JSON's directory.
+icd=$root/share/vulkan/icd.d/MoltenVK_icd.json
+if [ -f "$icd" ]; then
+  lib=$(plutil -extract ICD.library_path raw -o - "$icd" 2>/dev/null || true)
+  case $lib in
+    "") fail "icd: no ICD.library_path" ;;
+    /*) fail "icd: library_path is absolute: $lib" ;;
+    *) if [ -f "$(dirname "$icd")/$lib" ]; then pass "icd: library_path $lib resolves"; else fail "icd: $lib does not resolve"; fi ;;
+  esac
+fi
+
+if [ $failures -gt 0 ]; then
+  echo "$failures check(s) failed"
+  exit 1
+fi
+echo "all checks passed"

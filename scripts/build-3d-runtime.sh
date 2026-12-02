@@ -1,0 +1,283 @@
+#!/bin/bash
+# Builds the 3D runtime archive: UTM's fork of QEMU (qemu-system-aarch64 with virtio-gpu-gl),
+# virgl_render_server, and the libraries and frameworks they load (virglrenderer, libepoxy, ANGLE,
+# Vulkan loader, MoltenVK, DXMT). Vitrine downloads it on demand; it is never bundled in Vitrine.app.
+#
+# Usage: scripts/build-3d-runtime.sh [--from-sysroot DIR] [--version V]
+#   --from-sysroot DIR  package an existing UTM sysroot (e.g. …/UTM/sysroot-macOS-arm64) instead of
+#                       cloning UTM at the commit in scripts/3d-runtime.lock and running its
+#                       build_dependencies.sh (hours, tens of GB).
+#   --version V         archive version (default: dev)
+# Signing: ad-hoc unless VITRINE_SIGN_IDENTITY is set; hardened runtime on every Mach-O. Ad-hoc builds
+# also get com.apple.security.cs.disable-library-validation on the two executables (see below).
+#
+# Output (dist/ is gitignored):
+#   dist/runtime3d/vitrine-runtime3d-<V>-arm64.tar.gz
+#   dist/runtime3d/manifest.json   { "version", "sha256", "sources": [{ "name", "repo", "commit" }] }
+# Archive layout: bin/qemu-system-aarch64, bin/virgl_render_server, Frameworks/ (EGL, GLESv2,
+# dxmt-native, vulkan.1), lib/ (QEMU's dylib closure, Vulkan loader, MoltenVK),
+# share/vulkan/icd.d/MoltenVK_icd.json, share/qemu/ (keymaps, option ROMs, aarch64 edk2), SOURCES.txt.
+#
+# Launch contract (no DYLD_* variables needed):
+#   RENDER_SERVER_EXEC_PATH=<runtime>/bin/virgl_render_server  (virglrenderer has the build path baked in)
+#   VK_DRIVER_FILES=<runtime>/share/vulkan/icd.d/MoltenVK_icd.json
+#   ANGLE_DEFAULT_PLATFORM=metal; Windows guests: NPT_BACKEND=dxmt and NPT_D3D11/D3D12/DXGI_LIBRARY_PATH
+#   = <runtime>/Frameworks/dxmt-native.framework/Versions/A/dxmt-native.
+#   Any working directory works: the rpath also resolves libepoxy's relative dlopen of EGL.framework.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO=$(pwd)
+LOCK=scripts/3d-runtime.lock
+
+SYSROOT=""
+VERSION=dev
+while [ $# -gt 0 ]; do
+  case $1 in
+    --from-sysroot) SYSROOT=${2:?--from-sysroot needs a directory}; shift 2 ;;
+    --version) VERSION=${2:?--version needs a value}; shift 2 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[[ $VERSION =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad version: $VERSION" >&2; exit 2; }
+
+say() { echo "==> $*" >&2; }
+die() { echo "error: $*" >&2; exit 1; }
+# quiet <tool> <args…> <file>: runs a Mach-O tool, hides its routine warnings, fails on errors.
+quiet() {
+  local out
+  out=$("$@" 2>&1) || { echo "$out" >&2; die "$1 failed on ${*: -1}"; }
+  [ -z "$out" ] || grep -vE 'invalidate the code signature|replacing existing signature' <<<"$out" >&2 || true
+}
+
+# Lock entries: "name repo commit [utm-var]" lines.
+lock_entries() { grep -vE '^[[:space:]]*(#|$)' "$LOCK"; }
+lock_field() { lock_entries | awk -v n="$1" -v f="$2" '$1 == n { print $f }'; }
+
+# check_sources <patches/sources>: the UTM checkout's fork commits must equal the lock's.
+check_sources() {
+  local sources=$1 name repo commit var
+  while read -r name repo commit var; do
+    [ -n "${var:-}" ] || continue
+    grep -q "^${var}_REPO=\"$repo\"" "$sources" || die "$name: $sources has a different ${var}_REPO than $LOCK"
+    grep -q "^${var}_COMMIT=\"$commit\"" "$sources" || die "$name: $sources has a different ${var}_COMMIT than $LOCK"
+  done < <(lock_entries)
+}
+
+WORK=$REPO/build/runtime3d
+if [ -z "$SYSROOT" ]; then
+  utm=$WORK/UTM
+  utm_repo=$(lock_field utm 2) utm_commit=$(lock_field utm 3)
+  if [ ! -d "$utm/.git" ]; then
+    say "cloning UTM $utm_commit"
+    mkdir -p "$WORK"
+    git clone --quiet "$utm_repo" "$utm"
+  fi
+  git -C "$utm" fetch --quiet origin "$utm_commit" 2>/dev/null || true
+  git -C "$utm" checkout --quiet --detach "$utm_commit"
+  check_sources "$utm/patches/sources"
+  say "building UTM dependencies (macOS arm64); this takes hours"
+  (cd "$utm" && env -u LDFLAGS -u CPPFLAGS ./scripts/build_dependencies.sh -p macos -a arm64)
+  SYSROOT=$utm/sysroot-macOS-arm64
+else
+  [ -d "$SYSROOT" ] || die "no such sysroot: $SYSROOT"
+  SYSROOT=$(cd "$SYSROOT" && pwd)
+  # A sysroot inside a UTM checkout: make sure it was built from the locked fork commits.
+  if [ -f "$SYSROOT/../patches/sources" ]; then
+    check_sources "$SYSROOT/../patches/sources"
+    have=$(git -C "$SYSROOT/.." rev-parse HEAD 2>/dev/null || true)
+    [ "$have" = "$(lock_field utm 3)" ] || echo "warning: $SYSROOT/.. is UTM $have, lock says $(lock_field utm 3)" >&2
+  else
+    echo "warning: cannot verify that $SYSROOT matches $LOCK (no UTM checkout around it)" >&2
+  fi
+fi
+for f in bin/qemu-system-aarch64 libexec/virgl_render_server lib/libMoltenVK.dylib \
+  Frameworks/EGL.framework Frameworks/GLESv2.framework Frameworks/dxmt-native.framework; do
+  [ -e "$SYSROOT/$f" ] || die "$SYSROOT has no $f"
+done
+
+NAME=vitrine-runtime3d-$VERSION-arm64
+STAGE=$WORK/stage/$NAME
+rm -rf "$STAGE"
+mkdir -p "$STAGE/bin" "$STAGE/lib" "$STAGE/Frameworks" "$STAGE/share/vulkan/icd.d" "$STAGE/share/qemu"
+
+# ---- Collect: the two executables, then everything they (and the dlopened pieces) load -------------
+queue=()  # staged Mach-O files whose dependencies are still to be walked
+
+stage_lib() { # basename in $SYSROOT/lib
+  local name=$1
+  [ -e "$STAGE/lib/$name" ] && return 0
+  [ -e "$SYSROOT/lib/$name" ] || die "dependency $name not found in $SYSROOT/lib"
+  cp -L "$SYSROOT/lib/$name" "$STAGE/lib/$name"
+  chmod u+w "$STAGE/lib/$name"
+  queue+=("$STAGE/lib/$name")
+}
+
+stage_framework() { # name without .framework
+  local name=$1 bin
+  [ -e "$STAGE/Frameworks/$name.framework" ] && return 0
+  [ -d "$SYSROOT/Frameworks/$name.framework" ] || die "framework $name not found in $SYSROOT/Frameworks"
+  cp -RP "$SYSROOT/Frameworks/$name.framework" "$STAGE/Frameworks/"
+  bin=$(cd "$STAGE/Frameworks/$name.framework" && cd "$(dirname "$(readlink "$name")")" && pwd -P)/$name
+  [ -f "$bin" ] || die "framework $name has no binary"
+  chmod u+w "$bin"
+  queue+=("$bin")
+}
+
+# deps <macho>: its dependent library paths, without its own install name.
+deps() {
+  local id
+  id=$(otool -D "$1" | tail -n +2)
+  otool -L "$1" | tail -n +2 | awk '{print $1}' | { if [ -n "$id" ]; then grep -vxF "$id" || true; else cat; fi; }
+}
+
+cp "$SYSROOT/bin/qemu-system-aarch64" "$STAGE/bin/"
+cp "$SYSROOT/libexec/virgl_render_server" "$STAGE/bin/"
+chmod u+w "$STAGE/bin/"*
+queue+=("$STAGE/bin/qemu-system-aarch64" "$STAGE/bin/virgl_render_server")
+# Loaded at run time, not linked: ANGLE (libepoxy dlopens EGL/GLESv2.framework), MoltenVK (the Vulkan
+# loader reads the ICD JSON), DXMT (virglrenderer's Neptune path, for Windows guests).
+stage_framework EGL
+stage_framework GLESv2
+stage_framework dxmt-native
+stage_lib libMoltenVK.dylib
+
+while [ ${#queue[@]} -gt 0 ]; do
+  f=${queue[0]}
+  queue=("${queue[@]:1}")
+  while read -r dep; do
+    case $dep in
+      /usr/lib/*|/System/*) ;;
+      @rpath/*.framework/*) fw=${dep#@rpath/}; stage_framework "${fw%%.framework/*}" ;;
+      @rpath/*) stage_lib "$(basename "$dep")" ;;
+      /*) stage_lib "$(basename "$dep")" ;;
+      *) die "$(basename "$f") loads $dep, which this script cannot resolve" ;;
+    esac
+  done < <(deps "$f")
+done
+
+# ---- Fix: install names to @rpath, rpaths on the executables ---------------------------------------
+say "fixing install names"
+machos=()
+while IFS= read -r -d '' f; do
+  case $(file -b "$f") in *Mach-O*) machos+=("$f") ;; esac
+done < <(find "$STAGE" -type f -print0)
+
+for f in "${machos[@]}"; do
+  args=()
+  if [[ $f == "$STAGE/lib/"* ]]; then
+    id=$(otool -D "$f" | tail -n +2)
+    [ "$id" = "@rpath/$(basename "$f")" ] || args+=(-id "@rpath/$(basename "$f")")
+  fi
+  while read -r dep; do
+    case $dep in
+      /usr/lib/*|/System/*|@rpath/*) ;;
+      /*) args+=(-change "$dep" "@rpath/$(basename "$dep")") ;;
+      *) die "$(basename "$f") still loads $dep" ;;
+    esac
+  done < <(deps "$f")
+  # Drop rpaths that point into the build machine (none should be left after this).
+  while read -r rp; do
+    case $rp in /*) args+=(-delete_rpath "$rp") ;; esac
+  done < <(otool -l "$f" | awk '/cmd LC_RPATH/{r=1} r&&/ path /{print $2; r=0}')
+  if [ ${#args[@]} -gt 0 ]; then quiet install_name_tool "${args[@]}" "$f"; fi
+done
+
+for exe in "$STAGE/bin/qemu-system-aarch64" "$STAGE/bin/virgl_render_server"; do
+  have=$(otool -l "$exe" | awk '/cmd LC_RPATH/{r=1} r&&/ path /{print $2; r=0}')
+  for rp in @executable_path/../Frameworks @executable_path/../lib; do
+    grep -qxF "$rp" <<<"$have" || quiet install_name_tool -add_rpath "$rp" "$exe"
+  done
+done
+
+# libepoxy dlopens ANGLE by the relative path "EGL.framework/Versions/Current/EGL" (and GLESv2). dyld
+# searches a relative framework path through the main executable's LC_RPATHs, so the
+# @executable_path/../Frameworks rpath above finds it from any working directory (the spike, with no
+# rpath, had to run from Frameworks/).
+
+# ---- Data: ICD JSON, QEMU data files, sources ---------------------------------------------------
+# The Vulkan loader resolves a relative library_path against the JSON file's directory.
+cat > "$STAGE/share/vulkan/icd.d/MoltenVK_icd.json" <<'EOF'
+{
+    "file_format_version": "1.0.0",
+    "ICD": {
+        "library_path": "../../../lib/libMoltenVK.dylib",
+        "api_version": "1.4.0",
+        "is_portability_driver": true
+    }
+}
+EOF
+
+# QEMU finds its data directory relative to the executable (../share/qemu). Keep what an aarch64 virt
+# machine can ask for: keymaps, network option ROMs, the aarch64 edk2 build and its descriptor.
+q=$SYSROOT/share/qemu
+cp -R "$q/keymaps" "$STAGE/share/qemu/"
+cp "$q"/efi-*.rom "$q/edk2-aarch64-code.fd" "$q/edk2-arm-vars.fd" "$q/edk2-licenses.txt" "$STAGE/share/qemu/"
+mkdir -p "$STAGE/share/qemu/firmware"
+cp "$q/firmware/60-edk2-aarch64.json" "$STAGE/share/qemu/firmware/"
+
+{
+  echo "Vitrine 3D runtime $VERSION (macOS arm64)"
+  echo
+  echo "Built by scripts/build-3d-runtime.sh in https://github.com/cioufong/vitrine from UTM's"
+  echo "scripts/build_dependencies.sh. Source of every component, as pinned in scripts/3d-runtime.lock:"
+  echo
+  lock_entries | awk '{ printf "%-15s %s @ %s\n", $1, $2, $3 }'
+  echo
+  echo "The tarball dependencies (GLib with PCRE2, pixman, libjpeg-turbo, zstd, libslirp, spice-server,"
+  echo "GStreamer, libusb, usbredir, gettext, libiconv, libffi, Opus, OpenSSL) and the edk2 and iPXE"
+  echo "firmware in share/qemu are the versions in patches/sources at the UTM commit above (QEMU's"
+  echo "tarball for the firmware), with UTM's patches from patches/ applied."
+  echo "Licences: see THIRD_PARTY_NOTICES in the Vitrine repository."
+} > "$STAGE/SOURCES.txt"
+
+# ---- Sign: libraries and frameworks first, the executables last ------------------------------------
+IDENTITY=${VITRINE_SIGN_IDENTITY:--}
+say "signing with identity '$IDENTITY'"
+xattr -cr "$STAGE"
+# entitlements <out> <key…>: a plist granting each key.
+entitlements() {
+  local out=$1 key; shift
+  {
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    echo '<plist version="1.0">'
+    echo '<dict>'
+    for key in "$@"; do printf '    <key>%s</key>\n    <true/>\n' "$key"; done
+    echo '</dict>'
+    echo '</plist>'
+  } > "$out"
+}
+# Under the hardened runtime, library validation only accepts libraries signed by the same team.
+# Ad-hoc signatures have no team, so an ad-hoc build must turn library validation off to load its
+# own dylibs; a build signed with a real identity keeps it on.
+extra=()
+[ "$IDENTITY" = "-" ] && extra+=(com.apple.security.cs.disable-library-validation)
+QEMU_ENT=$WORK/qemu.entitlements RS_ENT=$WORK/render-server.entitlements
+entitlements "$QEMU_ENT" com.apple.security.hypervisor ${extra[@]+"${extra[@]}"}
+entitlements "$RS_ENT" ${extra[@]+"${extra[@]}"}
+for f in "${machos[@]}"; do
+  case $f in "$STAGE/bin/"*) continue ;; esac
+  quiet codesign -s "$IDENTITY" -f --options runtime "$f"
+done
+quiet codesign -s "$IDENTITY" -f --options runtime --entitlements "$RS_ENT" "$STAGE/bin/virgl_render_server"
+quiet codesign -s "$IDENTITY" -f --options runtime --entitlements "$QEMU_ENT" "$STAGE/bin/qemu-system-aarch64"
+for f in "${machos[@]}"; do codesign --verify --strict "$f" || die "signature check failed: $f"; done
+
+# ---- Package -------------------------------------------------------------------------------------
+OUT=$REPO/dist/runtime3d
+ARCHIVE=$OUT/$NAME.tar.gz
+mkdir -p "$OUT"
+rm -f "$ARCHIVE"
+say "packing $ARCHIVE"
+COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" -C "$STAGE" bin Frameworks lib share SOURCES.txt
+SHA=$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')
+{
+  printf '{\n  "version": "%s",\n  "sha256": "%s",\n  "sources": [\n' "$VERSION" "$SHA"
+  lock_entries | awk '{ printf "%s    { \"name\": \"%s\", \"repo\": \"%s\", \"commit\": \"%s\" }", (NR > 1 ? ",\n" : ""), $1, $2, $3 } END { print "" }'
+  printf '  ]\n}\n'
+} > "$OUT/manifest.json"
+plutil -convert xml1 -o /dev/null "$OUT/manifest.json" || die "manifest.json is not valid JSON"
+size=$(stat -f %z "$ARCHIVE")
+echo "$ARCHIVE ($((size / 1024 / 1024)) MiB, $size bytes)"
+echo "sha256 $SHA"
