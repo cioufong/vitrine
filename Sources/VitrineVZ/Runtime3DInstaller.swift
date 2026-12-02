@@ -1,0 +1,108 @@
+import Foundation
+import CryptoKit
+import VitrineCore
+import VitrineQEMU
+
+/// Downloads and installs the separately distributed 3D runtime. A runtime becomes locatable only
+/// when `.complete` exists, and that marker is written last, after the verified archive has been
+/// extracted and renamed into place.
+public enum Runtime3DInstaller {
+    public static func ensureInstalled(from url: URL = Runtime3D.downloadURL,
+                                       sha256: String = Runtime3D.archiveSHA256,
+                                       into dir: URL = Runtime3D.installDirectory(),
+                                       environment: [String: String] = ProcessInfo.processInfo.environment,
+                                       progress: @escaping @Sendable (Double) -> Void) async throws -> Runtime3D {
+        let base = dir.deletingLastPathComponent()
+        if let found = Runtime3D.locate(environment: environment, installBase: base) { return found }
+        let fm = FileManager.default
+        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+        let lock = try await InstallLock.acquire(in: base)
+        defer { lock.release() }
+        // Another caller may have finished while we waited.
+        if let found = Runtime3D.locate(environment: environment, installBase: base) { return found }
+
+        let part = base.appendingPathComponent("\(Runtime3D.version).tar.gz.part")
+        if url.isFileURL {
+            // The resumable downloader speaks HTTP only; a local archive is simply copied.
+            try? fm.removeItem(at: part)
+            try fm.copyItem(at: url, to: part)
+            progress(1)
+        } else {
+            try await ResumableDownloader(remote: url, partial: part, progress: { f, _, _ in progress(f) }).run()
+        }
+        defer {
+            try? fm.removeItem(at: part)
+            try? fm.removeItem(at: part.appendingPathExtension("http.json"))
+        }
+        guard try sha256Hex(of: part) == sha256.lowercased() else {
+            throw VitrineError.io("the 3D runtime download is damaged (checksum mismatch); try again")
+        }
+
+        let tmp = URL(fileURLWithPath: dir.path + ".tmp", isDirectory: true)
+        try? fm.removeItem(at: tmp)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        do {
+            try extract(part, into: tmp)
+            let q = tmp.appendingPathComponent("bin/qemu-system-aarch64").path
+            guard fm.isExecutableFile(atPath: q) else {
+                throw VitrineError.io("the 3D runtime archive is incomplete; try again")
+            }
+            // An earlier interrupted install (no marker) must not survive into the new directory.
+            if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
+            try fm.moveItem(at: tmp, to: dir)
+        } catch {
+            try? fm.removeItem(at: tmp)
+            throw error
+        }
+        guard fm.createFile(atPath: dir.appendingPathComponent(Runtime3D.completeMarker).path, contents: Data()) else {
+            throw VitrineError.io("cannot finish installing the 3D runtime")
+        }
+
+        // Only sibling directories of other versions; nothing else in the base is touched.
+        let siblings = (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        for s in siblings where s.lastPathComponent != Runtime3D.version
+            && ((try? s.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false)
+            && !s.lastPathComponent.hasPrefix(".") && !s.lastPathComponent.hasSuffix(".tmp") {
+            try? fm.removeItem(at: s)
+        }
+        return Runtime3D(root: dir)
+    }
+
+    private static func sha256Hex(of file: URL) throws -> String {
+        let h = try FileHandle(forReadingFrom: file)
+        defer { try? h.close() }
+        var hasher = SHA256()
+        while let chunk = try h.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func extract(_ archive: URL, into dir: URL) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        p.arguments = ["-xzf", archive.path, "-C", dir.path]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else {
+            throw VitrineError.io("the 3D runtime archive could not be extracted; try again")
+        }
+    }
+}
+
+/// An flock on a file in the install base: serializes installs across tasks and processes.
+private final class InstallLock {
+    private var fd: Int32
+    private init(fd: Int32) { self.fd = fd }
+    static func acquire(in base: URL) async throws -> InstallLock {
+        let fd = open(base.appendingPathComponent(".runtime3d.lock").path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw VitrineError.io("cannot open the 3D runtime install lock") }
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK else { close(fd); throw VitrineError.io("cannot lock the 3D runtime install") }
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { close(fd); throw error }
+        }
+        return InstallLock(fd: fd)
+    }
+    func release() { if fd >= 0 { close(fd); fd = -1 } }
+    deinit { release() }
+}
