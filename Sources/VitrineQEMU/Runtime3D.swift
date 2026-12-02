@@ -8,9 +8,9 @@ public struct Runtime3D: Sendable, Equatable {
 
     public init(root: URL) { self.root = root }
 
-    public static let version = "0.1.0"
+    public static let version = "0.1.1"
     /// SHA-256 of the release archive (from the build script's manifest).
-    public static let archiveSHA256 = "9542a8b309442677d5e54edafa02e286a0a5b1baf915fda22c440d36c2f02244"
+    public static let archiveSHA256 = "80942c66c01ce8b6bcf84bf5ee7230d506f7506b900a741a485280c317eabd63"
     public static let downloadURL = URL(string:
         "https://github.com/cioufong/vitrine/releases/download/runtime3d-\(version)/vitrine-runtime3d-\(version)-arm64.tar.gz")!
 

@@ -102,9 +102,9 @@ final class Runtime3DTests: XCTestCase {
     }
 
     func testConstants() {
-        XCTAssertEqual(Runtime3D.version, "0.1.0")
-        XCTAssertEqual(Runtime3D.archiveSHA256, "9542a8b309442677d5e54edafa02e286a0a5b1baf915fda22c440d36c2f02244")
+        XCTAssertEqual(Runtime3D.version, "0.1.1")
+        XCTAssertEqual(Runtime3D.archiveSHA256, "80942c66c01ce8b6bcf84bf5ee7230d506f7506b900a741a485280c317eabd63")
         XCTAssertEqual(Runtime3D.downloadURL.absoluteString,
-                       "https://github.com/cioufong/vitrine/releases/download/runtime3d-0.1.0/vitrine-runtime3d-0.1.0-arm64.tar.gz")
+                       "https://github.com/cioufong/vitrine/releases/download/runtime3d-0.1.1/vitrine-runtime3d-0.1.1-arm64.tar.gz")
     }
 }
