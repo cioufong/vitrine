@@ -15,7 +15,7 @@ public struct Runtime3D: Sendable, Equatable {
         "https://github.com/cioufong/vitrine/releases/download/runtime3d-\(version)/vitrine-runtime3d-\(version)-arm64.tar.gz")!
 
     /// Marker written after the archive is fully installed.
-    static let completeMarker = ".complete"
+    public static let completeMarker = ".complete"
 
     public static func installDirectory(base: URL = defaultInstallBase) -> URL {
         base.appendingPathComponent(version)
@@ -26,13 +26,14 @@ public struct Runtime3D: Sendable, Equatable {
             .appendingPathComponent("Vitrine/Runtime3D", isDirectory: true)
     }
 
-    /// `VITRINE_QEMU3D_PREFIX` first (a developer's build; no marker needed), then the installed copy
+    /// `VITRINE_QEMU3D_PREFIX` if set (a developer's build; no marker needed; invalid means `nil`), else the installed copy
     /// (which must carry the `.complete` marker). `nil` when neither holds a runnable QEMU.
     public static func locate(environment: [String: String] = ProcessInfo.processInfo.environment,
                               installBase: URL = defaultInstallBase) -> Runtime3D? {
         if let prefix = environment["VITRINE_QEMU3D_PREFIX"], !prefix.isEmpty {
             let r = Runtime3D(root: URL(fileURLWithPath: prefix, isDirectory: true))
-            if r.hasQEMU { return r }
+            // A set override is a deliberate choice: never fall back to the installed copy.
+            return r.hasQEMU ? r : nil
         }
         let dir = installDirectory(base: installBase)
         let r = Runtime3D(root: dir)

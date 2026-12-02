@@ -26,10 +26,19 @@ final class Runtime3DTests: XCTestCase {
     }
 
     func testLocatePrefersOverride() throws {
+        let base = tmp.appendingPathComponent("base")
+        try makeRuntime(Runtime3D.installDirectory(base: base), marker: true)   // valid install too
         let override = try makeRuntime(tmp.appendingPathComponent("override"))   // no marker needed
-        let found = Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path])
+        let found = Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path], installBase: base)
         XCTAssertEqual(found?.root.standardizedFileURL.path, override.standardizedFileURL.path)
         XCTAssertEqual(found?.qemu.lastPathComponent, "qemu-system-aarch64")
+    }
+
+    func testInvalidOverrideDoesNotFallBackToInstall() throws {
+        let base = tmp.appendingPathComponent("base")
+        try makeRuntime(Runtime3D.installDirectory(base: base), marker: true)
+        let bad = try makeRuntime(tmp.appendingPathComponent("bad"), binary: false)
+        XCTAssertNil(Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": bad.path], installBase: base))
     }
 
     func testLocateNeedsCompleteMarker() throws {
@@ -37,21 +46,23 @@ final class Runtime3DTests: XCTestCase {
         let dir = Runtime3D.installDirectory(base: base)
         XCTAssertEqual(dir, base.appendingPathComponent(Runtime3D.version))
         try makeRuntime(dir)
-        // Installed but not finished: not usable. (No override, so locate falls back to the default dir;
-        // exercise the validity check through the override-less path with a custom base.)
+        // Installed but without the marker: not usable.
         XCTAssertNil(Runtime3D.locate(environment: [:], installBase: base))
-        try Data().write(to: dir.appendingPathComponent(".complete"))
-        XCTAssertEqual(Runtime3D.locate(environment: [:], installBase: base)?.root.standardizedFileURL.path, dir.standardizedFileURL.path)
+        try Data().write(to: dir.appendingPathComponent(Runtime3D.completeMarker))
+        XCTAssertEqual(Runtime3D.locate(environment: [:], installBase: base)?.root.standardizedFileURL.path,
+                       dir.standardizedFileURL.path)
     }
 
     func testLocateRejectsMissingBinary() throws {
+        let base = tmp.appendingPathComponent("base")
         let override = try makeRuntime(tmp.appendingPathComponent("o"), binary: false, marker: true)
-        XCTAssertNil(Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path]))
+        let env = ["VITRINE_QEMU3D_PREFIX": override.path]
+        XCTAssertNil(Runtime3D.locate(environment: env, installBase: base))
         // A non-executable file is no better.
         let q = override.appendingPathComponent("bin/qemu-system-aarch64")
         try Data("x".utf8).write(to: q)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: q.path)
-        XCTAssertNil(Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path]))
+        XCTAssertNil(Runtime3D.locate(environment: env, installBase: base))
     }
 
     private let root = URL(fileURLWithPath: "/R")
