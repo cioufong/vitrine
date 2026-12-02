@@ -62,9 +62,6 @@ public final class QEMUDisplayView: NSView {
     private func refresh() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         let surface = display.currentSurface
-        // A scanout can arrive with its y origin at the bottom (SPICE/GL): flip the layer to match.
-        let flip = display.flipped ? CATransform3DMakeScale(1, -1, 1) : CATransform3DIdentity
-        if !CATransform3DEqualToTransform(imageLayer.transform, flip) { imageLayer.transform = flip }
         if surface == nil {
             // Nothing to show yet (or a stale callback): keep what is on screen.
         } else if imageLayer.contents as AnyObject? !== surface {

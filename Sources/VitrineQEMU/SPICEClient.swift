@@ -33,7 +33,7 @@ public final class SPICEClient: @unchecked Sendable {
 
     /// Guards geometry, the surface, the current session and the open/closed flags.
     private let state = NSLock()
-    private var _width = 0, _height = 0, _flipped = false
+    private var _width = 0, _height = 0
     private var _surface: IOSurface?
     private var _closed = false, running = false
     private var session: Session?
@@ -50,8 +50,6 @@ public final class SPICEClient: @unchecked Sendable {
 
     public var width: Int { state.lock(); defer { state.unlock() }; return _width }
     public var height: Int { state.lock(); defer { state.unlock() }; return _height }
-    /// True when the scanout is bottom-up (GL origin), i.e. not `yZeroTop`.
-    public var flipped: Bool { state.lock(); defer { state.unlock() }; return _flipped }
     public var currentSurface: IOSurface? { state.lock(); defer { state.unlock() }; return _surface }
     /// Monitors config goes to the guest's spice-vdagent once one is attached; until then the
     /// latest request waits.
@@ -319,7 +317,7 @@ public final class SPICEClient: @unchecked Sendable {
         let w = Int(scanout.width), h = Int(scanout.height)
         state.lock()
         let resized = w != _width || h != _height
-        _width = w; _height = h; _flipped = !scanout.yZeroTop; _surface = surface
+        _width = w; _height = h; _surface = surface
         state.unlock()
         if resized { DispatchQueue.main.async { self.onResize?(w, h) } }
         let r = fullRect
@@ -346,11 +344,13 @@ public final class SPICEClient: @unchecked Sendable {
         return sa.st_ino != 0 && sa.st_ino == sb.st_ino && sa.st_dev == sb.st_dev
     }
 
-    /// Writes the current surface as PNG (top row first, whatever the scanout orientation).
+    /// Writes the current surface as PNG. The surface is always top row first, whatever the
+    /// scanout's Y0TOP flag says: that flag describes the guest's source buffer, and QEMU's
+    /// spice_iosurface_blit already flips it into the IOSurface when needed.
     public func writePNG(to url: URL) throws -> (Int, Int) {
-        state.lock(); let surface = _surface, flipped = _flipped; state.unlock()
+        state.lock(); let surface = _surface; state.unlock()
         guard let surface else { throw VitrineError.backend("the display has no surface yet") }
-        return try writeSurfacePNG(surface, flipped: flipped, to: url)
+        return try writeSurfacePNG(surface, to: url)
     }
 
     // MARK: Inputs channel

@@ -85,13 +85,11 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertEqual(c.width, 64)
         XCTAssertEqual(c.height, 48)
         XCTAssertEqual(id(c.currentSurface), IOSurfaceGetID(surface))
-        XCTAssertFalse(c.flipped)
         XCTAssertTrue(c.supportsResize)
 
-        // Bottom-up scanout (no Y0TOP): flipped.
+        // A scanout without Y0TOP shows the same surface.
         server.sendScanout(width: 64, height: 48, flags: 0, pipeFD: pipe(id: IOSurfaceGetID(surface)).read)
         XCTAssertTrue(drawAndWait(1))
-        XCTAssertTrue(c.flipped)
         XCTAssertEqual(id(c.currentSurface), IOSurfaceGetID(surface))
     }
 
@@ -157,7 +155,9 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertEqual(id(c.currentSurface), IOSurfaceGetID(surface))
     }
 
-    func testWritePNGHonoursFlipped() throws {
+    /// QEMU blits every scanout into the IOSurface top row first (flip = !y_0_top), so the Y0TOP
+    /// flag, which describes the guest's source buffer, must not flip the screenshot.
+    func testWritePNGIsTopRowFirstWhateverY0TopSays() throws {
         let c = try connect()
         // Memory row 0 red, last row blue (BGRA bytes).
         let surface = FakeSPICEServer.makeSurface(width: 4, height: 4) { $0 == 0 ? [0, 0, 255, 255] : [255, 0, 0, 255] }
@@ -169,13 +169,13 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertEqual(try c.writePNG(to: url).0, 4)
         XCTAssertEqual(try topLeftRGB(url), [255, 0, 0])
 
-        // Bottom-up: memory row 0 is the bottom of the picture.
+        // No Y0TOP (what Xorg sends): the surface is still top-down.
         server.sendScanout(width: 4, height: 4, flags: 0, pipeFD: pipe(id: IOSurfaceGetID(surface)).read)
         XCTAssertTrue(drawAndWait(2))
         let size = try c.writePNG(to: url)
         XCTAssertEqual(size.0, 4)
         XCTAssertEqual(size.1, 4)
-        XCTAssertEqual(try topLeftRGB(url), [0, 0, 255])
+        XCTAssertEqual(try topLeftRGB(url), [255, 0, 0])
     }
 
     func testWritePNGReadsRGBASurfaces() throws {
@@ -196,7 +196,7 @@ final class SPICEClientTests: XCTestCase {
         let surface = FakeSPICEServer.makeSurface(width: 2, height: 2, pixelFormat: 0x7975_7673)   // 'yuvs'
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("spice-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: url) }
-        XCTAssertThrowsError(try writeSurfacePNG(surface, flipped: false, to: url))
+        XCTAssertThrowsError(try writeSurfacePNG(surface, to: url))
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         // The surface was unlocked on the error path: it can be locked for writing again.
         XCTAssertEqual(surface.lock(options: [], seed: nil), kIOReturnSuccess)

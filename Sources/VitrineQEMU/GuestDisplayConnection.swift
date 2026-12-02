@@ -14,8 +14,6 @@ public protocol GuestDisplayConnection: AnyObject, Sendable {
     var currentSurface: IOSurface? { get }
     var width: Int { get }
     var height: Int { get }
-    /// The surface's row 0 is the bottom of the screen (an OpenGL scanout); the view flips it.
-    var flipped: Bool { get }
     /// The guest display can follow the view's size (`requestDesktopSize`).
     var supportsResize: Bool { get }
     var onFrame: ((Rect) -> Void)? { get set }
@@ -30,10 +28,11 @@ public protocol GuestDisplayConnection: AnyObject, Sendable {
     func close()
 }
 
-/// Encodes an IOSurface as PNG, top row first (`flipped` surfaces store the bottom row first).
+/// Encodes an IOSurface as PNG. Surfaces are always top row first: the VNC client draws them that
+/// way, and QEMU blits every SPICE scanout into its IOSurface that way (flip = !y_0_top).
 /// 'BGRA' (QEMU's XRGB8888/ARGB8888 scanouts and the VNC client) or 'RGBA' (QEMU's gl=es scanouts);
 /// the alpha byte is ignored.
-func writeSurfacePNG(_ surface: IOSurface, flipped: Bool, to url: URL) throws -> (Int, Int) {
+func writeSurfacePNG(_ surface: IOSurface, to url: URL) throws -> (Int, Int) {
     let info: CGBitmapInfo
     switch surface.pixelFormat {
     case 0x4247_5241:   // 'BGRA'
@@ -54,7 +53,7 @@ func writeSurfacePNG(_ surface: IOSurface, flipped: Bool, to url: URL) throws ->
     var pixels = Data(count: w * h * 4)
     pixels.withUnsafeMutableBytes { dst in
         for row in 0..<h {
-            memcpy(dst.baseAddress! + row * w * 4, surface.baseAddress + (flipped ? h - 1 - row : row) * bpr, w * 4)
+            memcpy(dst.baseAddress! + row * w * 4, surface.baseAddress + row * bpr, w * 4)
         }
     }
     surface.unlock(options: .readOnly, seed: nil)
@@ -71,11 +70,9 @@ func writeSurfacePNG(_ surface: IOSurface, flipped: Bool, to url: URL) throws ->
 }
 
 extension RFBClient: GuestDisplayConnection {
-    public var flipped: Bool { false }
-
     public func writePNG(to url: URL) throws -> (Int, Int) {
         guard let surface = currentSurface else { throw VitrineError.backend("the display has no surface yet") }
-        return try writeSurfacePNG(surface, flipped: false, to: url)
+        return try writeSurfacePNG(surface, to: url)
     }
 }
 

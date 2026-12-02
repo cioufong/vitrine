@@ -7,11 +7,9 @@ import VitrineAgentProtocol
 /// A stub connection: the view must work with anything that conforms to GuestDisplayConnection.
 private final class StubDisplay: GuestDisplayConnection, @unchecked Sendable {
     var surface: IOSurface?
-    var isFlipped = false
     var currentSurface: IOSurface? { surface }
     var width: Int { surface?.width ?? 0 }
     var height: Int { surface?.height ?? 0 }
-    var flipped: Bool { isFlipped }
     var supportsResize: Bool { false }
     var onFrame: ((Rect) -> Void)?
     var onResize: ((Int, Int) -> Void)?
@@ -42,13 +40,7 @@ final class GuestDisplayConnectionTests: XCTestCase {
         XCTAssertTrue(layer?.contents as AnyObject? === stub.surface)
         XCTAssertTrue(CATransform3DIsIdentity(layer!.transform))
 
-        stub.isFlipped = true
         stub.onFrame?(Rect(x: 0, y: 0, width: 2, height: 2))
-        XCTAssertFalse(CATransform3DIsIdentity(layer!.transform))
-        XCTAssertEqual(layer!.transform.m22, -1)
-
-        stub.isFlipped = false
-        stub.onResize?(2, 2)
         XCTAssertTrue(CATransform3DIsIdentity(layer!.transform))
     }
 
@@ -64,19 +56,6 @@ final class GuestDisplayConnectionTests: XCTestCase {
         stub.surface = nil
         stub.onFrame?(Rect(x: 0, y: 0, width: 2, height: 2)) // stale: keeps the previous contents, no crash
         XCTAssertTrue(imageLayer(of: view)?.contents as AnyObject? === first)
-    }
-
-    func testFlippedViewLaysOutImageLayerToBounds() {
-        let stub = StubDisplay()
-        stub.surface = surface2x2()
-        stub.isFlipped = true
-        let view = QEMUDisplayView(display: stub)
-        view.autoResize = false
-        view.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
-        view.layout()
-        let layer = imageLayer(of: view)!
-        XCTAssertEqual(layer.frame, view.bounds)
-        XCTAssertEqual(layer.transform.m22, -1)
     }
 
     func testConformances() {

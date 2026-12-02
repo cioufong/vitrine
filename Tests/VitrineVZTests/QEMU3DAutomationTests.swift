@@ -18,7 +18,6 @@ private final class StubDisplay: GuestDisplayConnection, @unchecked Sendable {
     var currentSurface: IOSurface? { surface }
     var width: Int { size.0 }
     var height: Int { size.1 }
-    var flipped: Bool { false }
     var supportsResize: Bool { true }
     var onFrame: ((Rect) -> Void)?
     var onResize: ((Int, Int) -> Void)?
@@ -33,7 +32,7 @@ private final class StubDisplay: GuestDisplayConnection, @unchecked Sendable {
         if framesMissing > 0 { framesMissing -= 1; throw VitrineError.backend("the display has no surface yet") }
         guard let surface else { throw VitrineError.backend("the display has no surface yet") }
         pngWrites += 1
-        return try writeSurfacePNG(surface, flipped: false, to: url)
+        return try writeSurfacePNG(surface, to: url)
     }
     func close() {}
 }
