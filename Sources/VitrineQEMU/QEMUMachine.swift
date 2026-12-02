@@ -171,6 +171,9 @@ public final class QEMUMachine: @unchecked Sendable {
             let output = Self.output(of: logURL, from: runStart)
             let exit = QEMUExit(status: proc.terminationStatus, output: output,
                                 uncaughtSignal: proc.terminationReason == .uncaughtSignal)
+            // At once too: an owner that exits as soon as the VM is stopped may never run the
+            // main-queue block below.
+            Self.removeExitLeftovers(exitSockets)
             DispatchQueue.main.async {
                 // A surface ID still queued on the main queue must not be written back afterwards.
                 (self?.display as? SPICEClient)?.onSurfaceID = nil
@@ -442,11 +445,13 @@ public final class QEMUMachine: @unchecked Sendable {
     public func forceStop() async { await terminateChildren() }
 
     private func terminateChildren() async {
+        (display as? SPICEClient)?.onSurfaceID = nil
         display?.close()
         for p in [qemu, swtpm].compactMap({ $0 }) where p.isRunning { p.terminate() }
         await waitForExit(of: [qemu, swtpm].compactMap { $0 }, timeout: 5)
         for p in [qemu, swtpm].compactMap({ $0 }) where p.isRunning { kill(p.processIdentifier, SIGKILL) }
         await waitForExit(of: [qemu, swtpm].compactMap { $0 }, timeout: 2)
+        if qemu?.isRunning != true { Self.removeExitLeftovers(sockets) }
     }
 
     private func waitForExit(of processes: [Process], timeout: TimeInterval) async {
