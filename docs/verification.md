@@ -21,7 +21,7 @@ commit after e24fed7 that adds the script.
 | OpenGL, `eglinfo -B` (GBM/surfaceless; no X display in the guest) | PASS: `virgl (Apple M1 Max)`, OpenGL 4.1 Core, ES 3.0 |
 | Vulkan, `vulkaninfo --summary` | PASS: `Virtio-GPU Venus (Apple M1 Max)` |
 | `glmark2-es2-drm`, 5 benchmarks (build, texture, shading, bump, refract), score > 50 | PASS: 431 and 467 in two runs |
-| Suspend a 3D VM | refused as designed: `this VM can't be suspended: virgl is not yet migratable` (this imported VM also named its `nvme` disk as non-migratable) |
+| Suspend a 3D VM | **known issue**: refused with `this VM can't be suspended: virgl is not yet migratable` (this imported VM also named its `nvme` disk as non-migratable), but then `vitrinectl suspend` waited 90 s (`did not stop within 90s; try force`), the log said `Could not confirm QEMU recovery`, and `stop --force` was needed. The guest stayed up meanwhile |
 | Windows 3D (viogpu3d, D3D11 via Neptune/DXMT) | not measured in this round: the script's Windows path was not run (no Windows VM with a connected guest agent) |
 | Desktop `glxinfo -B` under X or Wayland | not measured |
 | Resize with spice-vdagent on a 3D VM | not measured |
