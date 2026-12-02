@@ -215,4 +215,63 @@ final class SPICEProtocolTests: XCTestCase {
         XCTAssertEqual(SPICEProtocol.glScanoutFlagY0Top, 1)
         XCTAssertEqual(SPICEProtocol.publicKeyBytes, 162)
     }
+
+    // Values from spice-protocol enums.h / protocol.h; layouts from spice.proto
+    // (mouse_mode is flags16, mouse_button enum8, mouse_button_mask flags16).
+    func testMainAndMouseConstantsMatchHeaders() {
+        XCTAssertEqual(SPICEProtocol.mainMouseMode, 105)             // SPICE_MSG_MAIN_MOUSE_MODE
+        XCTAssertEqual(SPICEProtocol.mainAgentConnected, 107)        // SPICE_MSG_MAIN_AGENT_CONNECTED
+        XCTAssertEqual(SPICEProtocol.mainAgentDisconnected, 108)     // SPICE_MSG_MAIN_AGENT_DISCONNECTED
+        XCTAssertEqual(SPICEProtocol.mainServerAgentData, 109)       // SPICE_MSG_MAIN_AGENT_DATA
+        XCTAssertEqual(SPICEProtocol.mainServerAgentToken, 110)      // SPICE_MSG_MAIN_AGENT_TOKEN
+        XCTAssertEqual(SPICEProtocol.mainAgentConnectedTokens, 115)  // SPICE_MSG_MAIN_AGENT_CONNECTED_TOKENS
+        XCTAssertEqual(SPICEProtocol.mainMouseModeRequest, 105)      // SPICE_MSGC_MAIN_MOUSE_MODE_REQUEST
+        XCTAssertEqual(SPICEProtocol.mainAgentToken, 108)            // SPICE_MSGC_MAIN_AGENT_TOKEN
+        XCTAssertEqual(SPICEProtocol.mainCapAgentConnectedTokens, 1 << 2)
+        XCTAssertEqual(SPICEProtocol.mouseModeServer, 1)
+        XCTAssertEqual(SPICEProtocol.mouseModeClient, 2)
+        XCTAssertEqual(SPICEProtocol.inputsMousePress, 113)
+        XCTAssertEqual(SPICEProtocol.inputsMouseRelease, 114)
+        XCTAssertEqual(SPICEProtocol.mouseButtonIDUp, 4)               // SPICE_MOUSE_BUTTON_UP
+        XCTAssertEqual(SPICEProtocol.mouseButtonIDDown, 5)             // SPICE_MOUSE_BUTTON_DOWN
+    }
+
+    func testMouseModeRequestBytes() {
+        XCTAssertEqual(SPICEProtocol.mouseModeRequest(mode: SPICEProtocol.mouseModeClient),
+                       hex("6900" + "02000000" + "0200"))
+    }
+
+    func testMousePressReleaseBytes() {
+        // u8 button, u16 buttons_state.
+        XCTAssertEqual(SPICEProtocol.mousePress(button: SPICEProtocol.mouseButtonIDUp, buttons: SPICEProtocol.mouseButtonLeft),
+                       hex("7100" + "03000000" + "04" + "0100"))
+        XCTAssertEqual(SPICEProtocol.mouseRelease(button: SPICEProtocol.mouseButtonIDDown, buttons: 0),
+                       hex("7200" + "03000000" + "05" + "0000"))
+    }
+
+    func testAgentTokenBytes() {
+        XCTAssertEqual(SPICEProtocol.agentToken(count: 1), hex("6c00" + "04000000" + "01000000"))
+    }
+
+    func testMainInitParse() throws {
+        // session 0x11223344, display hint 1, supported modes 3, current 1, agent connected 1,
+        // agent tokens 10, mm time, ram hint.
+        let payload = hex("44332211" + "01000000" + "03000000" + "01000000" + "01000000" + "0a000000" + "05000000" + "06000000")
+        let parsed = try SPICEProtocol.MainInit(payload)
+        XCTAssertEqual(parsed.sessionID, 0x1122_3344)
+        XCTAssertEqual(parsed.supportedMouseModes, 3)
+        XCTAssertEqual(parsed.currentMouseMode, 1)
+        XCTAssertTrue(parsed.agentConnected)
+        XCTAssertEqual(parsed.agentTokens, 10)
+        let sliced = try SPICEProtocol.MainInit((Data([0xEE]) + payload).dropFirst())
+        XCTAssertEqual(sliced, parsed)
+        XCTAssertThrowsError(try SPICEProtocol.MainInit(Data(count: 23)))
+    }
+
+    func testMouseModeParse() throws {
+        let m = try SPICEProtocol.MouseMode(hex("0300" + "0100"))
+        XCTAssertEqual(m.supported, 3)
+        XCTAssertEqual(m.current, 1)
+        XCTAssertThrowsError(try SPICEProtocol.MouseMode(Data(count: 3)))
+    }
 }

@@ -45,6 +45,20 @@ public enum SPICEProtocol {
     /// Client monitors config travels as agent data (vd_agent.h `VD_AGENT_MONITORS_CONFIG`).
     public static let agentProtocol: UInt32 = 1         // VD_AGENT_PROTOCOL
     public static let agentMonitorsConfig: UInt32 = 2   // VD_AGENT_MONITORS_CONFIG
+    public static let mainMouseModeRequest: UInt16 = 105    // SPICE_MSGC_MAIN_MOUSE_MODE_REQUEST
+    public static let mainAgentToken: UInt16 = 108          // SPICE_MSGC_MAIN_AGENT_TOKEN
+    // Server → client.
+    public static let mainMouseMode: UInt16 = 105           // SPICE_MSG_MAIN_MOUSE_MODE
+    public static let mainAgentConnected: UInt16 = 107      // SPICE_MSG_MAIN_AGENT_CONNECTED
+    public static let mainAgentDisconnected: UInt16 = 108   // SPICE_MSG_MAIN_AGENT_DISCONNECTED
+    public static let mainServerAgentData: UInt16 = 109     // SPICE_MSG_MAIN_AGENT_DATA
+    public static let mainServerAgentToken: UInt16 = 110    // SPICE_MSG_MAIN_AGENT_TOKEN
+    public static let mainAgentConnectedTokens: UInt16 = 115 // SPICE_MSG_MAIN_AGENT_CONNECTED_TOKENS
+    /// 1 << SPICE_MAIN_CAP_AGENT_CONNECTED_TOKENS (protocol.h).
+    public static let mainCapAgentConnectedTokens: UInt32 = 1 << 2
+    // SpiceMouseMode (enums.h); flags16 on the wire.
+    public static let mouseModeServer: UInt16 = 1 << 0
+    public static let mouseModeClient: UInt16 = 1 << 1
 
     // MARK: Display channel
     public static let displayInit: UInt16 = 101          // SPICE_MSGC_DISPLAY_INIT
@@ -58,6 +72,11 @@ public enum SPICEProtocol {
     public static let inputsKeyDown: UInt16 = 101        // SPICE_MSGC_INPUTS_KEY_DOWN
     public static let inputsKeyUp: UInt16 = 102          // SPICE_MSGC_INPUTS_KEY_UP
     public static let inputsMousePosition: UInt16 = 112  // SPICE_MSGC_INPUTS_MOUSE_POSITION
+    public static let inputsMousePress: UInt16 = 113     // SPICE_MSGC_INPUTS_MOUSE_PRESS
+    public static let inputsMouseRelease: UInt16 = 114   // SPICE_MSGC_INPUTS_MOUSE_RELEASE
+    // SpiceMouseButton (enums.h); enum8 on the wire. The wheel is a press/release of UP/DOWN.
+    public static let mouseButtonIDUp: UInt8 = 4
+    public static let mouseButtonIDDown: UInt8 = 5
     // SpiceMouseButtonMask (enums.h); on the wire it is flags16.
     public static let mouseButtonLeft: UInt16 = 1 << 0
     public static let mouseButtonMiddle: UInt16 = 1 << 1
@@ -219,6 +238,47 @@ public enum SPICEProtocol {
 
     public static func attachChannelsMessage() -> Data { frame(type: mainAttachChannels, payload: Data()) }
 
+    /// The fields of MSG_MAIN_INIT the client acts on (all u32 on the wire).
+    public struct MainInit: Equatable, Sendable {
+        public var sessionID, supportedMouseModes, currentMouseMode, agentTokens: UInt32
+        public var agentConnected: Bool
+
+        public init(_ payload: Data) throws {
+            guard payload.count >= 24 else { throw SPICEProtocolError.truncated("main init") }
+            sessionID = payload.u32(at: 0)
+            supportedMouseModes = payload.u32(at: 8)
+            currentMouseMode = payload.u32(at: 12)
+            agentConnected = payload.u32(at: 16) != 0
+            agentTokens = payload.u32(at: 20)
+        }
+    }
+
+    /// MSG_MAIN_MOUSE_MODE: flags16 supported_modes, flags16 current_mode.
+    public struct MouseMode: Equatable, Sendable {
+        public var supported, current: UInt16
+
+        public init(_ payload: Data) throws {
+            guard payload.count >= 4 else { throw SPICEProtocolError.truncated("mouse mode") }
+            supported = payload.u16(at: 0)
+            current = payload.u16(at: 2)
+        }
+    }
+
+    /// MSGC_MAIN_MOUSE_MODE_REQUEST (flags16 mode). Client mode is what makes spice-server
+    /// honour MOUSE_POSITION (absolute tablet coordinates).
+    public static func mouseModeRequest(mode: UInt16) -> Data {
+        var p = Data()
+        p.appendLE(mode)
+        return frame(type: mainMouseModeRequest, payload: p)
+    }
+
+    /// MSGC_MAIN_AGENT_TOKEN: returns tokens for agent data the server sent us.
+    public static func agentToken(count: UInt32) -> Data {
+        var p = Data()
+        p.appendLE(count)
+        return frame(type: mainAgentToken, payload: p)
+    }
+
     /// MSGC_MAIN_AGENT_START; spice-server only accepts agent data (incl. monitors config)
     /// after this, and only when a vdagent port exists.
     public static func agentStart(tokens: UInt32) -> Data {
@@ -294,6 +354,18 @@ public enum SPICEProtocol {
         p.appendLE(buttons)
         p.append(displayID)
         return frame(type: inputsMousePosition, payload: p)
+    }
+
+    /// MOUSE_PRESS: u8 button (SpiceMouseButton), u16 buttons_state.
+    public static func mousePress(button: UInt8, buttons: UInt16) -> Data { mouseButton(type: inputsMousePress, button: button, buttons: buttons) }
+
+    /// MOUSE_RELEASE: u8 button (SpiceMouseButton), u16 buttons_state.
+    public static func mouseRelease(button: UInt8, buttons: UInt16) -> Data { mouseButton(type: inputsMouseRelease, button: button, buttons: buttons) }
+
+    private static func mouseButton(type: UInt16, button: UInt8, buttons: UInt16) -> Data {
+        var p = Data([button])
+        p.appendLE(buttons)
+        return frame(type: type, payload: p)
     }
 }
 
