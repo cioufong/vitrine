@@ -98,7 +98,7 @@ extension VirtualMachineController {
             } catch {
                 return .failure(error)
             }
-        case .screenshot, .keys, .pointer, .sample:
+        case .screenshot, .keys, .pointer, .sample, .displaySize:
             do {
                 return try await handleAutomation(request)
             } catch {

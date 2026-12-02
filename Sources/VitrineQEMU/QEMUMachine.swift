@@ -57,7 +57,8 @@ public final class QEMUMachine: @unchecked Sendable {
         return UInt16(s.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Starts QEMU (resuming from a saved state if present) and connects QMP + VNC. On failure every
+    /// Starts QEMU (resuming from a saved state if present) and connects QMP and the display (VNC,
+    /// or SPICE for 3D VMs). On failure every
     /// child started so far (QEMU, swtpm) is terminated before the error is rethrown.
     public func start() async throws {
         do { try await startChildren() } catch {
@@ -107,6 +108,11 @@ public final class QEMUMachine: @unchecked Sendable {
 
     static func writeSurfaceID(_ id: UInt32, _ sockets: QEMUSockets) {
         try? "\(id)".write(to: sockets.spiceSurfaceIDFile, atomically: true, encoding: .utf8)
+    }
+
+    /// Removes what must not outlive QEMU: the surface ID names a surface that went with it.
+    static func removeExitLeftovers(_ sockets: QEMUSockets) {
+        try? FileManager.default.removeItem(at: sockets.spiceSurfaceIDFile)
     }
 
     private func startChildren() async throws {
@@ -160,12 +166,15 @@ public final class QEMUMachine: @unchecked Sendable {
         p.qualityOfService = .userInteractive
         p.standardOutput = log
         p.standardError = log
-        let logURL = bundle.qemuLogURL
+        let logURL = bundle.qemuLogURL, exitSockets = sockets
         p.terminationHandler = { [weak self] proc in
             let output = Self.output(of: logURL, from: runStart)
             let exit = QEMUExit(status: proc.terminationStatus, output: output,
                                 uncaughtSignal: proc.terminationReason == .uncaughtSignal)
             DispatchQueue.main.async {
+                // A surface ID still queued on the main queue must not be written back afterwards.
+                (self?.display as? SPICEClient)?.onSurfaceID = nil
+                Self.removeExitLeftovers(exitSockets)
                 guard let self else { return }
                 self.swtpm?.terminate()
                 self.display?.close()
@@ -625,14 +634,22 @@ public final class QEMUMachine: @unchecked Sendable {
         return ok ? UInt16(bigEndian: addr.sin_port) : nil
     }
 
-    /// Changes the guest resolution of a QEMU VM run by any process, through a second (shared) VNC
-    /// connection. Returns the size the display reports afterwards.
+    /// Changes the guest resolution of a QEMU VM run by any process. Returns the size the display
+    /// reports afterwards. A VNC display takes a second (shared) VNC connection. A 3D VM's SPICE
+    /// display serves one client and evicts the previous one, so its owner (the process that runs
+    /// it) is asked over the control socket instead. Whether this run is 3D is told by its
+    /// `spice.sock` (startup removes both display sockets), not the saved config: a 3D toggle saved
+    /// while a VNC VM runs takes effect at the next start.
     public static func setDisplaySize(bundle: VMBundle, width: Int, height: Int) async throws -> (Int, Int) {
         let sockets = QEMUSockets(directory: bundle.socketDirectory)
-        // spice-server keeps one client and evicts the previous one: a second connection would
-        // take the display from the window showing it.
-        if (try? bundle.loadConfig())?.display.acceleration3D == true || FileManager.default.fileExists(atPath: sockets.spice.path) {
-            throw VitrineError.unsupported("resizing a 3D VM's display from here isn't supported yet; resize its window instead")
+        if FileManager.default.fileExists(atPath: sockets.spice.path) {
+            let request = VMControl.Request(op: .displaySize, width: width, height: height)
+            // The owner waits up to 10 s for the guest; VMControl.send blocks, so off this task's thread.
+            let r = try await Task.detached {
+                try VMControl.send(request, to: bundle, timeout: VMControl.automationTimeout)
+            }.value
+            guard r.ok else { throw ownerError(r.error) }
+            return (r.width ?? 0, r.height ?? 0)
         }
         let path = sockets.vnc.path
         let rfb = try RFBClient(socketPath: path, timeout: 3)
@@ -646,6 +663,13 @@ public final class QEMUMachine: @unchecked Sendable {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         return (rfb.width, rfb.height)
+    }
+
+    /// The owner's error as it arrived (its message carries `VitrineError`'s prefix).
+    static func ownerError(_ message: String?) -> VitrineError {
+        let m = message ?? "the VM's owner refused"
+        let prefix = "Unsupported: "
+        return m.hasPrefix(prefix) ? .unsupported(String(m.dropFirst(prefix.count))) : .backend(m)
     }
 
     /// Connects to the agent of a QEMU guest run by any process: over virtio-serial, or (`tcp`) the

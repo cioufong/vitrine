@@ -81,17 +81,24 @@ final class QEMUMachine3DTests: XCTestCase {
         XCTAssertNil(QEMUMachine.readSurfaceID(s))
     }
 
-    /// spice-server takes one client and evicts the previous one: resizing a 3D VM from outside
-    /// must not open a second SPICE connection (Task 9 routes it through the owner).
+    /// spice-server takes one client and evicts the previous one: resizing a running 3D VM (its
+    /// spice.sock exists) from outside must not open a display connection, only ask the owner.
     func testSetDisplaySizeRefuses3DWithoutConnecting() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vm-\(UUID().uuidString).vitrinevm")
         let bundle = try VMBundle.create(at: dir, config: config(threeD: true))
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let sockets = QEMUSockets(directory: bundle.socketDirectory)
+        try FileManager.default.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: sockets.spice.path, contents: nil)
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: bundle.socketDirectory)
+        }
         do {
             _ = try await QEMUMachine.setDisplaySize(bundle: bundle, width: 1280, height: 800)
-            XCTFail("expected unsupported")
-        } catch let e as VitrineError {
-            guard case .unsupported = e else { return XCTFail("\(e)") }
+            XCTFail("expected the missing owner to be reported")
+        } catch {
+            // No owner listening: the control socket is what failed, not a VNC or SPICE connection.
+            XCTAssertTrue(error.localizedDescription.contains("no control socket"), error.localizedDescription)
         }
     }
 }
