@@ -1,0 +1,99 @@
+import XCTest
+@testable import VitrineQEMU
+@testable import VitrineCore
+
+final class Runtime3DTests: XCTestCase {
+    private var tmp: URL!
+
+    override func setUpWithError() throws {
+        tmp = FileManager.default.temporaryDirectory.appendingPathComponent("rt3d-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: tmp) }
+
+    /// Writes a fake runtime under `root`: an executable `bin/qemu-system-aarch64`, optionally the marker.
+    @discardableResult
+    private func makeRuntime(_ root: URL, binary: Bool = true, marker: Bool = false) throws -> URL {
+        let bin = root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        if binary {
+            let q = bin.appendingPathComponent("qemu-system-aarch64")
+            try Data("#!/bin/sh\n".utf8).write(to: q)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: q.path)
+        }
+        if marker { try Data().write(to: root.appendingPathComponent(".complete")) }
+        return root
+    }
+
+    func testLocatePrefersOverride() throws {
+        let override = try makeRuntime(tmp.appendingPathComponent("override"))   // no marker needed
+        let found = Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path])
+        XCTAssertEqual(found?.root.standardizedFileURL.path, override.standardizedFileURL.path)
+        XCTAssertEqual(found?.qemu.lastPathComponent, "qemu-system-aarch64")
+    }
+
+    func testLocateNeedsCompleteMarker() throws {
+        let base = tmp.appendingPathComponent("base")
+        let dir = Runtime3D.installDirectory(base: base)
+        XCTAssertEqual(dir, base.appendingPathComponent(Runtime3D.version))
+        try makeRuntime(dir)
+        // Installed but not finished: not usable. (No override, so locate falls back to the default dir;
+        // exercise the validity check through the override-less path with a custom base.)
+        XCTAssertNil(Runtime3D.locate(environment: [:], installBase: base))
+        try Data().write(to: dir.appendingPathComponent(".complete"))
+        XCTAssertEqual(Runtime3D.locate(environment: [:], installBase: base)?.root.standardizedFileURL.path, dir.standardizedFileURL.path)
+    }
+
+    func testLocateRejectsMissingBinary() throws {
+        let override = try makeRuntime(tmp.appendingPathComponent("o"), binary: false, marker: true)
+        XCTAssertNil(Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path]))
+        // A non-executable file is no better.
+        let q = override.appendingPathComponent("bin/qemu-system-aarch64")
+        try Data("x".utf8).write(to: q)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: q.path)
+        XCTAssertNil(Runtime3D.locate(environment: ["VITRINE_QEMU3D_PREFIX": override.path]))
+    }
+
+    private let root = URL(fileURLWithPath: "/R")
+    private var rt: Runtime3D { Runtime3D(root: root) }
+    private let dxmt = "/R/Frameworks/dxmt-native.framework/Versions/A/dxmt-native"
+
+    func testPaths() {
+        XCTAssertEqual(rt.qemu.path, "/R/bin/qemu-system-aarch64")
+        XCTAssertEqual(rt.renderServer.path, "/R/bin/virgl_render_server")
+        XCTAssertEqual(rt.frameworks.path, "/R/Frameworks")
+        XCTAssertEqual(rt.moltenVKICD.path, "/R/share/vulkan/icd.d/MoltenVK_icd.json")
+        XCTAssertEqual(rt.dxmtNative.path, dxmt)
+    }
+
+    func testLinuxEnvironmentHasNoNeptune() {
+        let env = rt.processEnvironment(guest: .linux, base: [:])
+        XCTAssertEqual(env["ANGLE_DEFAULT_PLATFORM"], "metal")
+        XCTAssertEqual(env["VK_DRIVER_FILES"], "/R/share/vulkan/icd.d/MoltenVK_icd.json")
+        XCTAssertEqual(env["RENDER_SERVER_EXEC_PATH"], "/R/bin/virgl_render_server")
+        XCTAssertTrue(env.keys.filter { $0.hasPrefix("NPT_") }.isEmpty)
+    }
+
+    func testWindowsEnvironmentPointsAllNPTPathsAtDXMT() {
+        let env = rt.processEnvironment(guest: .windows, base: [:])
+        XCTAssertEqual(env["NPT_BACKEND"], "dxmt")
+        XCTAssertEqual(env["NPT_D3D11_LIBRARY_PATH"], dxmt)
+        XCTAssertEqual(env["NPT_D3D12_LIBRARY_PATH"], dxmt)
+        XCTAssertEqual(env["NPT_DXGI_LIBRARY_PATH"], dxmt)
+        XCTAssertEqual(env["RENDER_SERVER_EXEC_PATH"], "/R/bin/virgl_render_server")
+        XCTAssertEqual(env["ANGLE_DEFAULT_PLATFORM"], "metal")
+    }
+
+    func testEnvironmentKeepsBase() {
+        let env = rt.processEnvironment(guest: .linux, base: ["PATH": "/usr/bin", "HOME": "/h"])
+        XCTAssertEqual(env["PATH"], "/usr/bin")
+        XCTAssertEqual(env["HOME"], "/h")
+    }
+
+    func testConstants() {
+        XCTAssertEqual(Runtime3D.version, "0.1.0")
+        XCTAssertEqual(Runtime3D.archiveSHA256, "9542a8b309442677d5e54edafa02e286a0a5b1baf915fda22c440d36c2f02244")
+        XCTAssertEqual(Runtime3D.downloadURL.absoluteString,
+                       "https://github.com/cioufong/vitrine/releases/download/runtime3d-0.1.0/vitrine-runtime3d-0.1.0-arm64.tar.gz")
+    }
+}
