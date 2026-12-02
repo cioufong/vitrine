@@ -223,25 +223,40 @@ enum QEMUOwnerDisplay {
         throw VitrineError.unsupported("the guest display has no frame yet")
     }
 
-    /// Asks the guest for `width`×`height` and waits up to `timeout` for its display to change
-    /// (what `onResize` reports; polled, as the window's view owns that callback). SPICE passes the
-    /// request on through the guest agent only: without one (spice-vdagent; Windows guests have none
-    /// yet) nothing changes, which ends in an error rather than a hang. A display already at that
-    /// size answers at once.
+    /// Asks the guest for `width`×`height` and waits up to `timeout` for its display to take that
+    /// size (what `onResize` reports; polled, as the window's view owns that callback). A guest that
+    /// settles on another size instead: that size, if it changed by the deadline (never 0x0).
+    /// SPICE passes the request on through the guest agent only (spice-vdagent; Windows guests have
+    /// none yet) and keeps it until one connects. So a request that times out is withdrawn by asking
+    /// for the size the display kept, and so is a request for the current size sent, not skipped:
+    /// either replaces an earlier pending one, which an agent starting later would otherwise apply.
     static func resize(_ display: GuestDisplayConnection, width: Int, height: Int,
                        timeout: TimeInterval = resizeTimeout) async throws -> (Int, Int) {
         guard width > 0, height > 0 else { throw VitrineError.invalidConfig("\(width)x\(height) isn't a display size") }
         let start = (display.width, display.height)
-        if start == (width, height) { return start }
         guard display.supportsResize else { throw VitrineError.unsupported("this VM's display can't be resized") }
         display.requestDesktopSize(width: width, height: height)
+        if start == (width, height) { return start }
         let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-            let now = (display.width, display.height)
-            if now != start { return now }
+        do {
+            while Date() < deadline {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                if (display.width, display.height) == (width, height) { return (width, height) }
+            }
+        } catch {
+            withdraw(display, keeping: start)
+            throw error
         }
+        let now = (display.width, display.height)
+        if now != start, now.0 > 0, now.1 > 0 { return now }
+        withdraw(display, keeping: start)
         throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): resizing a 3D VM needs spice-vdagent running in a Linux guest (Windows guests: not yet supported)")
+    }
+
+    /// Replaces a request still pending in the client with the size the display has (a 0x0 display
+    /// has none to ask for; the client ignores such a request).
+    private static func withdraw(_ display: GuestDisplayConnection, keeping size: (Int, Int)) {
+        if size.0 > 0, size.1 > 0 { display.requestDesktopSize(width: size.0, height: size.1) }
     }
 }
 

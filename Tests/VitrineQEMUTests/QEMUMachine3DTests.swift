@@ -83,7 +83,7 @@ final class QEMUMachine3DTests: XCTestCase {
 
     /// spice-server takes one client and evicts the previous one: resizing a running 3D VM (its
     /// spice.sock exists) from outside must not open a display connection, only ask the owner.
-    func testSetDisplaySizeRefuses3DWithoutConnecting() async throws {
+    func testSetDisplaySizeOfARunning3DVMAsksOnlyTheOwner() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vm-\(UUID().uuidString).vitrinevm")
         let bundle = try VMBundle.create(at: dir, config: config(threeD: true))
         let sockets = QEMUSockets(directory: bundle.socketDirectory)

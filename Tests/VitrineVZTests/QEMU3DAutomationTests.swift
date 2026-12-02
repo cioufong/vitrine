@@ -119,6 +119,56 @@ final class QEMU3DAutomationTests: XCTestCase {
         XCTAssertEqual(QEMUOwnerDisplay.resizeTimeout, 10)
     }
 
+    /// A timed-out request must not stay pending in the client, to be applied whenever an agent
+    /// turns up: the last request is the size the display kept.
+    func testOwnerResizeTimeoutWithdrawsTheRequest() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        _ = try? await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 0.2)
+        XCTAssertEqual(d.requested.map { [$0.0, $0.1] }, [[1920, 1080], [1280, 800]])
+    }
+
+    /// Asking for the size the display has replaces a request still pending from earlier (enter
+    /// Coherence on an agent-less guest, then leave it).
+    func testOwnerResizeAtTheSizeAlreadyReplacesAPendingRequest() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        _ = try await QEMUOwnerDisplay.resize(d, width: 1280, height: 800, timeout: 0.1)
+        XCTAssertEqual(d.requested.map { [$0.0, $0.1] }, [[1280, 800]])
+    }
+
+    /// An intermediate size is not the answer: the requested one is.
+    func testOwnerResizeWaitsForTheRequestedSize() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        d.applyResize = { d, w, h in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { d.size = (1024, 768) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { d.size = (w, h) }
+        }
+        let size = try await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 5)
+        XCTAssertEqual([size.0, size.1], [1920, 1080])
+    }
+
+    /// A guest that picks another size than asked: at the deadline that size is the answer.
+    func testOwnerResizeAcceptsAnotherSizeAtTheDeadline() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        d.applyResize = { d, _, _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { d.size = (1920, 1072) } }
+        let size = try await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 0.3)
+        XCTAssertEqual([size.0, size.1], [1920, 1072])
+    }
+
+    /// A display that lost its scanout (0x0) is never a successful resize.
+    func testOwnerResizeNeverReportsZeroSize() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        d.applyResize = { d, _, _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { d.size = (0, 0) } }
+        do {
+            let size = try await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 0.3)
+            XCTFail("reported \(size) as success")
+        } catch {}
+    }
+
     // MARK: setDisplaySize routing
 
     private func makeBundle(threeD: Bool) throws -> VMBundle {

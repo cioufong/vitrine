@@ -898,6 +898,8 @@ do {
 
     case "display":
         // QEMU guests with a resizable display (virtio-gpu + driver): `vitrinectl display win 2560x1440`.
+        // VNC VMs are resized over a second VNC connection; 3D (SPICE) VMs by their owner, which
+        // needs spice-vdagent in the guest (see QEMUMachine.setDisplaySize).
         let b = try VMLibrary.find(args.arg(0, "name"))
         let wh = args.arg(1, "WIDTHxHEIGHT").split(separator: "x").compactMap { Int($0) }
         guard wh.count == 2 else { die("usage: vitrinectl display <name> 2560x1440") }
