@@ -37,7 +37,7 @@ private struct VMWindowContent: View {
             }
             ZStack {
                 Color.black
-                if let q = controller.qemu, let display: GuestDisplayConnection = q.rfb, running {
+                if let q = controller.qemu, let display = q.display, running {
                     QEMUDisplayRepresentable(display: display, swapCommandOption: controller.config.features.swapCommandOption,
                                              pixelPerfect: controller.config.features.pixelPerfectScaling)
                     if controller.state == .paused { PausedOverlay { model.togglePause(bundle) } }

@@ -7,7 +7,9 @@ import VitrineAgentProtocol
 public final class QEMUMachine: @unchecked Sendable {
     public let bundle: VMBundle
     public let config: VMConfig
-    public private(set) var rfb: RFBClient?
+    /// The guest display: VNC (`RFBClient`), or SPICE (`SPICEClient`) for 3D VMs. spice-server
+    /// serves one client and evicts the previous one, so this is the VM's only SPICE connection.
+    public private(set) var display: GuestDisplayConnection?
     public var onExit: ((QEMUExit) -> Void)?
     /// The QMP connection was replaced after a timeout or I/O error, with QEMU's run state found
     /// then ("running", "paused", ...; nil if unreadable). The command that failed may still have
@@ -64,16 +66,57 @@ public final class QEMUMachine: @unchecked Sendable {
         }
     }
 
+    /// What to run for this VM: Homebrew's QEMU with the inherited environment, or for 3D the
+    /// runtime's QEMU with the variables its renderers need.
+    public struct LaunchPlan: Equatable, Sendable {
+        public var executable: URL
+        public var environment: [String: String]
+        /// nil: the caller's. The runtime's libraries load through @rpath, so 3D needs none either.
+        public var workingDirectory: URL?
+    }
+
+    public static func launchPlan(config: VMConfig, env: QEMUEnvironment, runtime: Runtime3D?,
+                                  base: [String: String]) throws -> LaunchPlan {
+        guard config.display.acceleration3D else {
+            return LaunchPlan(executable: env.system(config.effectiveArchitecture), environment: base, workingDirectory: nil)
+        }
+        guard let runtime else {
+            throw VitrineError.unsupported("the 3D runtime isn't installed — turn 3D acceleration on again in Configuration ▸ Graphics to download it, or set VITRINE_QEMU3D_PREFIX")
+        }
+        return LaunchPlan(executable: runtime.qemu, environment: runtime.processEnvironment(guest: config.guestOS, base: base),
+                          workingDirectory: nil)
+    }
+
+    /// Files removed before QEMU starts, and the display socket to connect to once it runs.
+    /// A QEMU left behind by a Vitrine process that died was already ended when the caller took
+    /// the bundle's lock (QEMUOrphan), before its sockets are replaced. Port files too: a stale one
+    /// (from a run with a different network setup) would point other processes at whatever now
+    /// listens on that loopback port. Both displays' leftovers go, as the last run may have been
+    /// either kind; a surface ID from an earlier QEMU names a surface that no longer exists.
+    static func startupSockets(config: VMConfig, sockets: QEMUSockets) -> (stale: [URL], display: URL) {
+        let stale = [sockets.qmp, sockets.qmpTools, sockets.vnc, sockets.spice, sockets.spiceSurfaceIDFile, sockets.agent,
+                     sockets.tpm, sockets.sshPortFile, sockets.agentPortFile, sockets.serial]
+        return (stale, config.display.acceleration3D ? sockets.spice : sockets.vnc)
+    }
+
+    /// The surface ID kept for SPICE clients that attach after the scanout pipe was read.
+    static func readSurfaceID(_ sockets: QEMUSockets) -> UInt32? {
+        guard let s = try? String(contentsOf: sockets.spiceSurfaceIDFile, encoding: .utf8) else { return nil }
+        return UInt32(s.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    static func writeSurfaceID(_ id: UInt32, _ sockets: QEMUSockets) {
+        try? "\(id)".write(to: sockets.spiceSurfaceIDFile, atomically: true, encoding: .utf8)
+    }
+
     private func startChildren() async throws {
         let fm = FileManager.default
+        // Before anything is started: a 3D VM without its runtime fails here, with the fix.
+        let runtime = config.display.acceleration3D ? Runtime3D.locate() : nil
+        let plan = try Self.launchPlan(config: config, env: env, runtime: runtime, base: ProcessInfo.processInfo.environment)
         try fm.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
-        // A QEMU left behind by a Vitrine process that died was already ended when the caller took
-        // the bundle's lock (QEMUOrphan), before its sockets are replaced below.
-        // Port files too: a stale one (from a run with a different network setup) would point
-        // other processes at whatever now listens on that loopback port.
-        for s in [sockets.qmp, sockets.qmpTools, sockets.vnc, sockets.agent, sockets.tpm, sockets.sshPortFile, sockets.agentPortFile, sockets.serial] {
-            try? fm.removeItem(at: s)
-        }
+        let startup = Self.startupSockets(config: config, sockets: sockets)
+        for s in startup.stale { try? fm.removeItem(at: s) }
         try prepareEFIVariables()
         let needsTPM = config.guestOS == .windows
         if needsTPM { try startTPM() }
@@ -104,12 +147,14 @@ public final class QEMUMachine: @unchecked Sendable {
         log.seekToEndOfFile()
         let logged = args.map { $0.hasPrefix("type=11,value=vitrine.token=") ? "type=11,value=vitrine.token=<redacted>" : $0 }
         // write(contentsOf:) rather than write(_:), which raises an exception on a full disk.
-        try? log.write(contentsOf: Data("\n=== \(Date()) \(env.system(config.effectiveArchitecture).path) \(logged.joined(separator: " "))\n".utf8))
+        try? log.write(contentsOf: Data("\n=== \(Date()) \(plan.executable.path) \(logged.joined(separator: " "))\n".utf8))
         let runStart = log.offsetInFile
 
         let p = Process()
-        p.executableURL = env.system(config.effectiveArchitecture)
+        p.executableURL = plan.executable
         p.arguments = args
+        p.environment = plan.environment
+        if let wd = plan.workingDirectory { p.currentDirectoryURL = wd }
         // vCPU threads inherit this; at the default QoS macOS parks a lone busy vCPU on an
         // efficiency core (Virtualization.framework's VM process runs its vCPUs user-interactive).
         p.qualityOfService = .userInteractive
@@ -123,7 +168,7 @@ public final class QEMUMachine: @unchecked Sendable {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.swtpm?.terminate()
-                self.rfb?.close()
+                self.display?.close()
                 self.samba?.remove()
                 QEMUOrphan.removeRecord(id: self.config.id, bundle: self.bundle, pid: proc.processIdentifier)
                 self.startLock.lock()
@@ -137,13 +182,19 @@ public final class QEMUMachine: @unchecked Sendable {
         qemu = p
         QEMUOrphan.record(pid: p.processIdentifier, bundle: bundle, id: config.id)
 
-        let qmpPath = sockets.qmp.path, vncPath = sockets.vnc.path
-        let (q, r): (QMPClient, RFBClient)
+        let qmpPath = sockets.qmp.path, displayPath = startup.display.path
+        let threeD = config.display.acceleration3D, sockets = sockets
+        let (q, d): (QMPClient, GuestDisplayConnection)
         do {
-            (q, r) = try await Task.detached { () -> (QMPClient, RFBClient) in
+            (q, d) = try await Task.detached { () -> (QMPClient, GuestDisplayConnection) in
                 let q = try QMPClient(socketPath: qmpPath, timeout: 20)
-                let r = try RFBClient(socketPath: vncPath, timeout: 20)
-                return (q, r)
+                guard threeD else {
+                    return (q, try RFBClient(socketPath: displayPath, timeout: 20))
+                }
+                // QEMU's cached scanout pipe was read by an earlier client if this one attaches late.
+                let s = try SPICEClient(socketPath: displayPath, timeout: 20, initialSurfaceID: Self.readSurfaceID(sockets))
+                s.onSurfaceID = { Self.writeSurfaceID($0, sockets) }
+                return (q, s)
             }.value
         } catch {
             // QEMU usually refuses bad options by exiting at once: report its own message, not the
@@ -155,11 +206,12 @@ public final class QEMUMachine: @unchecked Sendable {
             throw error
         }
         adoptControl(q)
-        rfb = r
-        r.onSessionError = { [log] error in
+        display = d
+        d.onSessionError = { [log] error in
             try? log.write(contentsOf: Data("Vitrine: display connection failed (\(error.localizedDescription)), reconnecting\n".utf8))
         }
-        r.start()
+        // Started once its error callback is set (the protocol has no start: views never start one).
+        if let r = d as? RFBClient { r.start() } else if let s = d as? SPICEClient { s.start() }
         let offline = WindowsSetup(config).runsOffline
         if offline {
             // Setup needs no network (drivers, OpenSSH and the agent come from the seed disc; the
@@ -381,7 +433,7 @@ public final class QEMUMachine: @unchecked Sendable {
     public func forceStop() async { await terminateChildren() }
 
     private func terminateChildren() async {
-        rfb?.close()
+        display?.close()
         for p in [qemu, swtpm].compactMap({ $0 }) where p.isRunning { p.terminate() }
         await waitForExit(of: [qemu, swtpm].compactMap { $0 }, timeout: 5)
         for p in [qemu, swtpm].compactMap({ $0 }) where p.isRunning { kill(p.processIdentifier, SIGKILL) }
@@ -576,7 +628,13 @@ public final class QEMUMachine: @unchecked Sendable {
     /// Changes the guest resolution of a QEMU VM run by any process, through a second (shared) VNC
     /// connection. Returns the size the display reports afterwards.
     public static func setDisplaySize(bundle: VMBundle, width: Int, height: Int) async throws -> (Int, Int) {
-        let path = QEMUSockets(directory: bundle.socketDirectory).vnc.path
+        let sockets = QEMUSockets(directory: bundle.socketDirectory)
+        // spice-server keeps one client and evicts the previous one: a second connection would
+        // take the display from the window showing it.
+        if (try? bundle.loadConfig())?.display.acceleration3D == true || FileManager.default.fileExists(atPath: sockets.spice.path) {
+            throw VitrineError.unsupported("resizing a 3D VM's display from here isn't supported yet; resize its window instead")
+        }
+        let path = sockets.vnc.path
         let rfb = try RFBClient(socketPath: path, timeout: 3)
         defer { rfb.close() }
         rfb.start()

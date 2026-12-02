@@ -9,6 +9,9 @@ public struct QEMUSockets: Sendable, Equatable {
     public var vnc: URL
     /// SPICE display socket, used instead of VNC when 3D acceleration is on.
     public var spice: URL
+    /// The last IOSurface ID read from QEMU's scanout pipe, for a SPICE client attaching later
+    /// (spice-server re-sends its already-read pipe, which then carries no ID).
+    public var spiceSurfaceIDFile: URL
     public var agent: URL
     public var tpm: URL
     /// Text file holding the forwarded SSH port while the VM runs.
@@ -25,6 +28,7 @@ public struct QEMUSockets: Sendable, Equatable {
         qmpTools = directory.appendingPathComponent("qmp-tools.sock")
         vnc = directory.appendingPathComponent("vnc.sock")
         spice = directory.appendingPathComponent("spice.sock")
+        spiceSurfaceIDFile = directory.appendingPathComponent("spice-surface-id")
         agent = directory.appendingPathComponent("agent.sock")
         tpm = directory.appendingPathComponent("tpm.sock")
         sshPortFile = directory.appendingPathComponent("ssh.port")
