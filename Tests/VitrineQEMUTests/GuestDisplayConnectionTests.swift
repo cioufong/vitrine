@@ -57,14 +57,29 @@ final class GuestDisplayConnectionTests: XCTestCase {
         let view = QEMUDisplayView(display: stub)
         stub.onFrame?(Rect(x: 0, y: 0, width: 1, height: 1))
         XCTAssertNil(imageLayer(of: view)?.contents)
-        stub.surface = surface2x2()
+        let first = surface2x2()
+        stub.surface = first
         stub.onFrame?(Rect(x: 0, y: 0, width: 2, height: 2))
-        XCTAssertNotNil(imageLayer(of: view)?.contents)
+        XCTAssertTrue(imageLayer(of: view)?.contents as AnyObject? === first)
         stub.surface = nil
         stub.onFrame?(Rect(x: 0, y: 0, width: 2, height: 2)) // stale: keeps the previous contents, no crash
+        XCTAssertTrue(imageLayer(of: view)?.contents as AnyObject? === first)
     }
 
-    func testRFBClientFlippedIsFalse() throws {
+    func testFlippedViewLaysOutImageLayerToBounds() {
+        let stub = StubDisplay()
+        stub.surface = surface2x2()
+        stub.isFlipped = true
+        let view = QEMUDisplayView(display: stub)
+        view.autoResize = false
+        view.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+        view.layout()
+        let layer = imageLayer(of: view)!
+        XCTAssertEqual(layer.frame, view.bounds)
+        XCTAssertEqual(layer.transform.m22, -1)
+    }
+
+    func testConformances() {
         let _: any GuestDisplayConnection.Type = RFBClient.self
         let _: any GuestDisplayConnection.Type = SPICEClient.self
     }
