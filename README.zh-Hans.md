@@ -45,7 +45,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 剪贴板 | macOS：文本、RTF、HTML、图像；Linux/Windows：文本和 PNG。通过 Vitrine 代理时，只有虚拟机窗口（或其无缝模式窗口）处于焦点时才把 Mac 剪贴板发给它，客户机也只能在此时或失去焦点后 2 秒内改写 Mac 剪贴板；密码管理器标为隐藏或临时的内容一律不共享。未由 Vitrine 安装代理的 VZ 客户机使用 VZ 的 SPICE 剪贴板，始终共享；Vitrine 装好代理后，下次从磁盘启动（而非从挂起恢复）时才移除 |
 | 将文件拖入虚拟机 | macOS 和 Windows 客户机；Linux 客户机接收文件仍在路线图中 |
 | 共享文件夹 | VZ 客户机使用 virtiofs；Windows 客户机使用 Samba |
-| GPU | macOS 客户机使用 Metal。QEMU 上的 Arm（aarch64）Linux 和 Windows 客户机可自行开启 3D：Linux 为 OpenGL（virgl）和 Vulkan（Venus），Windows 为经 Neptune/DXMT 的 D3D11（实验性，需安装 viogpu3d 驱动并关闭基本显示；不支持 D3D12，视频编码/解码不加速）。在设置中开启，或使用 `vitrinectl set --3d on`；首次启用时会下载运行环境（约 28 MB），更改时虚拟机必须先关机，且 3D 虚拟机无法挂起（关闭窗口时会关机，除非设为保持运行，或设为询问）。其他客户机使用 2D 显示 |
+| GPU | macOS 客户机使用 Metal。QEMU 上的 Arm（aarch64）Linux 和 Windows 客户机可自行开启 3D：Linux 为 OpenGL（virgl）和 Vulkan（Venus），Windows 为经 Neptune/DXMT 的 D3D11（实验性，需安装 viogpu3d 驱动并关闭基本显示；不支持 D3D12，视频编码/解码不加速）。在设置中开启，或使用 `vitrinectl set --3d on`；首次启用时会下载运行环境（约 28 MB），更改时虚拟机必须先关机，且 3D 虚拟机无法挂起（关闭窗口时会关机，除非关闭动作设为“在后台保持运行”或“询问如何处理”）。其他客户机使用 2D 显示 |
 | USB 直通 | QEMU 支持主机 USB；VZ 主机 USB 需要 macOS 27 和 Apple 的受限权限（entitlement） |
 | 客户机应用出现在 Mac 程序坞中 | 代理提供的应用目录和程序坞代理启动器 |
 | 虚拟机窗口状态栏 | 来自代理的客户机 CPU、内存、磁盘、运行时间和 IP；网线、剪贴板、显示分辨率自动调整、摄像头、蓝牙和 USB 的开关（显示 ▸ 显示状态栏，⌘/） |

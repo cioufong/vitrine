@@ -48,29 +48,13 @@ start_vm() {
   STARTED+=("$1")
 }
 
-# Where the guest's SSH is: a QEMU user-net VM forwards a loopback port, written to ssh.port in the
-# bundle's socket directory (FNV-1a of the bundle path, base 36, under $TMPDIR; see VMBundle.socketDirectory).
-# A vmnet/bridged VM has no such file; then `vitrinectl ip` gives its address.
-bundle_path_of() { echo "${VITRINE_HOME:-$HOME/Library/Application Support/Vitrine/VMs}/$1.vitrinevm"; }
-socket_dir_for() {
-  local path="$1" h=-3750763034362895579 c LC_ALL=C   # 0xcbf29ce484222325 as signed 64-bit
-  while IFS= read -r -d '' -n1 c || [ -n "$c" ]; do
-    [ -n "$c" ] || c=$'\n'
-    h=$(( (h ^ $(printf '%d' "'$c")) * 1099511628211 ))
-  done < <(printf '%s' "$path")
-  local d out="" digits=0123456789abcdefghijklmnopqrstuvwxyz
-  for d in $(printf 'obase=36; %u\n' "$h" | bc); do out+="${digits:$((10#$d)):1}"; done   # bc prints one decimal number per base-36 digit
-  echo "$out"
-}
-ssh_target_of() {   # prints "HOST PORT"
-  local vm="$1" bundle tmp dir p ip
+# Where the guest's SSH is: `vitrinectl ip NAME --ssh` (a QEMU user-net VM's forwarded loopback port),
+# else `vitrinectl ip NAME` (a vmnet/bridged VM's own address, port 22). Prints "HOST PORT".
+ssh_target_of() {
+  local vm="$1" t
   if [ -n "$SSH_PORT" ]; then echo "127.0.0.1 $SSH_PORT"; return; fi
-  bundle=$(bundle_path_of "$vm"); tmp="${TMPDIR:-/tmp}"; tmp="${tmp%/}"
-  for p in "$bundle" "${bundle/#\/private/}" "/private$bundle"; do
-    dir="$tmp/vitrine-$(socket_dir_for "$p")"
-    if [ -s "$dir/ssh.port" ]; then echo "127.0.0.1 $(tr -d '[:space:]' < "$dir/ssh.port")"; return; fi
-  done
-  if ip=$("$BIN" ip "$vm" 2>/dev/null) && [ -n "$ip" ]; then echo "$ip 22"; return; fi
+  if t=$("$BIN" ip "$vm" --ssh 2>/dev/null) && [ -n "$t" ]; then echo "$t"; return; fi
+  if t=$("$BIN" ip "$vm" 2>/dev/null) && [ -n "$t" ]; then echo "$t 22"; return; fi
   return 1
 }
 
@@ -91,7 +75,6 @@ gexec() {
       -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR "$SSH_USER@$host" "$@" 2>&1); then
     GEXEC_MODE=ssh; printf '%s\n' "$out"; return 0
   fi
-  if [ "$GEXEC_MODE" = ssh ]; then printf '%s\n' "$out"; return 1; fi
   printf '%s\n' "$out"; return 1
 }
 
@@ -163,7 +146,6 @@ if [ -n "$WIN_VM" ]; then
     fail "$WIN_VM: no shell in the guest after 180 s"
   else
     PS=$(cat <<'PSEOF'
-$ErrorActionPreference = 'Stop'
 $p = Join-Path $env:TEMP 'vitrine-webgl.html'
 $html = @'
 <pre id="r"></pre><script>

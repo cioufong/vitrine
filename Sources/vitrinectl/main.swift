@@ -53,7 +53,7 @@ VMs
                                          (--password-stdin reads it from stdin, out of sight of ps)
   disk add <name> <image> [--ro]         Attach a converted copy of a disk image (VM shut down)
   delete <name>                          Delete a stopped VM
-  ip <name>                              Guest IP address (NAT)
+  ip <name> [--ssh]                      Guest IP address (NAT); --ssh: "127.0.0.1 <port>" of a running QEMU user-net guest's SSH forward
   exec <name> [--] <command…>            Run a command in the guest over SSH
   push <name> <local-path> <guest-path>  Copy a file or folder into the guest (SSH)
   pull <name> <guest-path> <local-path>  Copy a file or folder out of the guest (SSH)
@@ -124,7 +124,7 @@ struct Args {
     var options: [String: String] = [:]
     var flags: Set<String> = []
 
-    init(_ argv: ArraySlice<String>, flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run"]) {
+    init(_ argv: ArraySlice<String>, flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]) {
         var it = argv.makeIterator()
         while let a = it.next() {
             if a == "--" {
@@ -511,6 +511,13 @@ do {
     case "ip":
         let b = try VMLibrary.find(args.arg(0, "name"))
         let c = try b.loadConfig()
+        if args.flags.contains("ssh") {
+            guard let port = QEMUMachine.sshPort(for: b) else {
+                die("\(b.name) is not running or has no SSH forward (a vmnet or bridged VM has its own address): use `vitrinectl ip \(b.name)` instead")
+            }
+            print("127.0.0.1 \(port)")
+            break
+        }
         if args.flags.contains("all") {
             for ip in GuestNetwork.candidates(mac: c.network.macAddress,
                                               hostname: c.dhcpHostname) {
