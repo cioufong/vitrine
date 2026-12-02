@@ -77,6 +77,22 @@ final class QEMUArguments3DTests: XCTestCase {
         XCTAssertEqual(sockets.spice.lastPathComponent, "spice.sock")
     }
 
+    /// SPICE monitors config (resize) reaches the guest only through a spice-vdagent port.
+    func testVdagentPortWith3D() {
+        for os in [VMConfig.GuestOS.linux, .windows] {
+            let a = args(config(os, threeD: true))
+            let d = devices(a)
+            XCTAssertEqual(d.filter { $0 == "virtio-serial-pci" }.count, 1, "\(os)")
+            let chardevs = a.indices.filter { a[$0] == "-chardev" }.map { a[$0 + 1] }
+            XCTAssertTrue(chardevs.contains("spicevmc,id=vdagent,name=vdagent"), "\(os)")
+            let bus = d.firstIndex(of: "virtio-serial-pci")
+            let port = d.firstIndex(of: "virtserialport,chardev=vdagent,name=com.redhat.spice.0")
+            XCTAssertNotNil(port, "\(os)")
+            if let bus, let port { XCTAssertLessThan(bus, port, "port before its bus") }
+        }
+        XCTAssertFalse(args(config(.linux)).joined(separator: " ").contains("vdagent"))
+    }
+
     func testHostMemory3D() {
         var c = config(.linux, threeD: true)
         XCTAssertEqual(QEMUArguments.hostMemory3D(config: c), "8192M")

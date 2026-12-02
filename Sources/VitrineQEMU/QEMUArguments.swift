@@ -267,6 +267,12 @@ public enum QEMUArguments {
         a += ["-device", "virtio-serial-pci",
               "-chardev", "socket,id=agent,path=\(sockets.agent.path),server=on,wait=off",
               "-device", "virtserialport,chardev=agent,name=\(agentPortName)"]
+        if threeD {
+            // SPICE vdagent port on the same bus: spice-server forwards the client's monitors
+            // config (display resize) only to a guest spice-vdagent attached here.
+            a += ["-chardev", "spicevmc,id=vdagent,name=vdagent",
+                  "-device", "virtserialport,chardev=vdagent,name=com.redhat.spice.0"]
+        }
         a += ["-device", "virtio-rng-pci"]
 
         // TPM 2.0 (Windows 11 requirement) via swtpm.
