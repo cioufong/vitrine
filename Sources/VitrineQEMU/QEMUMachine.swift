@@ -82,7 +82,9 @@ public final class QEMUMachine: @unchecked Sendable {
             return LaunchPlan(executable: env.system(config.effectiveArchitecture), environment: base, workingDirectory: nil)
         }
         guard let runtime else {
-            throw VitrineError.unsupported("the 3D runtime isn't installed — turn 3D acceleration on again in Configuration ▸ Graphics to download it, or set VITRINE_QEMU3D_PREFIX")
+            // The switch already shows on (e.g. a new Mac, or an app update that needs a newer runtime):
+            // turning it off and on, or `set --3d on` (which installs even when 3D is on), downloads it.
+            throw VitrineError.unsupported("the 3D runtime \(Runtime3D.version) isn't installed — turn 3D acceleration off and on again in Configuration ▸ Graphics, or run `vitrinectl set \(config.name) --3d on`, to download it (or set VITRINE_QEMU3D_PREFIX)")
         }
         return LaunchPlan(executable: runtime.qemu, environment: runtime.processEnvironment(guest: config.guestOS, base: base),
                           workingDirectory: nil)
@@ -408,6 +410,12 @@ public final class QEMUMachine: @unchecked Sendable {
         throw VitrineError.backend("timed out restoring the saved state")
     }
 
+    /// Tests only: stands in for a started QEMU (a live process and its QMP connection).
+    func adoptForTesting(process: Process, control: QMPClient) {
+        qemu = process
+        adoptControl(control)
+    }
+
     private func adoptControl(_ client: QMPClient) {
         let logURL = bundle.qemuLogURL
         client.onReconnect = { [weak self] status in
@@ -497,22 +505,41 @@ public final class QEMUMachine: @unchecked Sendable {
         _ = try await control { try $0.execute("send-key", arguments: ["keys": qcodes.map { ["type": "qcode", "data": $0] }]) }
     }
 
+    /// Why a 3D VM can't be suspended: QEMU's virgl device blocks migration, so its state can't be saved.
+    public static let suspendRefusal3D = "VMs with 3D acceleration can't save their state; shut it down instead"
+
     /// Saves RAM + device state to the bundle (QEMU migration to a file), then quits.
+    /// A VM that can't be saved at all (3D, a mounted 9p share, ...) is refused before anything is
+    /// unplugged or stopped: it keeps running as it was, and `suspendFailureState` says so.
     public func suspend() async throws {
         suspendFailureState = nil
         // Unknown if the status query itself fails; recovery then leaves the run state as it is.
         var wasPaused: Bool?
         let partial = bundle.url.appendingPathComponent("state.qemusave.partial")
+        var refused = false
         do {
             wasPaused = try await control { try $0.status() } == "paused"
+            if let refusal = await suspendRefusal() {
+                // Nothing was changed: no recovery to do, and the VM is in the state it was in.
+                refused = true
+                suspendFailureState = wasPaused == true ? .paused : .running
+                throw VitrineError.unsupported("this VM can't be suspended: \(refusal)")
+            }
             try await saveAndQuit(partial: partial)
         } catch {
+            if refused { throw error }
             await recoverFailedSuspend(wasPaused: wasPaused, partial: partial)
             if suspendFailureState == .unavailable {
                 throw VitrineError.backend("\(error.localizedDescription). Could not confirm QEMU recovery; the VM remains owned for recovery or force stop")
             }
             throw error
         }
+    }
+
+    /// Why this VM can't be suspended at all, asked before anything is unplugged; nil if it may be tried.
+    public func suspendRefusal() async -> String? {
+        if config.display.acceleration3D { return Self.suspendRefusal3D }
+        return await migrationBlocker()
     }
 
     /// QEMU reports mounted 9p exports and other devices that cannot be migrated here. The USB
@@ -585,17 +612,16 @@ public final class QEMUMachine: @unchecked Sendable {
             let path = sockets.qmp.path
             adoptControl(try await Task.detached { try QMPClient(socketPath: path, timeout: 2, commandTimeout: 3) }.value)
             var info = try await control { try $0.execute("query-migrate") as? [String: Any] }
-            let terminal = ["none", "completed", "failed", "cancelled"]
-            if !terminal.contains(info?["status"] as? String ?? "") {
+            if !Self.migrationSettled(info) {
                 try await control { try $0.execute("migrate_cancel") }
                 for _ in 0..<50 {
                     info = try await control { try $0.execute("query-migrate") as? [String: Any] }
-                    if terminal.contains(info?["status"] as? String ?? "") { break }
+                    if Self.migrationSettled(info) { break }
                     // Recovery must also finish when its caller's task was cancelled.
                     await Task.detached { try? await Task.sleep(nanoseconds: 100_000_000) }.value
                 }
             }
-            guard terminal.contains(info?["status"] as? String ?? "") else {
+            guard Self.migrationSettled(info) else {
                 throw VitrineError.backend("migration did not cancel")
             }
             migrationSettled = true
@@ -618,6 +644,14 @@ public final class QEMUMachine: @unchecked Sendable {
             default: break
             }
         }
+    }
+
+    /// Whether a `query-migrate` reply shows no migration under way. A QEMU that never started one
+    /// answers `{}` (no `status` at all), which counts as settled like "none".
+    static func migrationSettled(_ info: [String: Any]?) -> Bool {
+        guard let info else { return false }
+        guard let status = info["status"] as? String else { return true }
+        return ["none", "completed", "failed", "cancelled"].contains(status)
     }
 
     /// Asks the kernel for a free loopback TCP port.

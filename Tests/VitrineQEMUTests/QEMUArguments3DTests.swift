@@ -36,10 +36,11 @@ final class QEMUArguments3DTests: XCTestCase {
     }
 
     func testLinux3D() {
-        let a = args(config(.linux, threeD: true))
+        let c = config(.linux, threeD: true)
+        let a = args(c)
         let j = a.joined(separator: " ")
         XCTAssertTrue(j.contains("-accel hvf,ipa-granule-size=0x1000"))
-        XCTAssertTrue(devices(a).contains("virtio-gpu-gl-pci,id=gpu0,hostmem=8192M,blob=true,venus=true"))
+        XCTAssertTrue(devices(a).contains("virtio-gpu-gl-pci,id=gpu0,xres=\(c.display.widthPixels),yres=\(c.display.heightPixels),hostmem=8192M,blob=true,venus=true"))
         XCTAssertTrue(value(a, "-spice")?.contains("gl=core") == true)
         XCTAssertEqual(value(a, "-display"), "none")
         XCTAssertFalse(a.contains("-vnc"))
@@ -49,8 +50,9 @@ final class QEMUArguments3DTests: XCTestCase {
     }
 
     func testWindows3D() {
-        let a = args(config(.windows, threeD: true))
-        XCTAssertTrue(devices(a).contains("virtio-gpu-gl-pci,id=gpu0,hostmem=8192M,blob=true,venus=true,neptune=true"))
+        let c = config(.windows, threeD: true)
+        let a = args(c)
+        XCTAssertTrue(devices(a).contains("virtio-gpu-gl-pci,id=gpu0,xres=\(c.display.widthPixels),yres=\(c.display.heightPixels),hostmem=8192M,blob=true,venus=true,neptune=true"))
         let spice = value(a, "-spice") ?? ""
         XCTAssertTrue(spice.contains("gl=es"))
         XCTAssertFalse(spice.contains("gl=core"))
@@ -73,7 +75,7 @@ final class QEMUArguments3DTests: XCTestCase {
     func testSpiceSocketPath() {
         let a = args(config(.linux, threeD: true))
         XCTAssertEqual(value(a, "-spice"),
-                       "unix=on,addr=\(sockets.spice.path),disable-ticketing=on,image-compression=off,gl=core")
+                       "unix=on,addr=\(sockets.spice.path),disable-ticketing=on,image-compression=off,agent-mouse=off,gl=core")
         XCTAssertEqual(sockets.spice.lastPathComponent, "spice.sock")
     }
 
@@ -91,6 +93,21 @@ final class QEMUArguments3DTests: XCTestCase {
             if let bus, let port { XCTAssertLessThan(bus, port, "port before its bus") }
         }
         XCTAssertFalse(args(config(.linux)).joined(separator: " ").contains("vdagent"))
+    }
+
+    /// The guest starts in the configured resolution (it follows the window only with spice-vdagent).
+    func testConfiguredResolutionWith3D() {
+        var c = config(.linux, threeD: true)
+        c.display.widthPixels = 2560; c.display.heightPixels = 1440
+        let gpu = devices(args(c)).first { $0.hasPrefix("virtio-gpu-gl-pci") } ?? ""
+        XCTAssertTrue(gpu.contains(",xres=2560,yres=1440,"), gpu)
+    }
+
+    /// The pointer always takes the tested USB-tablet path, also with spice-vdagent in the guest.
+    func testAgentMouseOffWith3D() {
+        for os in [VMConfig.GuestOS.linux, .windows] {
+            XCTAssertTrue(value(args(config(os, threeD: true)), "-spice")?.contains(",agent-mouse=off,") == true, "\(os)")
+        }
     }
 
     func testHostMemory3D() {

@@ -82,6 +82,8 @@ private struct VMWindowContent: View {
                     .disabled(controller.agent?.guestHello == nil || !controller.config.features.coherence)
                     Menu {
                         Button("Suspend") { model.suspend(bundle) }
+                            .disabled(controller.suspendUnsupportedReason != nil)
+                            .help(controller.suspendUnsupportedReason == nil ? "" : String(localized: "VMs with 3D acceleration can't be suspended. Shut the VM down instead."))
                         Button("Shut Down") { model.stop(bundle) }
                         Button("Restart") { model.restart(bundle) }
                         Divider()

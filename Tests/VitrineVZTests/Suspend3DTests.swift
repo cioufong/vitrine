@@ -1,0 +1,90 @@
+import XCTest
+import VitrineCore
+@testable import VitrineQEMU
+@testable import VitrineVZ
+
+/// QEMU's virgl (3D acceleration) blocks migration, so a 3D VM can never be suspended. Every way of
+/// asking must say so at once and leave the VM running as it was, with nothing unplugged.
+@MainActor
+final class Suspend3DTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-suspend3d-\(UUID())")
+        let fm = FileManager.default
+        // A stand-in QEMU installation: QEMUEnvironment.detect only checks that the files exist.
+        try fm.createDirectory(at: root.appendingPathComponent("qemu/bin"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("qemu/share/qemu"), withIntermediateDirectories: true)
+        let exe = root.appendingPathComponent("qemu/bin/qemu-system-aarch64")
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: exe)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+        try Data().write(to: root.appendingPathComponent("qemu/share/qemu/edk2-aarch64-code.fd"))
+        setenv("VITRINE_QEMU_PREFIX", root.appendingPathComponent("qemu").path, 1)
+    }
+
+    override func tearDownWithError() throws {
+        unsetenv("VITRINE_QEMU_PREFIX")
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// A controller running a QEMU machine with `threeD`, with a read-only USB image attached
+    /// (which a suspend would unplug first).
+    private func runningController(threeD: Bool) throws -> VirtualMachineController {
+        var config = VMConfig(name: "g", guestOS: .linux, cpuCount: 2, memoryMiB: 2048)
+        config.backend = .qemu
+        config.architecture = .aarch64
+        config.disks = [.init(path: "disk.img")]
+        config.display.acceleration3D = threeD
+        let bundle = try VMBundle.create(at: root.appendingPathComponent("g-\(UUID().uuidString.prefix(6)).vitrinevm"), config: config)
+        let controller = try VirtualMachineController(bundle: bundle)
+        controller.qemu = try QEMUMachine(bundle: bundle, config: config)
+        controller.state = .running
+        controller.usbAttachments = [AttachedUSB(id: "usb1", attachment: .image(path: "/tmp/ro.img", readOnly: true))]
+        return controller
+    }
+
+    func testSuspendOfA3DVMIsRefusedAndKeepsItRunning() async throws {
+        let c = try runningController(threeD: true)
+        do {
+            try await c.suspend()
+            XCTFail("a 3D VM can't be suspended")
+        } catch {
+            XCTAssertEqual(error as? VitrineError, .unsupported("this VM can't be suspended: \(QEMUMachine.suspendRefusal3D)"))
+        }
+        XCTAssertEqual(c.state, .running)
+        XCTAssertEqual(c.usbAttachments.map(\.id), ["usb1"], "nothing was unplugged")
+        XCTAssertNil(c.lastError)
+        XCTAssertFalse(c.bundle.hasSavedState)
+    }
+
+    func testControlSocketRefusesSuspendOfA3DVMAtOnce() async throws {
+        let c = try runningController(threeD: true)
+        var asked = false
+        c.lifecycleRequestHandler = { _ in asked = true }
+        let r = await c.handleControl(.init(op: .suspend))
+        XCTAssertFalse(r.ok)
+        XCTAssertEqual(r.refused, true, "vitrinectl reports a refusal at once instead of waiting for a stop")
+        XCTAssertEqual(r.error, QEMUMachine.suspendRefusal3D)
+        XCTAssertFalse(asked, "the suspend was never started")
+        XCTAssertEqual(c.state, .running)
+    }
+
+    func testQuittingShutsA3DVMDown() throws {
+        XCTAssertTrue(try runningController(threeD: true).shutsDownOnQuit)
+        XCTAssertNotNil(try runningController(threeD: true).suspendUnsupportedReason)
+    }
+
+    func testA2DVMIsNotRefusedFor3D() throws {
+        let c = try runningController(threeD: false)
+        XCTAssertNil(c.suspendUnsupportedReason)
+        XCTAssertFalse(c.shutsDownOnQuit)
+    }
+
+    /// The run decides, not the saved toggle: a VM started without 3D whose config now says 3D
+    /// (toggled while running elsewhere) can still be suspended.
+    func testRunConfigWinsOverSavedToggle() throws {
+        let c = try runningController(threeD: false)
+        _ = try c.updateConfig(validating: false) { $0.display.acceleration3D = true }
+        XCTAssertNil(c.suspendUnsupportedReason)
+    }
+}

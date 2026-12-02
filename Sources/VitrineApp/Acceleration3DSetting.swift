@@ -11,15 +11,35 @@ func acceleration3DChangeBlocked(state: VirtualMachineController.RunState, hasSa
 }
 
 func acceleration3DToggleState(config: VMConfig, locked: Bool = false) -> (enabled: Bool, caption: String?) {
-    if locked { return (false, String(localized: "Shut down the VM to change 3D acceleration.")) }
-    if let reason = config.acceleration3DUnavailableReason {
+    // Why 3D isn't available comes first: "shut down to change it" would be untrue for such a VM.
+    if let reason = config.acceleration3DUnavailability {
         // A VM that already has it on (before a later change made it unavailable) can still turn it off.
-        return (config.display.acceleration3D, reason)
+        return (config.display.acceleration3D && !locked, reason.localizedMessage)
     }
-    guard config.guestOS == .windows else { return (true, nil) }
+    if locked { return (false, String(localized: "Shut down the VM to change 3D acceleration.")) }
+    guard config.guestOS == .windows else { return (true, vdagentNote) }
     let experimental = String(localized: "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.")
     guard config.display.acceleration3D else { return (true, experimental) }
     return (true, experimental + "\n" + String(localized: "Restart the VM, then install the 3D driver"))
+}
+
+/// SPICE passes the window size to the guest only through spice-vdagent.
+private var vdagentNote: String {
+    String(localized: "For the display to follow the window size, install spice-vdagent in the guest.")
+}
+
+extension VMConfig.Acceleration3DUnavailability {
+    /// `message` in the app's language, as a sentence.
+    var localizedMessage: String {
+        switch self {
+        case .macOSGuest: String(localized: "macOS guests already have Metal acceleration.")
+        case .x86Guest: String(localized: "3D acceleration needs an Arm (aarch64) guest.")
+        case .needsQEMU: String(localized: "3D needs the QEMU backend; create the VM on QEMU.")
+        case .windowsNotYet: String(localized: "Windows 3D acceleration arrives with the 3D driver installer.")
+        case .windowsSetup: String(localized: "Turn 3D on after Windows setup has finished.")
+        case .windowsBasicDisplay: String(localized: "Turn off Basic display after installing the virtio drivers.")
+        }
+    }
 }
 
 /// Help under the close-action picker once 3D is on (QEMU's virgl blocks migration, so no suspend).

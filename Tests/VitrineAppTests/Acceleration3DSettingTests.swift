@@ -24,11 +24,48 @@ final class Acceleration3DSettingTests: XCTestCase {
         let c = linux(qemu: false)
         let s = acceleration3DToggleState(config: c)
         XCTAssertFalse(s.enabled)
-        XCTAssertEqual(s.caption, c.acceleration3DUnavailableReason)
-        XCTAssertNotNil(s.caption)
+        XCTAssertEqual(s.caption, "3D needs the QEMU backend; create the VM on QEMU.")
+    }
+
+    /// A running VM that can't have 3D at all is told why, not "shut down to change it".
+    func testUnavailableReasonWinsOverLockedCaption() {
+        let s = acceleration3DToggleState(config: linux(qemu: false), locked: true)
+        XCTAssertFalse(s.enabled)
+        XCTAssertEqual(s.caption, "3D needs the QEMU backend; create the VM on QEMU.")
+        var mac = VMConfig(name: "m", guestOS: .macOS)
+        mac.backend = .vz
+        XCTAssertEqual(acceleration3DToggleState(config: mac, locked: true).caption, "macOS guests already have Metal acceleration.")
+        // An eligible VM that is running gets the locked caption.
+        let locked = acceleration3DToggleState(config: linux(qemu: true), locked: true)
+        XCTAssertFalse(locked.enabled)
+        XCTAssertEqual(locked.caption, "Shut down the VM to change 3D acceleration.")
+    }
+
+    /// A VM that has 3D on but no longer qualifies can turn it off, once shut down.
+    func testUnavailableButOnCanTurnOffWhenShutDown() {
+        var c = linux(qemu: false)
+        c.display.acceleration3D = true
+        XCTAssertTrue(acceleration3DToggleState(config: c).enabled)
+        XCTAssertFalse(acceleration3DToggleState(config: c, locked: true).enabled)
+    }
+
+    func testWindowsShowsComingWithoutOverride() {
+        unsetenv("VITRINE_3D_WINDOWS")
+        let s = acceleration3DToggleState(config: windows())
+        XCTAssertFalse(s.enabled)
+        XCTAssertEqual(s.caption, "Windows 3D acceleration arrives with the 3D driver installer.")
+    }
+
+    /// Every reason has a sentence of its own in the app (translated in Localizable.xcstrings).
+    func testEveryReasonHasALocalizedSentence() {
+        for r in VMConfig.Acceleration3DUnavailability.allCases {
+            XCTAssertTrue(r.localizedMessage.hasSuffix("."), "\(r)")
+        }
     }
 
     func testWindowsCaptionMentionsD3D12() {
+        setenv("VITRINE_3D_WINDOWS", "1", 1)
+        defer { unsetenv("VITRINE_3D_WINDOWS") }
         var c = windows()
         let off = acceleration3DToggleState(config: c)
         XCTAssertTrue(off.enabled)
@@ -39,10 +76,10 @@ final class Acceleration3DSettingTests: XCTestCase {
         XCTAssertTrue(on.caption?.contains("Restart the VM, then install the 3D driver") == true)
     }
 
-    func testLinuxQEMUToggleEnabledWithoutCaption() {
+    func testLinuxQEMUToggleEnabledWithVdagentNote() {
         let s = acceleration3DToggleState(config: linux(qemu: true))
         XCTAssertTrue(s.enabled)
-        XCTAssertNil(s.caption)
+        XCTAssertEqual(s.caption, "For the display to follow the window size, install spice-vdagent in the guest.")
     }
 
     func testCloseActionHelpOnlyWhen3DIsOn() {
@@ -97,6 +134,8 @@ final class Acceleration3DSettingTests: XCTestCase {
     // MARK: only while the VM is shut down
 
     func testToggleDisabledWithShutDownCaptionWhenLocked() {
+        setenv("VITRINE_3D_WINDOWS", "1", 1) // Windows counts as eligible only with the developer override
+        defer { unsetenv("VITRINE_3D_WINDOWS") }
         for config in [linux(qemu: true), windows()] {
             let s = acceleration3DToggleState(config: config, locked: true)
             XCTAssertFalse(s.enabled)

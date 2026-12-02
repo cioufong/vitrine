@@ -95,10 +95,12 @@ dependencies and edk2 firmware (the build ships `share/qemu/edk2-aarch64-code.fd
 `QEMUArguments.build` takes a new branch when the VM's 3D switch is on (aarch64 only):
 
 - `-accel hvf,ipa-granule-size=0x1000` (Venus needs it; 4K-page guest kernels work).
-- `-device virtio-gpu-gl-pci,id=gpu0,hostmem=<H>,blob=true,venus=true` and, for Windows,
-  `neptune=true`. The spike used `hostmem=8G`; the builder picks `H` (see Left to the builder).
-- `-spice unix=on,addr=<bundle runtime dir>/spice.sock,disable-ticketing=on,image-compression=off,gl=<mode>`
-  and `-display none`; **no `-vnc`** (the UTM QEMU has no VNC or egl-headless).
+- `-device virtio-gpu-gl-pci,id=gpu0,xres=<width>,yres=<height>,hostmem=<H>,blob=true,venus=true` and, for Windows,
+  `neptune=true`. `xres`/`yres` are the configured resolution (the guest's starting mode; it follows the
+  window only with spice-vdagent). The spike used `hostmem=8G`; the builder picks `H` (see Left to the builder).
+- `-spice unix=on,addr=<bundle runtime dir>/spice.sock,disable-ticketing=on,image-compression=off,agent-mouse=off,gl=<mode>`
+  and `-display none`; **no `-vnc`** (the UTM QEMU has no VNC or egl-headless). `agent-mouse=off` keeps
+  the pointer on the USB tablet (the tested path) when the guest runs spice-vdagent.
 - `gl=core` for Linux (OpenGL 4.1, the faster path), `gl=es` for Windows (the tested path).
 - Environment: `ANGLE_DEFAULT_PLATFORM=metal`, `VK_DRIVER_FILES` pointing at the runtime's MoltenVK
   ICD JSON, `DYLD_FRAMEWORK_PATH`/`DYLD_FALLBACK_LIBRARY_PATH` only if the rpath fixes don't make

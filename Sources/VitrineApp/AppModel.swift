@@ -304,12 +304,14 @@ final class AppModel: ObservableObject {
             let alert = NSAlert()
             alert.messageText = String(localized: "“\(bundle.name)” is still running")
             alert.informativeText = String(localized: "What do you want to do with the virtual machine?")
-            alert.addButton(withTitle: String(localized: "Suspend"))
+            // A 3D VM can't be suspended: offer only what it can do.
+            let canSuspend = c.suspendUnsupportedReason == nil
+            if canSuspend { alert.addButton(withTitle: String(localized: "Suspend")) }
             alert.addButton(withTitle: String(localized: "Shut Down"))
             alert.addButton(withTitle: String(localized: "Keep Running"))
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: suspend(bundle, shuttingDownIfBlocked: true)
-            case .alertSecondButtonReturn: stop(bundle)
+            switch (alert.runModal(), canSuspend) {
+            case (.alertFirstButtonReturn, true): suspend(bundle, shuttingDownIfBlocked: true)
+            case (.alertSecondButtonReturn, true), (.alertFirstButtonReturn, false): stop(bundle)
             default: break
             }
         }
@@ -391,7 +393,7 @@ final class AppModel: ObservableObject {
                 let generation = c.qemu
                 let migrationBlocker = await generation?.migrationBlocker()
                 guard c.qemu === generation, c.state == .running || c.state == .paused else { return }
-                if c.suspendBlocker != nil || migrationBlocker != nil {
+                if c.suspendBlocker != nil || c.suspendUnsupportedReason != nil || migrationBlocker != nil {
                     await c.stop()
                     return
                 }

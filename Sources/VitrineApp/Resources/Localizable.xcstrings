@@ -558,6 +558,50 @@
         }
       }
     },
+    "3D acceleration needs an Arm (aarch64) guest.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションには Arm（aarch64）ゲストが必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速需要 Arm（aarch64）客户机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速需要 Arm（aarch64）客體系統。"
+          }
+        }
+      }
+    },
+    "3D needs the QEMU backend; create the VM on QEMU.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D には QEMU バックエンドが必要です。QEMU で VM を作成してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 需要 QEMU 后端；请使用 QEMU 创建虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 需要 QEMU 後端；請使用 QEMU 建立虛擬機器。"
+          }
+        }
+      }
+    },
     "A CD/DVD image was left out; attach it again if you still need it.": {
       "localizations": {
         "ja": {
@@ -2984,7 +3028,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法暫停 %@"
+            "value": "無法休眠 %@"
           }
         }
       }
@@ -4016,13 +4060,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实验性功能。支持 Direct3D 11 和 Vulkan;Direct3D 12 游戏无法运行。"
+            "value": "实验性功能。支持 Direct3D 11 和 Vulkan；Direct3D 12 游戏无法运行。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "實驗性功能。支援 Direct3D 11 和 Vulkan;Direct3D 12 遊戲無法執行。"
+            "value": "實驗性功能。支援 Direct3D 11 和 Vulkan；Direct3D 12 遊戲無法執行。"
           }
         }
       }
@@ -4070,6 +4114,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "固定 IP 位址"
+          }
+        }
+      }
+    },
+    "For the display to follow the window size, install spice-vdagent in the guest.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面をウインドウのサイズに合わせるには、ゲストに spice-vdagent をインストールしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要让画面跟随窗口大小，请在客户机中安装 spice-vdagent。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要讓畫面跟隨視窗大小，請在客體系統中安裝 spice-vdagent。"
           }
         }
       }
@@ -5792,6 +5858,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac 觸控式軌跡板（支援手勢）"
+          }
+        }
+      }
+    },
+    "macOS guests already have Metal acceleration.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS ゲストはすでに Metal によるアクセラレーションに対応しています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 客户机已有 Metal 加速。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 客體系統已有 Metal 加速。"
           }
         }
       }
@@ -7598,13 +7686,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "重新启动虚拟机,然后安装 3D 驱动程序"
+            "value": "重新启动虚拟机，然后安装 3D 驱动程序"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "重新啟動虛擬機器,然後安裝 3D 驅動程式"
+            "value": "重新啟動虛擬機器，然後安裝 3D 驅動程式"
           }
         }
       }
@@ -8481,13 +8569,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要更改 3D 加速,请先关闭虚拟机。"
+            "value": "要更改 3D 加速，请先关闭虚拟机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要變更 3D 加速,請先關閉虛擬機器。"
+            "value": "要變更 3D 加速，請先關閉虛擬機器。"
           }
         }
       }
@@ -10397,6 +10485,50 @@
         }
       }
     },
+    "Turn 3D on after Windows setup has finished.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows のセットアップが終わってから 3D をオンにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Windows 安装完成后再开启 3D。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在 Windows 安裝完成後再開啟 3D。"
+          }
+        }
+      }
+    },
+    "Turn off Basic display after installing the virtio drivers.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio ドライバをインストールしてから、基本ディスプレイをオフにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在安装 virtio 驱动程序后关闭基本显示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在安裝 virtio 驅動程式後關閉基本顯示。"
+          }
+        }
+      }
+    },
     "USB": {
       "localizations": {
         "ja": {
@@ -11126,24 +11258,46 @@
         }
       }
     },
-    "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.": {
+    "VMs with 3D acceleration can't be suspended. Shut the VM down instead.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "3D アクセラレーションを使う VM は一時停止できません。ウインドウを閉じると VM はシャットダウンされるか、実行したままになります。"
+            "value": "3D アクセラレーションを使う VM はサスペンドできません。代わりに VM をシャットダウンしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启用 3D 加速的虚拟机无法暂停;关闭窗口会关机或让其继续在后台运行。"
+            "value": "启用 3D 加速的虚拟机无法挂起，请改为关闭虚拟机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "啟用 3D 加速的虛擬機器無法暫停;關閉視窗會關機或讓其繼續在背景執行。"
+            "value": "啟用 3D 加速的虛擬機器無法休眠，請改為將虛擬機器關機。"
+          }
+        }
+      }
+    },
+    "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションを使う VM はサスペンドできません。ウインドウを閉じると VM はシャットダウンされるか、実行したままになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 3D 加速的虚拟机无法挂起；关闭窗口会关机或让其继续在后台运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用 3D 加速的虛擬機器無法休眠；關閉視窗會關機或讓其繼續在背景執行。"
           }
         }
       }
@@ -11254,6 +11408,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Windows 11 x64 — 完整模擬，速度慢很多"
+          }
+        }
+      }
+    },
+    "Windows 3D acceleration arrives with the 3D driver installer.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows の 3D アクセラレーションは、3D ドライバのインストーラとともに提供される予定です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 的 3D 加速将随 3D 驱动程序安装程序一起推出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 的 3D 加速將隨 3D 驅動程式安裝程式一起推出。"
           }
         }
       }

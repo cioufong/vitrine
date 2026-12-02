@@ -194,9 +194,14 @@ public enum QEMUArguments {
             // virgl/Venus GPU with a SPICE GL display (the host composites the shared texture): replaces
             // every VNC output, and ramfb/plain virtio-gpu, so there is exactly one display device.
             // Windows additionally needs the neptune flag and GLES; Linux uses desktop GL core.
+            // xres/yres: the mode the guest starts in (the configured resolution); it follows the
+            // window only once spice-vdagent runs in the guest.
+            // agent-mouse=off: the pointer always goes through the USB tablet, also when the guest
+            // runs spice-vdagent (which would otherwise take it over: a path never tried).
             let neptune = windows ? ",neptune=true" : ""
-            a += ["-device", "virtio-gpu-gl-pci,id=gpu0,hostmem=\(hostMemory3D(config: config)),blob=true,venus=true\(neptune)",
-                  "-spice", "unix=on,addr=\(sockets.spice.path),disable-ticketing=on,image-compression=off,gl=\(windows ? "es" : "core")",
+            let size = "xres=\(config.display.widthPixels),yres=\(config.display.heightPixels)"
+            a += ["-device", "virtio-gpu-gl-pci,id=gpu0,\(size),hostmem=\(hostMemory3D(config: config)),blob=true,venus=true\(neptune)",
+                  "-spice", "unix=on,addr=\(sockets.spice.path),disable-ticketing=on,image-compression=off,agent-mouse=off,gl=\(windows ? "es" : "core")",
                   "-display", "none"]
         } else {
         switch (arch, windows) {
@@ -284,7 +289,8 @@ public enum QEMUArguments {
             a += ["-chardev", "socket,id=chrtpm,path=\(sockets.tpm.path)",
                   "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
                   // ppi=off on Arm: the PPI RAM region is smaller than a 16K host page, which HVF refuses to map.
-                  // With 3D the guest runs on 4K IPA granules, so the default PPI region maps fine.
+                  // With 3D there is no ppi option to pass: the runtime's QEMU has no `ppi` property on
+                  // tpm-tis-device (it would refuse to start), so the option is left out.
                   "-device", arch == .aarch64 ? (threeD ? "tpm-tis-device,tpmdev=tpm0" : "tpm-tis-device,tpmdev=tpm0,ppi=off")
                                               : "tpm-tis,tpmdev=tpm0"]
         }

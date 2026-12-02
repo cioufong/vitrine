@@ -57,7 +57,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// The running Virtualization.framework machine.
     private(set) var vz: VZBackend?
     /// Set instead of `vz` for VMs on the QEMU backend.
-    @Published public private(set) var qemu: QEMUMachine?
+    @Published public internal(set) var qemu: QEMUMachine?
     /// Whichever of the two is running.
     var backend: MachineBackend? { qemu ?? vz ?? backendOverride }
     /// Tests only: stands in for a running backend.
@@ -418,6 +418,16 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
         if let q = qemu, state == .running || state == .paused {
             try checkUSBAllowsSuspend()
+            // A VM that can't be saved at all (3D, a mounted share) is refused before anything is
+            // unplugged: it keeps running as it is.
+            if let reason = suspendUnsupportedReason {
+                throw VitrineError.unsupported("this VM can't be suspended: \(reason)")
+            }
+            if let reason = await q.suspendRefusal() {
+                throw VitrineError.unsupported("this VM can't be suspended: \(reason)")
+            }
+            // The VM may have stopped or been suspended while QEMU was asked.
+            guard qemu === q, state == .running || state == .paused else { return }
             let wasPaused = state == .paused
             state = .suspending
             let unplugged: [USBAttachment]
@@ -1199,6 +1209,6 @@ extension VirtualMachineController {
 
 extension VirtualMachineController: QuitTarget {
     public var name: String { bundle.name }
-    public var shutsDownOnQuit: Bool { suspendBlocker != nil || config.features.disposable }
+    public var shutsDownOnQuit: Bool { suspendBlocker != nil || suspendUnsupportedReason != nil || config.features.disposable }
     public var isDisposable: Bool { config.features.disposable }
 }
