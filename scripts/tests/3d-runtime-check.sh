@@ -15,6 +15,10 @@
 #       QEMU started from / with SPICE GL actually maps EGL/GLESv2 from the runtime,
 #   (g) share/licenses/ has COMPONENTS.txt and a non-empty licence directory for every component,
 #       including the GPL-2.0 and LGPL-2.1 texts.
+#   (h) no file in the archive, binaries included (grep -a), contains a build-machine path: /Users/,
+#       /private/tmp/, /private/var/folders/ or build/runtime3d/.
+#   (i) QEMU's data directories (-L help) relocate into the runtime's share/, and the option ROM its
+#       virtio-net needs (efi-virtio.rom) is there.
 set -uo pipefail
 
 archive=${1:?usage: 3d-runtime-check.sh ARCHIVE}
@@ -59,6 +63,16 @@ for f in "${machos[@]}"; do
 done
 [ $bad = 0 ] && pass "(a) no /Users/ or sysroot paths in ${#machos[@]} Mach-O files"
 
+# (h) No build-machine path anywhere, in any file.
+nfiles=$(find "$root" -type f | wc -l | tr -d ' ')
+hits=$(cd "$root" && grep -rlaE '/Users/|/private/tmp/|/private/var/folders/|build/runtime3d/' . || true)
+if [ -n "$hits" ]; then
+  fail "(h) build-machine paths in:"
+  echo "$hits" | sed 's/^/       /'
+else
+  pass "(h) no /Users/, /private/tmp/, /private/var/folders/ or build/runtime3d/ in any of $nfiles files"
+fi
+
 # (b) Runs with a clean environment (no DYLD_*), from an unrelated working directory.
 if [ -x "$qemu" ]; then
   if out=$(cd / && env -i PATH=/usr/bin:/bin "$qemu" --version 2>&1); then
@@ -81,10 +95,22 @@ if [ -x "$qemu" ]; then
   else
     fail "(d) qemu-system-aarch64 lacks com.apple.security.hypervisor"
   fi
+  # (i) Data directories relative to the executable, not baked-in build paths.
+  rroot=$(cd "$root" && pwd -P)
+  iok=1
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    # (qemu-firmware need not exist; resolve its parent then)
+    rd=$( (cd "$d" 2>/dev/null && pwd -P) || (cd "$(dirname "$d")" 2>/dev/null && echo "$(pwd -P)/$(basename "$d")") || echo "$d")
+    case $rd in "$rroot"/share/*) ;; *) iok=0; fail "(i) QEMU data directory outside the runtime: $d" ;; esac
+  done < <("$qemu" -L help 2>&1)
+  [ -f "$root/share/qemu/efi-virtio.rom" ] || { iok=0; fail "(i) share/qemu/efi-virtio.rom missing"; }
+  [ $iok = 1 ] && pass "(i) QEMU data directories (-L help) relocate into share/; efi-virtio.rom present"
 else
   fail "(b) bin/qemu-system-aarch64 missing or not executable"
   fail "(c) skipped: no QEMU binary"
   fail "(d) skipped: no QEMU binary"
+  fail "(i) skipped: no QEMU binary"
 fi
 
 # (e) SHA-256 matches manifest.json.

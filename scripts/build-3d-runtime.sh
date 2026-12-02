@@ -29,11 +29,19 @@
 # (same meson options and cross file, --wrap-mode=nodownload) and installed over an APFS clone of the
 # sysroot (build/runtime3d/sysroot), which is what gets packaged; the sysroot itself is never modified.
 # Full builds and --from-sysroot builds both do this. Needs meson and ninja on PATH. Only components with
-# a rebuild_<component> recipe in this script can carry patches (today: virglrenderer). The patches are
-# listed with their SHA-256 in SOURCES.txt and manifest.json ("patches") and shipped in share/patches/.
+# a rebuild_<component> recipe in this script can carry patches (today: virglrenderer and qemu; QEMU is
+# UTM's release tarball, checked against a pinned SHA-256, with UTM's patch applied, then Vitrine's). The
+# patches are listed with their SHA-256 in SOURCES.txt and manifest.json ("patches") and shipped in
+# share/patches/.
+#
+# No build-machine paths are shipped: the sysroot prefix that UTM's components bake in (default data
+# directories, the render server path, ...) and any other /Users/<name> path are rewritten in every staged
+# file to a neutral path of the same length (/opt/vitrine-runtime3d, /build, padded with "/." segments),
+# so that no string changes length; the runtime never uses those defaults (see the launch contract).
+# scripts/tests/3d-runtime-check.sh fails if any remains.
 #
 # Launch contract (no DYLD_* variables needed):
-#   RENDER_SERVER_EXEC_PATH=<runtime>/bin/virgl_render_server  (virglrenderer has the build path baked in)
+#   RENDER_SERVER_EXEC_PATH=<runtime>/bin/virgl_render_server  (the baked-in default is not a real path)
 #   VK_DRIVER_FILES=<runtime>/share/vulkan/icd.d/MoltenVK_icd.json
 #   ANGLE_DEFAULT_PLATFORM=metal; Windows guests: NPT_BACKEND=dxmt and NPT_D3D11/D3D12/DXGI_LIBRARY_PATH
 #   = <runtime>/Frameworks/dxmt-native.framework/Versions/A/dxmt-native.
@@ -238,6 +246,81 @@ rebuild_virglrenderer() {
     || { cat "$dir/fixup.log" >&2; die "virglrenderer: UTM's fixup.sh failed"; }
 }
 
+# The release tarball UTM's patches/sources names for QEMU (v10.0.12-utm); the lock's qemu commit is that
+# tag's target, which a tarball cannot be checked against, so the tarball itself is pinned.
+QEMU_TARBALL_SHA256=7c9605290b34152debb842e965a55d2e4fbba4793e536ab677b4027e5dc0ba1a
+
+# rebuild_qemu <sysroot clone>: build_dependencies.sh's QEMU build (its configure flags for macOS, its
+# compiler and flag environment), patched, with qemu-system-aarch64 and libqemu-aarch64-softmmu.dylib
+# (the only QEMU files the runtime ships) installed over the clone. Differences from UTM's configure:
+# --prefix=/opt/vitrine-runtime3d instead of the sysroot (QEMU finds share/qemu by relocating its baked-in
+# data directory against its baked-in prefix, and clang compiles that prefix comparison into instruction
+# immediates, which scrub_paths cannot rewrite: the prefix has to be neutral from the start; nothing is
+# installed there, the files are copied below), --disable-download (nothing may be fetched; the dtc
+# subproject the UTM tree already fetched is copied in) and --with-coroutine=sigaltstack (what UTM's
+# build selected: it configured QEMU before QEMU's own install put libucontext.pc into the sysroot,
+# which would otherwise switch the backend to ucontext).
+rebuild_qemu() {
+  local dest=$1 dir=$WORK/patched/qemu sources=$SOURCES/../patches/sources url tarball name src p rev
+  [ -f "$sources" ] || die "qemu: no UTM patches/sources at $sources"
+  url=$(sed -n 's/^QEMU_SRC="\(.*\)"$/\1/p' "$sources")
+  [ -n "$url" ] || die "qemu: no QEMU_SRC in $sources"
+  tarball=$SOURCES/$(basename "$url")
+  name=$(basename "$url"); name=${name%.tar.*}
+  [ -f "$tarball" ] || die "qemu: $tarball is missing (UTM's build downloads it)"
+  [ "$(shasum -a 256 "$tarball" | awk '{print $1}')" = "$QEMU_TARBALL_SHA256" ] || die "qemu: $tarball is not the pinned tarball"
+  rm -rf "$dir"
+  mkdir -p "$dir/build"
+  tar -xf "$tarball" -C "$dir"
+  src=$dir/$name
+  [ -d "$src" ] || die "qemu: $tarball did not unpack to $name"
+  # build_dependencies.sh's download step: UTM's patch and data for this tarball.
+  if [ -f "$SOURCES/../patches/$name.patch" ]; then
+    patch -s -d "$src" -p1 < "$SOURCES/../patches/$name.patch" || die "qemu: UTM's $name.patch does not apply"
+  fi
+  [ ! -d "$SOURCES/../patches/data/$name" ] || cp -r "$SOURCES/../patches/data/$name/" "$src"
+  # patch(1), not git apply: the tree stays a plain tarball tree, as UTM configured it.
+  for p in "$PATCHES/qemu"/*.patch; do
+    say "applying $p"
+    patch -s -d "$src" -p1 < "$REPO/$p" || die "$p does not apply to $name"
+  done
+  rev=$(sed -n 's/^revision = //p' "$src/subprojects/dtc.wrap")
+  [ -d "$SOURCES/$name/subprojects/dtc" ] && [ "$(git -C "$SOURCES/$name/subprojects/dtc" rev-parse HEAD 2>/dev/null)" = "$rev" ] \
+    || die "qemu: $SOURCES/$name/subprojects/dtc is not dtc at $rev"
+  cp -R "$SOURCES/$name/subprojects/dtc" "$src/subprojects/"
+  local sdk min t
+  sdk=$(xcrun --sdk macosx --show-sdk-path) min=$(utm_min_macos)
+  t="-target arm64-apple-macos$min"
+  (cd "$dir/build" && env -u CFLAGS -u CPPFLAGS -u CXXFLAGS -u OBJCFLAGS -u LDFLAGS \
+    PATH="$ORIG_SYSROOT/host/bin:$PATH" PKG_CONFIG="$ORIG_SYSROOT/host/bin/pkg-config" MACOSX_DEPLOYMENT_TARGET="$min" \
+    CC="$(xcrun --sdk macosx --find gcc) $t" CPP="$(xcrun --sdk macosx --find gcc) -E" \
+    CXX="$(xcrun --sdk macosx --find g++)" OBJCC="$(xcrun --sdk macosx --find clang)" \
+    CFLAGS="-arch arm64 -isysroot $sdk -I$ORIG_SYSROOT/include -F$ORIG_SYSROOT/Frameworks" \
+    CPPFLAGS="-arch arm64 -isysroot $sdk -I$ORIG_SYSROOT/include -F$ORIG_SYSROOT/Frameworks $t" \
+    CXXFLAGS="-arch arm64 -isysroot $sdk -I$ORIG_SYSROOT/include -F$ORIG_SYSROOT/Frameworks $t" \
+    OBJCFLAGS="-arch arm64 -isysroot $sdk -I$ORIG_SYSROOT/include -F$ORIG_SYSROOT/Frameworks $t" \
+    LDFLAGS="-arch arm64 -isysroot $sdk -L$ORIG_SYSROOT/lib -F$ORIG_SYSROOT/Frameworks $t" \
+    "$src/configure" --prefix=/opt/vitrine-runtime3d --host=aarch64-apple-darwin --cross-prefix="" \
+      --enable-shared-lib --disable-cocoa --disable-sdl --cpu=aarch64 --disable-debug-info \
+      --disable-download --with-coroutine=sigaltstack) > "$dir/configure.log" 2>&1 \
+    || { tail -30 "$dir/configure.log" >&2; die "qemu: configure failed ($dir/configure.log)"; }
+  env -u CFLAGS -u CPPFLAGS -u LDFLAGS ninja -C "$dir/build" libqemu-aarch64-softmmu.dylib qemu-system-aarch64 \
+    > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log" >&2; die "qemu: build failed ($dir/build.log)"; }
+  # What meson install would leave: the library's install name and the executable's reference to it
+  # are absolute sysroot paths, like every other library in the sysroot (staging rewrites them).
+  local lib=$ORIG_SYSROOT/lib/libqemu-aarch64-softmmu.dylib
+  cp "$dir/build/libqemu-aarch64-softmmu.dylib" "$dest/lib/"
+  cp "$dir/build/qemu-system-aarch64" "$dest/bin/"
+  quiet install_name_tool -id "$lib" "$dest/lib/libqemu-aarch64-softmmu.dylib"
+  quiet install_name_tool -change @rpath/libqemu-aarch64-softmmu.dylib "$lib" "$dest/bin/qemu-system-aarch64"
+  while read -r rp; do
+    quiet install_name_tool -delete_rpath "$rp" "$dest/bin/qemu-system-aarch64"
+  done < <(otool -l "$dest/bin/qemu-system-aarch64" | awk '/cmd LC_RPATH/{r=1} r&&/ path /{print $2; r=0}')
+  local fixup=$SOURCES/../scripts/fixup.sh
+  "$fixup" -p macos -s "$dest" -m "$min" "$dest/lib/libqemu-aarch64-softmmu.dylib" > "$dir/fixup.log" 2>&1 \
+    || { cat "$dir/fixup.log" >&2; die "qemu: UTM's fixup.sh failed"; }
+}
+
 PATCHED=$(patched_components)
 if [ -n "$PATCHED" ]; then
   command -v meson >/dev/null && command -v ninja >/dev/null || die "patched components need meson and ninja on PATH"
@@ -386,12 +469,12 @@ cat > "$STAGE/share/vulkan/icd.d/MoltenVK_icd.json" <<'EOF'
 EOF
 
 # QEMU finds its data directory relative to the executable (../share/qemu). Keep what an aarch64 virt
-# machine can ask for: keymaps, network option ROMs, the aarch64 edk2 build and its descriptor.
+# machine can ask for: keymaps, network option ROMs and the aarch64 edk2 build. Not the firmware
+# descriptor (firmware/60-edk2-aarch64.json): it holds absolute sysroot paths, only management tools read
+# it, and Vitrine passes the edk2 files to QEMU itself.
 q=$SYSROOT/share/qemu
 cp -R "$q/keymaps" "$STAGE/share/qemu/"
 cp "$q"/efi-*.rom "$q/edk2-aarch64-code.fd" "$q/edk2-arm-vars.fd" "$q/edk2-licenses.txt" "$STAGE/share/qemu/"
-mkdir -p "$STAGE/share/qemu/firmware"
-cp "$q/firmware/60-edk2-aarch64.json" "$STAGE/share/qemu/firmware/"
 
 {
   echo "Vitrine 3D runtime $VERSION (macOS arm64)"
@@ -446,6 +529,34 @@ mkdir -p "$LIC"
     echo "Modified by Vitrine (patches in share/patches/<component>/, listed in SOURCES.txt):" $PATCHED
   fi
 } > "$LIC/COMPONENTS.txt"
+
+# ---- Scrub: no build-machine paths in any shipped file ----------------------------------------------
+# Every staged file, binaries included. A path is replaced by a neutral one of exactly the same length
+# (padded with "/." segments, which name the same directory), so that no offset, string length or
+# embedded blob (the Metal libraries inside GLESv2 and dxmt-native) changes. Longest prefixes first:
+# the work directory, the sysroot (its baked-in defaults, which QEMU also relocates against, so every
+# occurrence gets the same replacement), the UTM source tree, then any other /Users/<name>.
+scrub_paths() {
+  local f
+  while IFS= read -r -d '' f; do
+    grep -qaE '/Users/|/private/tmp/|/private/var/folders/|/build/runtime3d/' "$f" || continue
+    SCRUB_SYSROOT=$ORIG_SYSROOT SCRUB_SOURCES=$SOURCES SCRUB_WORK=$WORK perl -0777 -i -pe '
+      sub pad { my ($base, $len) = @_;
+        die "scrub: cannot fit $base into $len bytes\n" if length($base) > $len;
+        my $s = $base; $s .= "/." while length($s) + 2 <= $len; $s .= "/" if length($s) < $len; $s }
+      for my $pair ([$ENV{SCRUB_WORK}, "/build"], [$ENV{SCRUB_SYSROOT}, "/opt/vitrine-runtime3d"],
+                    [$ENV{SCRUB_SOURCES}, "/opt/vitrine-runtime3d-src"]) {
+        my ($old, $base) = @$pair; my $new = pad($base, length $old); s/\Q$old\E/$new/g;
+      }
+      s{/Users/[^/\0"\s]+}{pad("/build", length $&)}ge;
+    ' "$f" || die "scrub: rewriting $f failed"
+  done < <(find "$STAGE" -type f -print0)
+  if grep -rlaE '/Users/|/private/tmp/|/private/var/folders/|/build/runtime3d/' "$STAGE"; then
+    die "build-machine paths remain in the files above"
+  fi
+}
+say "scrubbing build paths"
+scrub_paths
 
 # ---- Sign: libraries and frameworks first, the executables last ------------------------------------
 IDENTITY=${VITRINE_SIGN_IDENTITY:--}
