@@ -43,7 +43,7 @@ final class QEMUMachine3DTests: XCTestCase {
     func testPlanWith3DButNoRuntimeThrowsTheFix() {
         XCTAssertThrowsError(try QEMUMachine.launchPlan(config: config(threeD: true), env: env, runtime: nil, base: base)) {
             XCTAssertEqual($0 as? VitrineError, .unsupported(
-                "the 3D runtime \(Runtime3D.version) isn't installed — turn 3D acceleration off and on again in Configuration ▸ Graphics, or run `vitrinectl set vm --3d on`, to download it (or set VITRINE_QEMU3D_PREFIX)"))
+                "the 3D runtime \(Runtime3D.version) isn't installed — turn 3D acceleration off and on again in Configuration ▸ Graphics, or run `vitrinectl set \"vm\" --3d on`, to download it (or set VITRINE_QEMU3D_PREFIX)"))
         }
     }
 

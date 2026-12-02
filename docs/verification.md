@@ -21,9 +21,10 @@ commit after e24fed7 that adds the script.
 | OpenGL, `eglinfo -B` (GBM/surfaceless; no X display in the guest) | PASS: `virgl (Apple M1 Max)`, OpenGL 4.1 Core, ES 3.0 |
 | Vulkan, `vulkaninfo --summary` | PASS: `Virtio-GPU Venus (Apple M1 Max)` |
 | `glmark2-es2-drm`, 5 benchmarks (build, texture, shading, bump, refract), score > 50 | PASS: 431 and 467 in two runs |
-| Suspend a 3D VM | PASS after the final-review fix (9e1c7b2, same imported spike disk, runtime 0.1.0): `vitrinectl suspend` returned at once (0.02 s, exit 1) with `can't suspend …: VMs with 3D acceleration can't save their state; shut it down instead`; the VM stayed running and `vitrinectl stop` then shut it down in about 1 s. QEMU ran with the new `xres=1280,yres=800` and `agent-mouse=off`. Before the fix the suspend was refused by QEMU (`virgl is not yet migratable`) but `vitrinectl suspend` waited 90 s, the VM ended in an error state and needed `stop --force`. The app's Suspend buttons and the quit path were not exercised live (unit-tested) |
+| Suspend a 3D VM | PASS after the final-review fixes (same imported spike disk, runtime 0.1.0): `vitrinectl suspend` returned at once (0.02 s, exit 1) with `can't suspend …: VMs with 3D acceleration can't save their state; shut it down instead`; the VM stayed running and `vitrinectl stop` then shut it down in about 1 s. Before the fixes QEMU refused it (`virgl is not yet migratable`), but `vitrinectl suspend` waited 90 s (`did not stop within 90s; try force`), the log said `Could not confirm QEMU recovery`, and `stop --force` was needed; the guest stayed up meanwhile. The app's Suspend buttons and the quit path were not exercised live (unit-tested) |
 | Windows 3D (viogpu3d, D3D11 via Neptune/DXMT) | not measured in this round: the script's Windows path was not run (no Windows VM with a connected guest agent) |
 | Desktop `glxinfo -B` under X or Wayland | not measured |
+| Configured resolution on a 3D VM (`xres`/`yres`), with `agent-mouse=off` | PASS: configured 2560×1600, `vitrinectl screenshot` of the scanout 2560×1600 (QEMU's own default is 1280×800); QEMU started with `agent-mouse=off`. Pointer input with spice-vdagent: not measured |
 | Resize with spice-vdagent on a 3D VM | not measured |
 | Mac sleep/wake, several 3D VMs at once | not measured |
 

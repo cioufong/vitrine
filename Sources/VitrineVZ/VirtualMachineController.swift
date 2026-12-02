@@ -417,12 +417,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             throw VitrineError.unsupported("a disposable VM can't be suspended (its changes are discarded when it stops); shut it down instead")
         }
         if let q = qemu, state == .running || state == .paused {
-            try checkUSBAllowsSuspend()
             // A VM that can't be saved at all (3D, a mounted share) is refused before anything is
-            // unplugged: it keeps running as it is.
+            // unplugged: it keeps running as it is. 3D first: ejecting a drive wouldn't help it.
             if let reason = suspendUnsupportedReason {
                 throw VitrineError.unsupported("this VM can't be suspended: \(reason)")
             }
+            try checkUSBAllowsSuspend()
             if let reason = await q.suspendRefusal() {
                 throw VitrineError.unsupported("this VM can't be suspended: \(reason)")
             }

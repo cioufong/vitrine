@@ -77,12 +77,13 @@ extension VirtualMachineController {
             performLifecycleRequest(request.op)
             return VMControl.Response(ok: true)
         case .suspend:
-            do { try checkUSBAllowsSuspend() } catch {
-                return VMControl.Response(ok: false, error: error.localizedDescription, refused: true)
-            }
             // Refused at once rather than answered ok and failed later (vitrinectl would wait for a stop).
+            // 3D first: ejecting a drive wouldn't make it suspendable.
             if let reason = suspendUnsupportedReason {
                 return VMControl.Response(ok: false, error: reason, refused: true)
+            }
+            do { try checkUSBAllowsSuspend() } catch {
+                return VMControl.Response(ok: false, error: error.localizedDescription, refused: true)
             }
             if let q = qemu, state == .running || state == .paused, let reason = await q.suspendRefusal() {
                 return VMControl.Response(ok: false, error: reason, refused: true)

@@ -28,8 +28,8 @@ final class Suspend3DTests: XCTestCase {
     }
 
     /// A controller running a QEMU machine with `threeD`, with a read-only USB image attached
-    /// (which a suspend would unplug first).
-    private func runningController(threeD: Bool) throws -> VirtualMachineController {
+    /// (which a suspend would unplug first), or a writable one (which blocks a suspend until ejected).
+    private func runningController(threeD: Bool, writableDrive: Bool = false) throws -> VirtualMachineController {
         var config = VMConfig(name: "g", guestOS: .linux, cpuCount: 2, memoryMiB: 2048)
         config.backend = .qemu
         config.architecture = .aarch64
@@ -39,7 +39,7 @@ final class Suspend3DTests: XCTestCase {
         let controller = try VirtualMachineController(bundle: bundle)
         controller.qemu = try QEMUMachine(bundle: bundle, config: config)
         controller.state = .running
-        controller.usbAttachments = [AttachedUSB(id: "usb1", attachment: .image(path: "/tmp/ro.img", readOnly: true))]
+        controller.usbAttachments = [AttachedUSB(id: "usb1", attachment: .image(path: "/tmp/ro.img", readOnly: !writableDrive))]
         return controller
     }
 
@@ -67,6 +67,16 @@ final class Suspend3DTests: XCTestCase {
         XCTAssertEqual(r.error, QEMUMachine.suspendRefusal3D)
         XCTAssertFalse(asked, "the suspend was never started")
         XCTAssertEqual(c.state, .running)
+    }
+
+    /// With a writable drive attached, a 3D VM is still told about 3D: ejecting wouldn't help.
+    func testThreeDReasonComesBeforeTheDriveCheck() async throws {
+        let c = try runningController(threeD: true, writableDrive: true)
+        let r = await c.handleControl(.init(op: .suspend))
+        XCTAssertEqual(r.error, QEMUMachine.suspendRefusal3D)
+        do { try await c.suspend(); XCTFail("refused") } catch {
+            XCTAssertEqual(error as? VitrineError, .unsupported("this VM can't be suspended: \(QEMUMachine.suspendRefusal3D)"))
+        }
     }
 
     func testQuittingShutsA3DVMDown() throws {

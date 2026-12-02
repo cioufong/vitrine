@@ -63,6 +63,27 @@ final class Acceleration3DSettingTests: XCTestCase {
         }
     }
 
+    /// The new 3D sentences are in the catalog in every shipped language, with full-width punctuation in Chinese.
+    func testNew3DStringsAreTranslated() throws {
+        let catalog = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/VitrineApp/Resources/Localizable.xcstrings")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as? [String: Any])
+        let strings = try XCTUnwrap(json["strings"] as? [String: [String: Any]])
+        let keys = VMConfig.Acceleration3DUnavailability.allCases.map(\.localizedMessage) + [
+            "For the display to follow the window size, install spice-vdagent in the guest.",
+            "VMs with 3D acceleration can't be suspended. Shut the VM down instead.",
+            "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.",
+        ]
+        for key in keys {
+            let locs = try XCTUnwrap(strings[key]?["localizations"] as? [String: [String: [String: String]]], key)
+            for l in ["ja", "zh-Hans", "zh-Hant"] {
+                let value = try XCTUnwrap(locs[l]?["stringUnit"]?["value"], "\(l): \(key)")
+                for pause in ["一時停止", "暂停", "暫停"] { XCTAssertFalse(value.contains(pause), "\(l): \(value)") }
+                if l.hasPrefix("zh") { XCTAssertFalse(value.contains(",") || value.contains(";"), "\(l): \(value)") }
+            }
+        }
+    }
+
     func testWindowsCaptionMentionsD3D12() {
         setenv("VITRINE_3D_WINDOWS", "1", 1)
         defer { unsetenv("VITRINE_3D_WINDOWS") }
