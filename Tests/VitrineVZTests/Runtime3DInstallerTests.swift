@@ -196,4 +196,50 @@ final class Runtime3DInstallerTests: XCTestCase {
         let perms = try FileManager.default.attributesOfItem(atPath: base().path)[.posixPermissions] as? Int
         XCTAssertEqual(perms.map { $0 & 0o777 }, 0o700)
     }
+
+    // MARK: fix round 2
+
+    func testFailedDownloadKeepsThePartialForResume() async throws {
+        try FileManager.default.createDirectory(at: base(), withIntermediateDirectories: true)
+        let part = base().appendingPathComponent("\(Runtime3D.version).tar.gz.part")
+        try Data("half".utf8).write(to: part)
+        do {
+            _ = try await Runtime3DInstaller.ensureInstalled(
+                from: tmp.appendingPathComponent("missing.tar.gz"), sha256: "00",
+                into: Runtime3D.installDirectory(base: base()), environment: noEnv, progress: { _ in })
+            XCTFail("expected an error")
+        } catch {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: part.path))
+    }
+
+    func testMarkedButUnusableFailsBeforeDownloadingAndSaysWhy() async throws {
+        let dir = Runtime3D.installDirectory(base: base())
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data().write(to: dir.appendingPathComponent(Runtime3D.completeMarker))
+        do {
+            _ = try await Runtime3DInstaller.ensureInstalled(
+                from: tmp.appendingPathComponent("missing.tar.gz"), sha256: "00", into: dir,
+                environment: noEnv, progress: { _ in })
+            XCTFail("expected an error")
+        } catch let VitrineError.io(message) {
+            XCTAssertTrue(message.contains("bin/qemu-system-aarch64 is missing or not executable"), message)
+        }
+    }
+
+    func testReusedPartialReportsFullProgress() async throws {
+        let a = try makeArchive()
+        try FileManager.default.createDirectory(at: base(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: a.url, to: base().appendingPathComponent("\(Runtime3D.version).tar.gz.part"))
+        let seen = Box()
+        _ = try await Runtime3DInstaller.ensureInstalled(
+            from: tmp.appendingPathComponent("missing.tar.gz"), sha256: a.sha,
+            into: Runtime3D.installDirectory(base: base()), environment: noEnv, progress: { seen.set($0) })
+        XCTAssertEqual(seen.value, 1)
+    }
+
+    private final class Box: @unchecked Sendable {
+        private let l = NSLock(); private var v = 0.0
+        func set(_ x: Double) { l.lock(); v = x; l.unlock() }
+        var value: Double { l.lock(); defer { l.unlock() }; return v }
+    }
 }

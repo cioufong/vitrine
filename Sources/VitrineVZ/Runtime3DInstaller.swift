@@ -28,30 +28,49 @@ public enum Runtime3DInstaller {
         // Another caller may have finished while we waited.
         if let found = Runtime3D.locate(environment: environment, installBase: base) { return found }
 
-        let part = base.appendingPathComponent("\(Runtime3D.version).tar.gz.part")
-        defer {
-            try? fm.removeItem(at: part)
-            try? fm.removeItem(at: part.appendingPathExtension("http.json"))
+        // Marked complete yet not runnable: refuse now, before downloading anything.
+        if fm.fileExists(atPath: dir.appendingPathComponent(Runtime3D.completeMarker).path) {
+            throw VitrineError.io("the installed 3D runtime is marked complete but bin/qemu-system-aarch64 is missing or not executable; remove \(dir.path) and try again")
         }
+
+        let part = base.appendingPathComponent("\(Runtime3D.version).tar.gz.part")
+        let want = sha256.lowercased()
         // A kill during hashing or extraction leaves a complete .part; a resumed request would get HTTP 416.
-        let reusable = fm.fileExists(atPath: part.path) && ((try? sha256Hex(of: part)) == sha256.lowercased())
-        if !reusable {
+        var verified = fm.fileExists(atPath: part.path) && ((try? sha256Hex(of: part)) == want)
+        if verified {
+            progress(1)
+        } else {
             do {
                 if url.isFileURL {
-                    // The resumable downloader speaks HTTP only; a local archive is simply copied.
+                    // The resumable downloader speaks HTTP only; a local archive is simply copied
+                    // (aside first, so a failed copy leaves an existing partial alone).
+                    let aside = part.appendingPathExtension("copy")
+                    try? fm.removeItem(at: aside)
+                    try fm.copyItem(at: url, to: aside)
                     try? fm.removeItem(at: part)
-                    try fm.copyItem(at: url, to: part)
+                    try fm.moveItem(at: aside, to: part)
                     progress(1)
                 } else {
                     try await ResumableDownloader(remote: url, partial: part, progress: { f, _, _ in progress(f) }).run()
                 }
             } catch is CancellationError {
                 throw CancellationError()
+            } catch VitrineError.cancelled {
+                throw VitrineError.cancelled
+            } catch let e as URLError where e.code == .cancelled {
+                throw e
             } catch {
+                // The partial stays for the next attempt to resume.
                 throw VitrineError.io("couldn't download the 3D runtime: \(error.localizedDescription); try again")
             }
         }
-        guard try sha256Hex(of: part) == sha256.lowercased() else {
+        // From here on the file is either installed or known bad: never keep it.
+        defer {
+            try? fm.removeItem(at: part)
+            try? fm.removeItem(at: part.appendingPathExtension("http.json"))
+        }
+        if !verified { verified = try sha256Hex(of: part) == want }
+        guard verified else {
             throw VitrineError.io("the 3D runtime download is damaged (checksum mismatch); try again")
         }
 
@@ -66,9 +85,6 @@ public enum Runtime3DInstaller {
             }
             // An earlier interrupted install (no marker) must not survive into the new directory.
             if fm.fileExists(atPath: dir.path) {
-                guard !fm.fileExists(atPath: dir.appendingPathComponent(Runtime3D.completeMarker).path) else {
-                    throw VitrineError.io("the installed 3D runtime is marked complete but unusable; remove \(dir.path) and try again")
-                }
                 try fm.removeItem(at: dir)
             }
             try fm.moveItem(at: tmp, to: dir)
