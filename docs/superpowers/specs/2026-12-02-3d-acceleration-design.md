@@ -149,9 +149,18 @@ resize request), so the view code is shared.
 - `VMConfig.DisplayConfig.acceleration3D: Bool`, default `false`, decoded as `false` when missing.
 - `VMConfig.validate` rejects it unless: guest is Linux or Windows, architecture is aarch64,
   backend is QEMU, and (Windows) the VM is installed (no install media attached).
-- **Linux VMs on Virtualization.framework** must move to the QEMU backend to use it. Turning the
-  switch on for one shows what changes (Rosetta, nested virtualization, VZ's own suspend and VZ
-  bridged networking are not available on QEMU) and asks before switching the backend.
+- **Linux VMs:** the switch is offered for Linux VMs on the QEMU backend: new ones (created with
+  `--backend qemu` or the QEMU choice in the app) and existing ones already on QEMU. For a Linux VM on
+  Virtualization.framework the switch is shown disabled with a one-line reason ("3D needs the QEMU
+  backend; create the VM on QEMU"). Converting an existing VZ VM to QEMU is **not** in this work: it
+  means converting ASIF disks to raw (a full copy), rebuilding the firmware variable store (boot may
+  depend on a fallback bootloader), moving shared folders from virtiofs to 9p and deciding whether to
+  convert back when 3D is turned off; it is a separate roadmap item. (My call; Leo can reverse it.)
+- Checked on 2026-12-02 so it isn't reopened: Apple's own GPU paravirtualization can't replace this.
+  Virtualization.framework refuses Mac graphics devices on non-macOS platforms, QEMU's `apple-gfx-pci`
+  fails to start on macOS 27.2, the device can only be created through a private API, and guests
+  would need a Metal-level driver and AIR compiler of their own
+  (`~/project/vitrine-3d-spike/pvg-findings.md`).
 - **Windows installs** run as today on the regular QEMU with ramfb and VNC; 3D can be turned on
   once setup has finished.
 - Configuration ▸ Graphics gets the switch; for Windows it says "Experimental" and that D3D12 games
