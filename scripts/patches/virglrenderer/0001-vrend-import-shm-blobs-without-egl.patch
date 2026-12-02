@@ -1,6 +1,6 @@
-From 1b34a4df4b92da38cf254eb8abf73082871236cd Mon Sep 17 00:00:00 2001
-From: Leo Yeh <q420320002000@gmail.com>
-Date: Wed, 2 Dec 2026 16:23:39 +0800
+From a33563baf8a507bef2632e460985abe73f0ac484 Mon Sep 17 00:00:00 2001
+From: Vitrine <noreply@vitrine.invalid>
+Date: Wed, 2 Dec 2026 17:09:24 +0800
 Subject: [PATCH] vrend: import shared-memory blobs without EGL as shadowed
  textures
 
@@ -14,26 +14,34 @@ and the application's window stayed black.
 
 Without EGL and without the memory-object extensions, import such a blob
 as an ordinary GL texture plus a read-only mapping of the blob
-(VREND_STORAGE_SHM_SHADOW). The mapping is copied into the texture with
-glTexSubImage2D before the texture is read: by a draw or compute
-dispatch that samples it, as a blit or copy_region source, or by a
-transfer from it. Draws, blits and copies refresh at most once per
-submitted command buffer; transfers always refresh. The exporter's
-format, when known, decides how the bytes are read. The mapping is
-released with the resource.
+(VREND_STORAGE_SHM_SHADOW). The layout is checked against both the blob
+size and the size of the shared-memory object. The mapping is copied
+into the texture with glTexSubImage2D before the texture is read: by a
+draw or compute dispatch that samples it, as a blit or copy_region
+source, or by a transfer from it. Draws, blits and copies refresh at
+most once per submitted command buffer; transfers always refresh. The
+exporter's format, when known, decides how the bytes are read. The
+mapping is released with the resource.
+
+Nothing refreshes a blob that is only scanned out directly (a guest
+page-flipping to it), so without EGL such a scanout is not updated by
+this change.
 
 If a blob still cannot be imported, give the resource a placeholder
-texture so that only that image stays blank, and let a failed
-PIPE_RESOURCE_SET_TYPE that did not itself report a context error fail
-alone with a logged error instead of poisoning the context. Malformed
-commands and unknown resources remain context errors.
+texture so that only that image stays blank. A PIPE_RESOURCE_SET_TYPE
+that fails without reporting a context error itself (for example an
+import or allocation failure) now fails alone with a logged error
+instead of putting the context in error. Commands the decoder rejects
+and failures that do report a context error, such as an unknown
+resource, still put the context in error.
 
-The EGL paths (gl=es, Windows guests) are unchanged.
+On the EGL paths (gl=es, Windows guests) successful imports are
+unchanged; an import that fails there now also fails alone.
 ---
  src/vrend/vrend_decode.c   |  14 ++-
- src/vrend/vrend_renderer.c | 210 ++++++++++++++++++++++++++++++++++++-
+ src/vrend/vrend_renderer.c | 234 ++++++++++++++++++++++++++++++++++++-
  src/vrend/vrend_renderer.h |  20 ++++
- 3 files changed, 241 insertions(+), 3 deletions(-)
+ 3 files changed, 265 insertions(+), 3 deletions(-)
 
 diff --git a/src/vrend/vrend_decode.c b/src/vrend/vrend_decode.c
 index 7774a25..7a49fb7 100644
@@ -68,19 +76,20 @@ index 7774a25..7a49fb7 100644
         vrend_debug(gdctx->grctx, dbg_dump_cmd_streams) &&
         size > TRANSFER_HEADER_SIZE) {
 diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
-index 7ea111b..68c3aa1 100644
+index 7ea111b..674958f 100644
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
-@@ -76,6 +76,8 @@
+@@ -76,6 +76,9 @@
  
  #ifdef WIN32
  #include <dxgi1_2.h>
 +#else
 +#include <sys/mman.h>
++#include <sys/stat.h>
  #endif
  
  /*
-@@ -5360,6 +5362,87 @@ static void vrend_draw_bind_vertex_binding(struct vrend_context *ctx,
+@@ -5360,6 +5363,84 @@ static void vrend_draw_bind_vertex_binding(struct vrend_context *ctx,
     }
  }
  
@@ -123,12 +132,9 @@ index 7ea111b..68c3aa1 100644
 +
 +   const enum virgl_formats format = res->shm_format;
 +   const uint32_t elsize = util_format_get_blocksize(format);
-+   GLenum glformat = tex_conv_table[format].glformat;
-+   GLenum gltype = tex_conv_table[format].gltype;
-+   if (glformat == 0) {
-+      glformat = GL_BGRA;
-+      gltype = GL_UNSIGNED_BYTE;
-+   }
++   /* The import refused formats without a glformat. */
++   const GLenum glformat = tex_conv_table[format].glformat;
++   const GLenum gltype = tex_conv_table[format].gltype;
 +
 +   /* The last unit is the scratch unit that is safe to rebind outside of
 +    * vrend_draw_bind_samplers_shader. */
@@ -168,7 +174,7 @@ index 7ea111b..68c3aa1 100644
  static GLuint vrend_draw_bind_samplers_shader(struct vrend_sub_context *sub_ctx,
                                                int shader_type,
                                                GLuint next_sampler_id)
-@@ -6118,6 +6201,7 @@ int vrend_draw_vbo(struct vrend_context *ctx,
+@@ -6118,6 +6199,7 @@ int vrend_draw_vbo(struct vrend_context *ctx,
        }
     }
  
@@ -176,7 +182,7 @@ index 7ea111b..68c3aa1 100644
     vrend_draw_bind_objects(sub_ctx, program_select_result == PROGRAMM_NEW);
     vrend_fill_sysval_uniform_block(sub_ctx);
  
-@@ -6380,6 +6464,7 @@ void vrend_launch_grid(struct vrend_context *ctx,
+@@ -6380,6 +6462,7 @@ void vrend_launch_grid(struct vrend_context *ctx,
     vrend_set_active_pipeline_stage(sub_ctx->prog, PIPE_SHADER_COMPUTE);
     vrend_draw_bind_ubo_shader(sub_ctx, PIPE_SHADER_COMPUTE, 0);
     vrend_draw_bind_const_shader(sub_ctx, PIPE_SHADER_COMPUTE, new_program);
@@ -184,7 +190,7 @@ index 7ea111b..68c3aa1 100644
     vrend_draw_bind_samplers_shader(sub_ctx, PIPE_SHADER_COMPUTE, 0);
     vrend_draw_bind_images_shader(sub_ctx, PIPE_SHADER_COMPUTE);
     vrend_draw_bind_ssbo_shader(sub_ctx, PIPE_SHADER_COMPUTE);
-@@ -9169,6 +9254,12 @@ void vrend_renderer_resource_destroy(struct vrend_resource *res)
+@@ -9169,6 +9252,12 @@ void vrend_renderer_resource_destroy(struct vrend_resource *res)
  #ifdef ENABLE_METAL
     if (res->metal_texture)
        virgl_metal_release_texture(res->metal_texture);
@@ -197,7 +203,7 @@ index 7ea111b..68c3aa1 100644
  #endif
     free(res);
  }
-@@ -10191,6 +10282,10 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+@@ -10191,6 +10280,10 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
                                              const struct iovec *iov, int num_iovs,
                                              const struct vrend_transfer_info *info)
  {
@@ -208,7 +214,7 @@ index 7ea111b..68c3aa1 100644
     if ((is_only_bit(res->storage_bits, VREND_STORAGE_GUEST_MEMORY) ||
         has_bit(res->storage_bits, VREND_STORAGE_HOST_SYSTEM_MEMORY)) && res->iov) {
        return vrend_copy_iovec(res->iov, res->num_iovs, info->box->x,
-@@ -11096,6 +11191,8 @@ void vrend_renderer_resource_copy_region(struct vrend_context *ctx,
+@@ -11096,6 +11189,8 @@ void vrend_renderer_resource_copy_region(struct vrend_context *ctx,
        return;
     }
  
@@ -217,7 +223,7 @@ index 7ea111b..68c3aa1 100644
     if (!resource_contains_box(src_res, src_box, src_level)) {
        vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, src_handle);
        return;
-@@ -11653,6 +11750,8 @@ void vrend_renderer_blit(struct vrend_context *ctx,
+@@ -11653,6 +11748,8 @@ void vrend_renderer_blit(struct vrend_context *ctx,
     if (ctx->in_error)
        return;
  
@@ -226,10 +232,22 @@ index 7ea111b..68c3aa1 100644
     if (unlikely(info->src.format >= VIRGL_FORMAT_MAX ||
                  tex_conv_table[info->src.format].format == VIRGL_FORMAT_NONE)) {
        vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_FORMAT, info->src.format);
-@@ -14015,6 +14114,93 @@ struct pipe_resource *vrend_get_blob_pipe(struct vrend_context *ctx, uint64_t bl
+@@ -14015,6 +14112,118 @@ struct pipe_resource *vrend_get_blob_pipe(struct vrend_context *ctx, uint64_t bl
     return NULL;
  }
  
++/* Undoes what a failed vrend_resource_alloc_texture left behind (it can
++ * fail after glGenTextures), so that gr can be allocated again or freed. */
++static void
++vrend_resource_discard_failed_texture(struct vrend_resource *gr)
++{
++   if (gr->gl_id) {
++      glDeleteTextures(1, &gr->gl_id);
++      gr->gl_id = 0;
++   }
++   gr->storage_bits &= ~(VREND_STORAGE_GL_TEXTURE | VREND_STORAGE_GL_IMMUTABLE);
++}
++
 +/*
 + * Imports a shared-memory blob (as exported by a Venus or Neptune context,
 + * see vkr_mtl_shm) as a texture that shadows a read-only mapping of it; see
@@ -266,8 +284,20 @@ index 7ea111b..68c3aa1 100644
 +      shm_format = res->export_format;
 +
 +   if (util_format_is_compressed(args->format) ||
-+       util_format_is_compressed(shm_format))
++       util_format_is_compressed(shm_format) ||
++       !tex_conv_table[shm_format].glformat)
 +      return EINVAL;
++
++   /* Every byte the refresh reads must lie inside the blob and inside the
++    * shared-memory object: map_size comes from the exporter, and touching a
++    * page of the mapping beyond the end of the object raises SIGBUS. */
++   struct stat st;
++   if (fstat(res->fd, &st) || st.st_size <= 0) {
++      virgl_error("%s: fstat of the shared memory failed: %s\n", __func__,
++                  strerror(errno));
++      return EINVAL;
++   }
++   const uint64_t bound = MIN2(res->map_size, (uint64_t)st.st_size);
 +
 +   const uint64_t elsize = util_format_get_blocksize(shm_format);
 +   const uint64_t stride = args->plane_strides[0];
@@ -275,10 +305,10 @@ index 7ea111b..68c3aa1 100644
 +   const uint64_t row = (uint64_t)args->width * elsize;
 +   if (!elsize || !args->width || !args->height || stride < row ||
 +       stride % elsize || offset % elsize ||
-+       offset + stride * (args->height - 1) + row > res->map_size) {
++       offset + stride * (args->height - 1) + row > bound) {
 +      virgl_error("%s: bad layout %ux%u stride %u offset %u for a %" PRIu64
 +                  "-byte blob\n", __func__, args->width, args->height,
-+                  args->plane_strides[0], args->plane_offsets[0], res->map_size);
++                  args->plane_strides[0], args->plane_offsets[0], bound);
 +      return EINVAL;
 +   }
 +
@@ -293,6 +323,7 @@ index 7ea111b..68c3aa1 100644
 +
 +   int ret = vrend_resource_alloc_texture(gr, args->format, NULL);
 +   if (ret) {
++      vrend_resource_discard_failed_texture(gr);
 +      munmap(map, map_size);
 +      return ret;
 +   }
@@ -320,7 +351,7 @@ index 7ea111b..68c3aa1 100644
  int
  vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
                                        uint32_t res_id,
-@@ -14181,10 +14367,30 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+@@ -14181,10 +14390,31 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
  #endif /* HAVE_EPOXY_EGL_H */
           int fd = -1;
           GLenum internalformat = tex_conv_table[gr->base.format].internalformat;
@@ -344,6 +375,7 @@ index 7ea111b..68c3aa1 100644
 +               ret = vrend_resource_alloc_texture(gr, args->format, NULL);
 +            }
 +            if (ret) {
++               vrend_resource_discard_failed_texture(gr);
 +               FREE(gr);
 +               return ret;
 +            }

@@ -155,8 +155,9 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertEqual(id(c.currentSurface), IOSurfaceGetID(surface))
     }
 
-    /// QEMU blits every scanout into the IOSurface top row first (flip = !y_0_top), so the Y0TOP
-    /// flag, which describes the guest's source buffer, must not flip the screenshot.
+    /// QEMU fills the IOSurface top row first (its GL blit flips by !y_0_top; Metal-texture scanouts
+    /// are top row first already and copied as they are), so the Y0TOP flag, which describes the
+    /// guest's source buffer, must not flip the screenshot.
     func testWritePNGIsTopRowFirstWhateverY0TopSays() throws {
         let c = try connect()
         // Memory row 0 red, last row blue (BGRA bytes).

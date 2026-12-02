@@ -103,7 +103,7 @@ final class Runtime3DTests: XCTestCase {
 
     func testConstants() {
         XCTAssertEqual(Runtime3D.version, "0.1.1")
-        XCTAssertEqual(Runtime3D.archiveSHA256, "80942c66c01ce8b6bcf84bf5ee7230d506f7506b900a741a485280c317eabd63")
+        XCTAssertEqual(Runtime3D.archiveSHA256, "9615026788ca6c273d6d1a5afdd8b7bd71d4ab3d2594a7ec6d2264d3b6478821")
         XCTAssertEqual(Runtime3D.downloadURL.absoluteString,
                        "https://github.com/cioufong/vitrine/releases/download/runtime3d-0.1.1/vitrine-runtime3d-0.1.1-arm64.tar.gz")
     }

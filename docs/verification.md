@@ -10,7 +10,7 @@ Legend: **PASS** works as documented · **N/A** not available for this guest (se
 
 ## 3D acceleration round (2026-12-02)
 
-Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, runtime 0.1.0 (UTM-fork QEMU 10.0.12,
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, runtime 0.1.0, and 0.1.1 where a row says so (UTM-fork QEMU 10.0.12,
 virglrenderer, ANGLE, MoltenVK, DXMT). Guest: Debian 13 arm64, 4 vCPU, 4 GB, 1280×800, imported from the
 spike image onto the QEMU backend with `display.acceleration3D` on. Run by `scripts/smoke-3d.sh`
 (guest commands over SSH: the imported VM has no stored guest account for `vitrinectl exec`), on the
@@ -25,6 +25,8 @@ commit after e24fed7 that adds the script.
 | Windows 3D (viogpu3d, D3D11 via Neptune/DXMT) | not measured in this round: the script's Windows path was not run (no Windows VM with a connected guest agent) |
 | Desktop `glxinfo -B` under X or Wayland | PASS under X (runtime 0.1.1, imported `debian-desktop` image, XFCE): `virgl (Apple M1 Max)`, OpenGL 4.1 Core; glmark2 (X11, the 5 benchmarks above) 2096 |
 | X11 Vulkan window, `vkcube` on Venus through DRI3, `gl=core` | PASS with runtime 0.1.1 (virglrenderer patch `scripts/patches/virglrenderer/0001`): the cube renders and rotates, the desktop stays live (an xterm started afterwards is drawn, the clock advances), no `SET_TYPE` or context errors in `qemu.log`; `vkcube --c 3000` 3.0 s wall. With runtime 0.1.0 the window stayed black and the whole desktop froze (Xorg's context was put in error). Occasional tearing in the vkcube window (1 of 10 captures), likely because nothing orders Venus's writes to a swapchain image against Xorg's later reads of it |
+| Fullscreen X11 Vulkan, `vkcube` made fullscreen through `_NET_WM_STATE`, `gl=core` | runtime 0.1.1, 1280×800, two screenshots 1 s apart in each mode: with the XFCE compositor on, PASS (the cube rotates; windowed `vkcube` too). With the compositor off (`xfwm4 /general/use_compositing false`) **known**: Xorg page-flips to the Venus image, and the display keeps the last composited frame, so the picture is frozen while `vkcube` keeps presenting (windowed `vkcube` with the compositor off is fine). Leaving fullscreen or quitting `vkcube` brings the live desktop back. Cause: without EGL QEMU's `set_scanout_blob` gets no native handle for a shared-memory blob and its dmabuf fallback is not displayed on macOS; fixing it needs a QEMU change. With runtime 0.1.0 the whole desktop froze in both modes |
+| Display size change under `vitrinectl run --gui` (`vitrinectl display NAME 1600x1000`), no Vulkan app run before | runtime 0.1.1, window following on: right after, the scanout is 1600×1000 and upright, with the panel and dock already moved and the newly exposed area still black until the desktop repaints; within 3 s the window-follow set the guest back to the window's size (1024×640), upright, and it stayed that way at 30 s |
 | Configured resolution on a 3D VM (`xres`/`yres`), with `agent-mouse=off` | PASS: configured 2560×1600, `vitrinectl screenshot` of the scanout 2560×1600 (QEMU's own default is 1280×800); QEMU started with `agent-mouse=off`. Pointer input with spice-vdagent: not measured |
 | Resize with spice-vdagent on a 3D VM | not measured |
 | Mac sleep/wake, several 3D VMs at once | not measured |

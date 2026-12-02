@@ -16,7 +16,10 @@ Virtualization.framework itself still gives Linux guests 2D virtio-gpu only. Eve
 [`superpowers/specs/2026-12-02-3d-acceleration-design.md`](superpowers/specs/2026-12-02-3d-acceleration-design.md).
 The runtime (QEMU, virglrenderer, libepoxy, ANGLE, MoltenVK, DXMT) is built and packaged by
 `scripts/build-3d-runtime.sh` at the commits in `scripts/3d-runtime.lock`, checked by
-`scripts/tests/3d-runtime-check.sh`, and downloaded on demand. The notes below are the original research.
+`scripts/tests/3d-runtime-check.sh`, and downloaded on demand. virglrenderer carries one Vitrine
+patch on top of its locked commit (`scripts/patches/virglrenderer/`, shipped in the archive under
+`share/patches/`): without EGL (`gl=core`) it imports Venus/Neptune shared-memory blobs as shadowed
+textures instead of failing. The notes below are the original research.
 
 - Stack: `utmapp/qemu` (utm-edition, 10.0.x, GPL — separate process only), virglrenderer `macos-next` (MIT),
   libepoxy `macos-venus` (MIT), ANGLE Metal backend (BSD-3), MoltenVK (Apache-2.0) or KosmicKrisp (MIT).

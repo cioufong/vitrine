@@ -29,7 +29,8 @@ public protocol GuestDisplayConnection: AnyObject, Sendable {
 }
 
 /// Encodes an IOSurface as PNG. Surfaces are always top row first: the VNC client draws them that
-/// way, and QEMU blits every SPICE scanout into its IOSurface that way (flip = !y_0_top).
+/// way, QEMU's GL blit puts GL-texture scanouts into its IOSurface that way (flip = !y_0_top), and
+/// Metal-texture scanouts, already top row first, are copied as they are (spice-display.c, Metal path).
 /// 'BGRA' (QEMU's XRGB8888/ARGB8888 scanouts and the VNC client) or 'RGBA' (QEMU's gl=es scanouts);
 /// the alpha byte is ignored.
 func writeSurfacePNG(_ surface: IOSurface, to url: URL) throws -> (Int, Int) {
