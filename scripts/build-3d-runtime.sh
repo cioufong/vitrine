@@ -597,7 +597,9 @@ ARCHIVE=$OUT/$NAME.tar.gz
 mkdir -p "$OUT"
 rm -f "$ARCHIVE"
 say "packing $ARCHIVE"
-COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" -C "$STAGE" bin Frameworks lib share SOURCES.txt
+# Entries are owned by root:wheel (0:0): the builder's login name and group stay out of the headers.
+COPYFILE_DISABLE=1 /usr/bin/tar --uid 0 --gid 0 --uname root --gname wheel \
+  -czf "$ARCHIVE" -C "$STAGE" bin Frameworks lib share SOURCES.txt
 SHA=$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')
 {
   printf '{\n  "version": "%s",\n  "sha256": "%s",\n  "sources": [\n' "$VERSION" "$SHA"

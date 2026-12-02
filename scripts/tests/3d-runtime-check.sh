@@ -17,8 +17,9 @@
 #       including the GPL-2.0 and LGPL-2.1 texts.
 #   (h) no file in the archive, binaries included (grep -a), contains a build-machine path: /Users/,
 #       /private/tmp/, /private/var/folders/ or build/runtime3d/.
-#   (i) QEMU's data directories (-L help) relocate into the runtime's share/, and the option ROM its
-#       virtio-net needs (efi-virtio.rom) is there.
+#   (i) QEMU's data directories (-L help) relocate into the runtime's share/ (share/qemu must be among
+#       them), and the option ROM its virtio-net needs (efi-virtio.rom) is there.
+#   (j) every tar entry is owned by root:wheel, 0:0 (no builder login name or group in the headers).
 set -uo pipefail
 
 archive=${1:?usage: 3d-runtime-check.sh ARCHIVE}
@@ -73,6 +74,17 @@ else
   pass "(h) no /Users/, /private/tmp/, /private/var/folders/ or build/runtime3d/ in any of $nfiles files"
 fi
 
+# (j) Tar headers: every entry owned by root:wheel, by name and by number.
+names=$(/usr/bin/tar -tvzf "$archive" | awk '$3 != "root" || $4 != "wheel"')
+ids=$(/usr/bin/tar --numeric-owner -tvzf "$archive" | awk '$3 != "0" || $4 != "0"')
+nent=$(/usr/bin/tar -tzf "$archive" | wc -l | tr -d ' ')
+if [ -n "$names$ids" ]; then
+  fail "(j) tar entries not owned by root:wheel (0:0):"
+  printf '%s\n%s\n' "$names" "$ids" | grep -v '^$' | head -5 | sed 's/^/       /'
+else
+  pass "(j) all $nent tar entries owned by root:wheel (0:0)"
+fi
+
 # (b) Runs with a clean environment (no DYLD_*), from an unrelated working directory.
 if [ -x "$qemu" ]; then
   if out=$(cd / && env -i PATH=/usr/bin:/bin "$qemu" --version 2>&1); then
@@ -97,13 +109,18 @@ if [ -x "$qemu" ]; then
   fi
   # (i) Data directories relative to the executable, not baked-in build paths.
   rroot=$(cd "$root" && pwd -P)
-  iok=1
+  iok=0
+  sawqemu=0
+  ldirs=$("$qemu" -L help 2>&1)
+  [ -n "$ldirs" ] && iok=1
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     # (qemu-firmware need not exist; resolve its parent then)
     rd=$( (cd "$d" 2>/dev/null && pwd -P) || (cd "$(dirname "$d")" 2>/dev/null && echo "$(pwd -P)/$(basename "$d")") || echo "$d")
     case $rd in "$rroot"/share/*) ;; *) iok=0; fail "(i) QEMU data directory outside the runtime: $d" ;; esac
-  done < <("$qemu" -L help 2>&1)
+    [ "$rd" = "$rroot/share/qemu" ] && sawqemu=1
+  done <<<"$ldirs"
+  [ $sawqemu = 1 ] || { iok=0; fail "(i) -L help does not list <runtime>/share/qemu (output: ${ldirs:-nothing})"; }
   [ -f "$root/share/qemu/efi-virtio.rom" ] || { iok=0; fail "(i) share/qemu/efi-virtio.rom missing"; }
   [ $iok = 1 ] && pass "(i) QEMU data directories (-L help) relocate into share/; efi-virtio.rom present"
 else
