@@ -76,7 +76,9 @@ dependencies and edk2 firmware (the build ships `share/qemu/edk2-aarch64-code.fd
   fork, then trims what Vitrine doesn't use (spice-gtk, GStreamer, other QEMU targets, headers,
   static libraries), fixes install names and rpaths (the spike hit `virgl_render_server` loading
   `@rpath/vulkan.1.framework` with no `LC_RPATH`), signs every Mach-O, and gives
-  `qemu-system-aarch64` the `com.apple.security.hypervisor` entitlement. It produces one archive
+  `qemu-system-aarch64` the `com.apple.security.hypervisor` entitlement. 3D VMs keep using the
+  firmware and swtpm they use today (Homebrew's `edk2-aarch64-code.fd`, whose 64 MiB variable store
+  existing VMs have, and Homebrew's swtpm), as the spike did; the runtime's own edk2 is not used. It produces one archive
   plus a manifest (version, SHA-256, the exact source commits).
 - The archive is published as a release asset. Vitrine downloads it the first time a VM's 3D switch
   is turned on, with a progress bar, into `~/Library/Application Support/Vitrine/Runtime3D/<version>/`,
@@ -123,9 +125,13 @@ minimum of SPICE needed, in Swift with no spice-gtk (LGPL):
   `XTScancodes` table applies).
 - **Resize:** send the window size to the guest through the main channel's monitors config.
 - **One connection per QEMU lifetime**, owned by `QEMUMachine` like `rfb` is today. A SPICE server
-  serves one client: a second connection takes over. So the one-off connection
-  `QEMUMachine` opens today to resize the display for `vitrinectl`/MCP must go through the owning
-  client instead.
+  serves one client: a second connection takes over. Everything that today opens its own display
+  connection or reads the screen through QMP goes through the process that owns the VM instead:
+  `QEMUMachine.setDisplaySize` (used by the app, `vitrinectl` and on entering and leaving Coherence)
+  and `screendump`-based screenshots and pointer sizing in `vitrinectl`/MCP
+  (`Sources/vitrinectl/VMAutomation.swift`), which returns a black image in GL mode. For 3D VMs these
+  read the owner's IOSurface and send resizes through its SPICE client, over the existing control
+  socket (`VMControlServer`).
 - **Reconnects** (found and confirmed on 2026-12-02, `ui/spice-display.c`
   `spice_iosurface_create_fd`): QEMU writes the IOSurface ID into a new pipe once per scanout and
   keeps the write end open; spice-server re-sends that same cached pipe to a new client, so a
@@ -158,9 +164,18 @@ resize request), so the view code is shared.
   kernel ≥ 5.16); Debian 13 has both. No Vitrine guest changes.
 - **Windows:** needs the viogpu3d driver (`utmapp/viogpu-wddm`, Microsoft-signed; v0.6 tested). Vitrine
   downloads a pinned release (SHA-256 checked) and installs it with
-  `pnputil /add-driver viogpu3d.inf /install` through the agent's command execution, then asks to
-  restart the guest. Turning 3D off later restarts on the 2D path, where Windows falls back to
-  viogpudo or the basic display.
+  `pnputil /add-driver viogpu3d.inf /install`, then asks to restart the guest. It runs the command
+  through the agent's command execution from `feat/agent-exec` (PR #40), so **this work depends on
+  #40 being merged first**; it falls back to SSH as #40's tools do. When neither is available
+  (imported VM, no agent, no credentials) Vitrine adds viogpu3d to the driver disc
+  (`WindowsDriverDisc`) and tells the user to run `install.cmd`.
+- **Order and turning 3D off (to verify first, on a real guest, before building the rest):** the
+  driver is installed after the first boot on the 3D device, while viogpudo still drives it; the
+  spike did not check that this boot shows a usable display. viogpu3d binds the same PCI ID as
+  viogpudo, so after 3D is turned off it may bind the plain `virtio-gpu-pci` device and show
+  nothing. The first Windows task checks both cases. If either fails, the fix is: install the
+  driver from the 2D path's last boot instead, and/or on turning 3D off start the VM with
+  `basicFramebuffer` (ramfb) and remove viogpu3d through the agent (`pnputil /delete-driver`).
 
 ### 6. Suspend and snapshots
 
