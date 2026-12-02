@@ -178,6 +178,79 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertEqual(try topLeftRGB(url), [0, 0, 255])
     }
 
+    func testWritePNGReadsRGBASurfaces() throws {
+        let c = try connect()
+        // RGBA bytes: red top row, blue below (the gl=es path's surface format).
+        let surface = FakeSPICEServer.makeSurface(width: 4, height: 4, pixelFormat: FakeSPICEServer.rgba) {
+            $0 == 0 ? [255, 0, 0, 255] : [0, 0, 255, 255]
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("spice-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        server.sendScanout(width: 4, height: 4, fourcc: FakeSPICEServer.rgba, pipeFD: pipe(id: IOSurfaceGetID(surface)).read)
+        XCTAssertTrue(drawAndWait(1))
+        XCTAssertEqual(try c.writePNG(to: url).0, 4)
+        XCTAssertEqual(try topLeftRGB(url), [255, 0, 0])
+    }
+
+    func testWritePNGRefusesUnknownPixelFormat() throws {
+        let surface = FakeSPICEServer.makeSurface(width: 2, height: 2, pixelFormat: 0x7975_7673)   // 'yuvs'
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("spice-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertThrowsError(try writeSurfacePNG(surface, flipped: false, to: url))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        // The surface was unlocked on the error path: it can be locked for writing again.
+        XCTAssertEqual(surface.lock(options: [], seed: nil), kIOReturnSuccess)
+        surface.unlock(options: [], seed: nil)
+    }
+
+    // MARK: Surface ID across clients
+
+    /// A client attaching to a running VM gets spice-server's cached pipe, already read by an
+    /// earlier client: seeded with the ID that client saw, it shows the surface at once.
+    func testSeededClientUsesSurfaceOnResentPipe() throws {
+        let surface = FakeSPICEServer.makeSurface(width: 64, height: 48)
+        let c = try SPICEClient(socketPath: server.path, timeout: 3, initialSurfaceID: IOSurfaceGetID(surface))
+        client = c
+        var reported: [UInt32] = []
+        c.onSurfaceID = { reported.append($0) }
+        c.start()
+        let p = pipe(id: nil)               // open and empty: the ID was consumed by the previous client
+        let start = Date()
+        server.sendScanout(width: 64, height: 48, pipeFD: p.read)
+        XCTAssertTrue(drawAndWait(1, timeout: 1))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1, "waited for data on a consumed pipe")
+        XCTAssertEqual(id(c.currentSurface), IOSurfaceGetID(surface))
+        // The seed is not a newly read ID.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(reported, [])
+    }
+
+    func testSeededClientPrefersIDInPipe() throws {
+        let old = FakeSPICEServer.makeSurface(width: 64, height: 48)
+        let new = FakeSPICEServer.makeSurface(width: 64, height: 48)
+        let c = try SPICEClient(socketPath: server.path, timeout: 3, initialSurfaceID: IOSurfaceGetID(old))
+        client = c
+        let got = expectation(description: "surface ID reported")
+        var reported: [UInt32] = []
+        c.onSurfaceID = { reported.append($0); got.fulfill() }
+        c.start()
+        server.sendScanout(width: 64, height: 48, pipeFD: pipe(id: IOSurfaceGetID(new)).read)
+        XCTAssertTrue(drawAndWait(1))
+        wait(for: [got], timeout: 3)
+        XCTAssertEqual(id(c.currentSurface), IOSurfaceGetID(new))
+        XCTAssertEqual(reported, [IOSurfaceGetID(new)])
+    }
+
+    func testUnseededClientReportsSurfaceID() throws {
+        let c = try connect(start: false)
+        let got = expectation(description: "surface ID reported")
+        c.onSurfaceID = { if $0 != 0 { got.fulfill() } }
+        c.start()
+        let surface = FakeSPICEServer.makeSurface(width: 64, height: 48)
+        server.sendScanout(width: 64, height: 48, pipeFD: pipe(id: IOSurfaceGetID(surface)).read)
+        wait(for: [got], timeout: 3)
+    }
+
     private func topLeftRGB(_ url: URL) throws -> [UInt8] {
         let src = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))

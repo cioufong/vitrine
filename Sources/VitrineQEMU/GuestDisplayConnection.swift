@@ -30,11 +30,27 @@ public protocol GuestDisplayConnection: AnyObject, Sendable {
     func close()
 }
 
-/// Encodes a BGRX/BGRA IOSurface (QEMU's XRGB8888/ARGB8888, and the VNC client's BGRA layout) as
-/// PNG, top row first: `flipped` surfaces store the bottom row first.
+/// Encodes an IOSurface as PNG, top row first (`flipped` surfaces store the bottom row first).
+/// 'BGRA' (QEMU's XRGB8888/ARGB8888 scanouts and the VNC client) or 'RGBA' (QEMU's gl=es scanouts);
+/// the alpha byte is ignored.
 func writeSurfacePNG(_ surface: IOSurface, flipped: Bool, to url: URL) throws -> (Int, Int) {
-    surface.lock(options: .readOnly, seed: nil)
+    let info: CGBitmapInfo
+    switch surface.pixelFormat {
+    case 0x4247_5241:   // 'BGRA'
+        info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    case 0x5247_4241:   // 'RGBA'
+        info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+    case let f:
+        throw VitrineError.unsupported("screenshot of a display surface in pixel format \(String(format: "0x%08x", f))")
+    }
+    guard surface.lock(options: .readOnly, seed: nil) == kIOReturnSuccess else {
+        throw VitrineError.io("cannot read the display surface")
+    }
     let w = surface.width, h = surface.height, bpr = surface.bytesPerRow
+    guard w > 0, h > 0, bpr >= w * 4 else {
+        surface.unlock(options: .readOnly, seed: nil)
+        throw VitrineError.io("unexpected display surface layout (\(w)x\(h), \(bpr) bytes per row)")
+    }
     var pixels = Data(count: w * h * 4)
     pixels.withUnsafeMutableBytes { dst in
         for row in 0..<h {
@@ -42,7 +58,6 @@ func writeSurfacePNG(_ surface: IOSurface, flipped: Bool, to url: URL) throws ->
         }
     }
     surface.unlock(options: .readOnly, seed: nil)
-    let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     guard let provider = CGDataProvider(data: pixels as CFData),
           let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: provider,

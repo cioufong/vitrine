@@ -19,10 +19,15 @@ public final class SPICEClient: @unchecked Sendable {
     public var onResize: ((Int, Int) -> Void)?
     /// A session failed and the client is relinking, or gave up (main queue), for the VM's log.
     public var onSessionError: ((Error) -> Void)?
+    /// A surface ID was read from a scanout pipe (main queue), for the owner to keep for clients
+    /// that attach later (see `init(socketPath:timeout:initialSurfaceID:)`).
+    public var onSurfaceID: ((UInt32) -> Void)?
 
     static let relinkInterval: TimeInterval = 0.5, relinkWindow: TimeInterval = 10
     /// How long a scanout's pipe may take to deliver the surface ID.
     static let pipeTimeoutMs: Int32 = 2000
+    /// The same for a seeded client's first pipe, most likely spice-server's cached, already-read one.
+    static let seededPipeTimeoutMs: Int32 = 100
     /// Tokens granted to the server for agent data it sends us; one is returned per message.
     static let agentWindow: UInt32 = 10
 
@@ -55,8 +60,12 @@ public final class SPICEClient: @unchecked Sendable {
     private var currentSession: Session? { state.lock(); defer { state.unlock() }; return session }
 
     /// Links main, then display (GL_SCANOUT cap, then display INIT), then inputs.
-    public init(socketPath: String, timeout: TimeInterval = 20) throws {
+    /// - Parameter initialSurfaceID: the ID an earlier client read from QEMU's current scanout
+    ///   pipe. spice-server hands a new client its cached pipe, already read, so without it the
+    ///   screen stays blank until the guest changes resolution.
+    public init(socketPath: String, timeout: TimeInterval = 20, initialSurfaceID: UInt32? = nil) throws {
         self.socketPath = socketPath
+        lastSurfaceID = initialSurfaceID
         session = try establishSession(connectTimeout: timeout)
     }
 
@@ -291,10 +300,16 @@ public final class SPICEClient: @unchecked Sendable {
             // spice-server re-sends its cached pipe to a relinking client; the ID in it was read
             // already. The same pipe, empty and open, means "the surface you have".
             let samePipe = pipeFD >= 0 && Self.samePipe(fd, pipeFD)
+            // Seeded and no pipe yet: the first one is probably the cached pipe read by an earlier
+            // client; a short wait still catches an ID QEMU writes just after sending the fd.
+            let seeded = pipeFD < 0 && lastSurfaceID != nil
             if pipeFD >= 0 { Darwin.close(pipeFD) }
             pipeFD = fd
-            switch Self.readSurfaceID(fd, timeoutMs: samePipe ? 0 : Self.pipeTimeoutMs) {
-            case .id(let v): id = v
+            let timeout = samePipe ? 0 : seeded ? Self.seededPipeTimeoutMs : Self.pipeTimeoutMs
+            switch Self.readSurfaceID(fd, timeoutMs: timeout) {
+            case .id(let v):
+                id = v
+                DispatchQueue.main.async { self.onSurfaceID?(v) }
             case .stale: id = nil                // superseded scanout: wait for the next one
             case .empty: id = lastSurfaceID
             }

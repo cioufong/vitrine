@@ -94,10 +94,12 @@ final class FakeSPICEServer: @unchecked Sendable {
         return waitFor(channel, type: SPICEProtocol.pong, count: before + 1).count > before
     }
 
-    /// GL_SCANOUT_UNIX followed by the `@` byte carrying `pipeFD` (SCM_RIGHTS).
-    func sendScanout(width: UInt32, height: UInt32, flags: UInt32 = SPICEProtocol.glScanoutFlagY0Top, pipeFD: Int32) {
+    /// GL_SCANOUT_UNIX followed by the `@` byte carrying `pipeFD` (SCM_RIGHTS). `fourcc` is the
+    /// IOSurface pixel format, as QEMU sends it ('BGRA', or 'RGBA' on the gl=es path).
+    func sendScanout(width: UInt32, height: UInt32, flags: UInt32 = SPICEProtocol.glScanoutFlagY0Top,
+                     fourcc: UInt32 = FakeSPICEServer.bgra, pipeFD: Int32) {
         var p = Data()
-        p.le(width); p.le(height); p.le(width * 4); p.le(UInt32(0x3432_5258)); p.le(flags)
+        p.le(width); p.le(height); p.le(width * 4); p.le(fourcc); p.le(flags)
         cond.lock(); let fd = current[.display]; cond.unlock()
         guard let fd else { return }
         _ = UnixSocket.writeAll(fd, SPICEProtocol.frame(type: SPICEProtocol.displayGLScanoutUnix, payload: p))
@@ -213,10 +215,14 @@ final class FakeSPICEServer: @unchecked Sendable {
 
     // MARK: Fixtures
 
-    /// A global IOSurface (so IOSurfaceLookup finds it by ID), BGRA, filled with `fill`.
-    static func makeSurface(width: Int, height: Int, fill: (_ row: Int) -> [UInt8] = { _ in [0, 0, 0, 255] }) -> IOSurface {
+    static let bgra: UInt32 = 0x4247_5241, rgba: UInt32 = 0x5247_4241   // 'BGRA', 'RGBA'
+
+    /// A global IOSurface (so IOSurfaceLookup finds it by ID) in `pixelFormat`, each pixel's four
+    /// bytes in memory order from `fill`.
+    static func makeSurface(width: Int, height: Int, pixelFormat: UInt32 = bgra,
+                            fill: (_ row: Int) -> [UInt8] = { _ in [0, 0, 0, 255] }) -> IOSurface {
         let props: [IOSurfacePropertyKey: Any] = [
-            .width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x4247_5241,
+            .width: width, .height: height, .bytesPerElement: 4, .pixelFormat: pixelFormat,
             IOSurfacePropertyKey(rawValue: "IOSurfaceIsGlobal"): true,
         ]
         let s = IOSurface(properties: props)!
