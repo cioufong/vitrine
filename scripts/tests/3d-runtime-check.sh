@@ -9,7 +9,12 @@
 #   (e) the archive's SHA-256 differs from manifest.json,
 # plus layout checks: required files exist (including the dlopened EGL, GLESv2, dxmt-native and
 # MoltenVK, which (b) and (c) never load), every Mach-O has a valid signature, and the MoltenVK ICD
-# JSON has a relative library_path that resolves inside the runtime.
+# JSON has a relative library_path that resolves inside the runtime, and:
+#   (f) libepoxy's dlopen names for ANGLE are the @rpath forms (no working-directory-relative path
+#       left), they resolve through QEMU's ../Frameworks rpath, and (on a Mac with Hypervisor access) a
+#       QEMU started from / with SPICE GL actually maps EGL/GLESv2 from the runtime,
+#   (g) share/licenses/ has COMPONENTS.txt and a non-empty licence directory for every component,
+#       including the GPL-2.0 and LGPL-2.1 texts.
 set -uo pipefail
 
 archive=${1:?usage: 3d-runtime-check.sh ARCHIVE}
@@ -101,6 +106,68 @@ for f in "${machos[@]}"; do
   codesign --verify --strict "$f" 2>/dev/null || { badsig=1; fail "signature: ${f#"$root"/} is not validly signed"; }
 done
 [ $badsig = 0 ] && pass "signature: all ${#machos[@]} Mach-O files verify"
+
+# (f) EGL dlopen: static check of libepoxy's strings, then a short GL launch.
+epoxy=$root/lib/libepoxy.0.dylib
+if [ -f "$epoxy" ]; then
+  estr=$(strings -a "$epoxy")
+  fok=1
+  for fw in EGL GLESv2; do
+    if ! grep -qxF "@rpath/$fw.framework/$fw" <<<"$estr"; then fok=0; fail "(f) libepoxy has no @rpath/$fw.framework/$fw dlopen name"; fi
+    if grep -qE "^$fw\.framework/" <<<"$estr"; then fok=0; fail "(f) libepoxy still has a relative $fw.framework dlopen name"; fi
+    # @rpath -> @executable_path/../Frameworks (QEMU's rpath) -> <root>/Frameworks/<fw>.framework/<fw>
+    [ -f "$root/Frameworks/$fw.framework/$fw" ] || { fok=0; fail "(f) @rpath/$fw.framework/$fw does not resolve under Frameworks/"; }
+  done
+  rps=$(otool -l "$qemu" 2>/dev/null | awk '/cmd LC_RPATH/{r=1} r&&/ path /{print $2; r=0}')
+  grep -qxF '@executable_path/../Frameworks' <<<"$rps" || { fok=0; fail "(f) qemu-system-aarch64 lacks the @executable_path/../Frameworks rpath"; }
+  [ $fok = 1 ] && pass "(f) libepoxy dlopens @rpath/EGL.framework/EGL and @rpath/GLESv2.framework/GLESv2; both resolve"
+  if [ -x "$qemu" ] && [ "$(sysctl -n kern.hv_support 2>/dev/null)" = 1 ]; then
+    sock=$(mktemp -d "${TMPDIR:-/tmp}/r3d.XXXXXX")
+    (cd / && exec env -i PATH=/usr/bin:/bin ANGLE_DEFAULT_PLATFORM=metal "$qemu" -nodefaults -S \
+      -machine virt -accel hvf -cpu host -m 256 -device virtio-gpu-gl-pci \
+      -spice "unix=on,addr=$sock/s,disable-ticketing=on,gl=es" -display none >"$sock/out" 2>&1) &
+    qpid=$!
+    loaded=""
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      sleep 1
+      kill -0 $qpid 2>/dev/null || break
+      maps=$(vmmap "$qpid" 2>/dev/null || true)
+      if grep -q "/Frameworks/EGL.framework/Versions/A/EGL" <<<"$maps" && grep -q "/Frameworks/GLESv2.framework/Versions/A/GLESv2" <<<"$maps"; then
+        loaded=1; break
+      fi
+    done
+    kill $qpid 2>/dev/null; wait $qpid 2>/dev/null
+    if [ -n "$loaded" ]; then
+      pass "(f) QEMU started from / with SPICE gl=es mapped the runtime's EGL and GLESv2"
+    else
+      fail "(f) QEMU started from / with SPICE gl=es did not map EGL/GLESv2:"
+      head -5 "$sock/out" | sed 's/^/       /'
+    fi
+    rm -rf "${sock:?}"
+  else
+    echo "skip (f) GL launch: no Hypervisor support on this machine"
+  fi
+else
+  fail "(f) lib/libepoxy.0.dylib missing"
+fi
+
+# (g) Licence texts.
+lic=$root/share/licenses
+if [ -f "$lic/COMPONENTS.txt" ]; then
+  gok=1
+  dirs=$(awk 'NR > 3 && $1 ~ /\/$/ { print $1 }' "$lic/COMPONENTS.txt")
+  [ -n "$dirs" ] || { gok=0; fail "(g) COMPONENTS.txt lists no components"; }
+  for d in $dirs; do
+    if [ -z "$(find "$lic/$d" -type f -size +0 2>/dev/null)" ]; then gok=0; fail "(g) share/licenses/$d has no licence texts"; fi
+  done
+  grep -rqs 'GNU GENERAL PUBLIC LICENSE' "$lic/qemu" && grep -rqs 'Version 2, June 1991' "$lic/qemu" ||
+    { gok=0; fail "(g) share/licenses/qemu lacks the GPL-2.0 text"; }
+  grep -rqs 'GNU LESSER GENERAL PUBLIC LICENSE' "$lic/qemu" "$lic/glib" ||
+    { gok=0; fail "(g) LGPL-2.1 text missing"; }
+  [ $gok = 1 ] && pass "(g) share/licenses: $(wc -w <<<"$dirs" | tr -d ' ') components with licence texts"
+else
+  fail "(g) share/licenses/COMPONENTS.txt missing"
+fi
 
 # ICD JSON: relative library_path that resolves from the JSON's directory.
 icd=$root/share/vulkan/icd.d/MoltenVK_icd.json

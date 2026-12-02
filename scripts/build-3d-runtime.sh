@@ -3,10 +3,12 @@
 # virgl_render_server, and the libraries and frameworks they load (virglrenderer, libepoxy, ANGLE,
 # Vulkan loader, MoltenVK, DXMT). Vitrine downloads it on demand; it is never bundled in Vitrine.app.
 #
-# Usage: scripts/build-3d-runtime.sh [--from-sysroot DIR] [--version V]
+# Usage: scripts/build-3d-runtime.sh [--from-sysroot DIR] [--sources DIR] [--version V]
 #   --from-sysroot DIR  package an existing UTM sysroot (e.g. …/UTM/sysroot-macOS-arm64) instead of
 #                       cloning UTM at the commit in scripts/3d-runtime.lock and running its
 #                       build_dependencies.sh (hours, tens of GB).
+#   --sources DIR       UTM's unpacked source tree the sysroot was built from, for the licence texts
+#                       (default: build-macOS-arm64 next to the sysroot)
 #   --version V         archive version (default: dev)
 # Signing: ad-hoc unless VITRINE_SIGN_IDENTITY is set; hardened runtime on every Mach-O. Ad-hoc builds
 # also get com.apple.security.cs.disable-library-validation on the two executables (see below).
@@ -16,24 +18,29 @@
 #   dist/runtime3d/manifest.json   { "version", "sha256", "sources": [{ "name", "repo", "commit" }] }
 # Archive layout: bin/qemu-system-aarch64, bin/virgl_render_server, Frameworks/ (EGL, GLESv2,
 # dxmt-native, vulkan.1), lib/ (QEMU's dylib closure, Vulkan loader, MoltenVK),
-# share/vulkan/icd.d/MoltenVK_icd.json, share/qemu/ (keymaps, option ROMs, aarch64 edk2), SOURCES.txt.
+# share/vulkan/icd.d/MoltenVK_icd.json, share/qemu/ (keymaps, option ROMs, aarch64 edk2),
+# share/licenses/ (COMPONENTS.txt + every component's licence texts, per scripts/3d-runtime-components.txt),
+# SOURCES.txt.
 #
 # Launch contract (no DYLD_* variables needed):
 #   RENDER_SERVER_EXEC_PATH=<runtime>/bin/virgl_render_server  (virglrenderer has the build path baked in)
 #   VK_DRIVER_FILES=<runtime>/share/vulkan/icd.d/MoltenVK_icd.json
 #   ANGLE_DEFAULT_PLATFORM=metal; Windows guests: NPT_BACKEND=dxmt and NPT_D3D11/D3D12/DXGI_LIBRARY_PATH
 #   = <runtime>/Frameworks/dxmt-native.framework/Versions/A/dxmt-native.
-#   Any working directory works: the rpath also resolves libepoxy's relative dlopen of EGL.framework.
+#   Any working directory works: libepoxy's dlopen of ANGLE is patched to @rpath/EGL.framework/EGL and
+#   @rpath/GLESv2.framework/GLESv2, which dyld resolves through the executable's ../Frameworks rpath.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=$(pwd)
 LOCK=scripts/3d-runtime.lock
 
 SYSROOT=""
+SOURCES=""
 VERSION=dev
 while [ $# -gt 0 ]; do
   case $1 in
     --from-sysroot) SYSROOT=${2:?--from-sysroot needs a directory}; shift 2 ;;
+    --sources) SOURCES=${2:?--sources needs a directory}; shift 2 ;;
     --version) VERSION=${2:?--version needs a value}; shift 2 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -79,6 +86,7 @@ if [ -z "$SYSROOT" ]; then
   say "building UTM dependencies (macOS arm64); this takes hours"
   (cd "$utm" && env -u LDFLAGS -u CPPFLAGS ./scripts/build_dependencies.sh -p macos -a arm64)
   SYSROOT=$utm/sysroot-macOS-arm64
+  SOURCES=${SOURCES:-$utm/build-macOS-arm64}
 else
   [ -d "$SYSROOT" ] || die "no such sysroot: $SYSROOT"
   SYSROOT=$(cd "$SYSROOT" && pwd)
@@ -91,6 +99,9 @@ else
     echo "warning: cannot verify that $SYSROOT matches $LOCK (no UTM checkout around it)" >&2
   fi
 fi
+SOURCES=${SOURCES:-$SYSROOT/../build-macOS-arm64}
+[ -d "$SOURCES" ] || die "no UTM source tree at $SOURCES (needed for licence texts; pass --sources DIR)"
+SOURCES=$(cd "$SOURCES" && pwd)
 for f in bin/qemu-system-aarch64 libexec/virgl_render_server lib/libMoltenVK.dylib \
   Frameworks/EGL.framework Frameworks/GLESv2.framework Frameworks/dxmt-native.framework; do
   [ -e "$SYSROOT/$f" ] || die "$SYSROOT has no $f"
@@ -190,10 +201,28 @@ for exe in "$STAGE/bin/qemu-system-aarch64" "$STAGE/bin/virgl_render_server"; do
   done
 done
 
-# libepoxy dlopens ANGLE by the relative path "EGL.framework/Versions/Current/EGL" (and GLESv2). dyld
-# searches a relative framework path through the main executable's LC_RPATHs, so the
-# @executable_path/../Frameworks rpath above finds it from any working directory (the spike, with no
-# rpath, had to run from Frameworks/).
+# libepoxy dlopens ANGLE by the relative path "EGL.framework/Versions/Current/EGL" (and the same for
+# GLESv2). Recent dyld happens to search such a path through the main executable's LC_RPATHs, but older
+# macOS resolves it against the working directory (the spike had to run from Frameworks/). Rewrite the
+# C strings in place to @rpath paths (shorter, NUL-padded), which every supported dyld resolves through
+# the @executable_path/../Frameworks rpath. scripts/tests/3d-runtime-check.sh checks the result.
+patch_epoxy() {
+  local lib=$STAGE/lib/libepoxy.0.dylib
+  [ -f "$lib" ] || die "libepoxy.0.dylib was not staged"
+  perl -0777 -i -pe '
+    for my $pair (["EGL.framework/Versions/Current/EGL", "\@rpath/EGL.framework/EGL"],
+                  ["GLESv2.framework/Versions/Current/GLESv2", "\@rpath/GLESv2.framework/GLESv2"]) {
+      my ($old, $new) = @$pair;
+      my $n = () = /\0\Q$old\E\0/g;
+      die "libepoxy: expected one \"$old\", found $n\n" unless $n == 1;
+      my $pad = $new . ("\0" x (length($old) - length($new)));
+      s/\0\Q$old\E\0/\0$pad\0/;
+    }' "$lib"
+  for fw in EGL GLESv2; do
+    [ -e "$STAGE/Frameworks/$fw.framework/$fw" ] || die "Frameworks/$fw.framework/$fw missing (epoxy's dlopen target)"
+  done
+}
+patch_epoxy
 
 # ---- Data: ICD JSON, QEMU data files, sources ---------------------------------------------------
 # The Vulkan loader resolves a relative library_path against the JSON file's directory.
@@ -228,8 +257,28 @@ cp "$q/firmware/60-edk2-aarch64.json" "$STAGE/share/qemu/firmware/"
   echo "GStreamer, libusb, usbredir, gettext, libiconv, libffi, Opus, OpenSSL) and the edk2 and iPXE"
   echo "firmware in share/qemu are the versions in patches/sources at the UTM commit above (QEMU's"
   echo "tarball for the firmware), with UTM's patches from patches/ applied."
-  echo "Licences: see THIRD_PARTY_NOTICES in the Vitrine repository."
+  echo "Licences: share/licenses/ (COMPONENTS.txt lists each component, its licence and its files)."
 } > "$STAGE/SOURCES.txt"
+
+# Licence texts, copied from the sources the runtime was built from (GPL/LGPL require the licence to
+# accompany the binaries; BSD/MIT/Apache/OpenSSL/IJG require their notices to be reproduced).
+LIC=$STAGE/share/licenses
+mkdir -p "$LIC"
+{
+  echo "Components of the Vitrine 3D runtime and their licences. Each directory under share/licenses/"
+  echo "holds that component's licence and copyright texts, copied from its source tree."
+  echo
+  printf '%-16s %-58s %-40s %s\n' "DIRECTORY" "COMPONENT" "LICENCE" "SOURCE"
+  while IFS='|' read -r key name licence source files; do
+    printf '%-16s %-58s %-40s %s\n' "$key/" "$name" "$licence" "$source"
+    mkdir -p "$LIC/$key"
+    for rel in $files; do
+      case $rel in sysroot:*) src=$SYSROOT/${rel#sysroot:} ;; *) src=$SOURCES/$rel ;; esac
+      [ -s "$src" ] || die "licence file for $key not found: $src"
+      cp "$src" "$LIC/$key/$(tr / _ <<<"${rel#sysroot:}")"
+    done
+  done < <(grep -vE '^[[:space:]]*(#|$)' scripts/3d-runtime-components.txt)
+} > "$LIC/COMPONENTS.txt"
 
 # ---- Sign: libraries and frameworks first, the executables last ------------------------------------
 IDENTITY=${VITRINE_SIGN_IDENTITY:--}

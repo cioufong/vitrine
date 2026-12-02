@@ -120,14 +120,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Built from UTM's build_dependencies.sh at the commits in scripts/3d-runtime.lock; the archive's
 SOURCES.txt and manifest.json repeat them, and the release hosting the archive links the exact
-source of every component. Each component is under the licence named below; the full texts
-ship with each project's source.
+source of every component. Each component is under the licence named below; the archive's
+share/licenses/ holds every component's full licence and copyright texts.
 
 QEMU 10.0.12-utm                   GPL-2.0-only (parts -or-later) https://github.com/utmapp/qemu
 virglrenderer (UTM fork)           MIT                          https://github.com/utmapp/virglrenderer
 libepoxy (UTM fork)                MIT                          https://github.com/utmapp/libepoxy
 ANGLE (WebKit, UTM fork)           BSD-3-Clause                 https://github.com/utmapp/WebKit
-MoltenVK (UTM fork)                Apache-2.0                   https://github.com/utmapp/MoltenVK
+MoltenVK (UTM fork, with SPIRV-Cross, SPIRV-Tools, cereal) Apache-2.0; cereal: BSD-3-Clause https://github.com/utmapp/MoltenVK
 Vulkan-Loader (fork)               Apache-2.0                   https://github.com/osy/Vulkan-Loader
 DXMT (UTM fork)                    LGPL-2.1-or-later            https://github.com/utmapp/dxmt
 GLib 2.83.0 (with PCRE2 10.44)     LGPL-2.1-or-later; PCRE2: BSD-3-Clause https://gitlab.gnome.org/GNOME/glib
