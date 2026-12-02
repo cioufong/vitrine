@@ -514,6 +514,50 @@
         }
       }
     },
+    "3D": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D"
+          }
+        }
+      }
+    },
+    "3D acceleration": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーション"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速"
+          }
+        }
+      }
+    },
     "A CD/DVD image was left out; attach it again if you still need it.": {
       "localizations": {
         "ja": {
@@ -3609,6 +3653,28 @@
         }
       }
     },
+    "Downloading the 3D runtime…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D ランタイムをダウンロード中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载 3D 运行环境…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下載 3D 執行環境…"
+          }
+        }
+      }
+    },
     "Downloading Windows drivers…": {
       "localizations": {
         "ja": {
@@ -3935,6 +4001,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "結束無縫模式"
+          }
+        }
+      }
+    },
+    "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試験的機能です。Direct3D 11 と Vulkan に対応し、Direct3D 12 のゲームは動作しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实验性功能。支持 Direct3D 11 和 Vulkan;Direct3D 12 游戏无法运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "實驗性功能。支援 Direct3D 11 和 Vulkan;Direct3D 12 遊戲無法執行。"
           }
         }
       }
@@ -7499,6 +7587,28 @@
         }
       }
     },
+    "Restart the VM, then install the 3D driver": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM を再起動してから、3D ドライバをインストールしてください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新启动虚拟机,然后安装 3D 驱动程序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新啟動虛擬機器,然後安裝 3D 驅動程式"
+          }
+        }
+      }
+    },
     "Restore failed": {
       "localizations": {
         "ja": {
@@ -9246,6 +9356,28 @@
         }
       }
     },
+    "Takes effect the next time the VM starts.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次回 VM を起動したときに有効になります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次启动虚拟机时生效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次啟動虛擬機器時生效。"
+          }
+        }
+      }
+    },
     "The VM boots only with legacy BIOS, and Vitrine starts VMs with UEFI. Convert the guest to UEFI in %@ first (or reinstall it).": {
       "localizations": {
         "ja": {
@@ -10576,6 +10708,50 @@
         }
       }
     },
+    "virtio-gpu 2D": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio-gpu 2D"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio-gpu 2D"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio-gpu 2D"
+          }
+        }
+      }
+    },
+    "virtio-gpu 3D (virgl)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio-gpu 3D (virgl)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio-gpu 3D (virgl)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "virtio-gpu 3D (virgl)"
+          }
+        }
+      }
+    },
     "VMs on the same named network reach each other and this Mac, whether they run in Vitrine or in vitrinectl. Choose a network for a VM under Configuration ▸ Network. Changes apply once every VM on the network has stopped. Needs macOS 26 or later.": {
       "localizations": {
         "ja": {
@@ -10946,6 +11122,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vitrine 會為你下載 macOS、完成安裝並設定你的帳號。"
+          }
+        }
+      }
+    },
+    "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションを使う VM は一時停止できません。ウインドウを閉じると VM はシャットダウンされるか、実行したままになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 3D 加速的虚拟机无法暂停;关闭窗口会关机或让其继续在后台运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用 3D 加速的虛擬機器無法暫停;關閉視窗會關機或讓其繼續在背景執行。"
           }
         }
       }

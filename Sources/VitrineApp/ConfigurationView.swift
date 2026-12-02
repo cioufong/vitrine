@@ -138,6 +138,9 @@ private struct OptionsPane: View {
                     Text("Keep running in background").tag(VMConfig.CloseAction.keepRunning)
                     Text("Ask what to do").tag(VMConfig.CloseAction.ask)
                 }
+                if let help = closeActionHelp(config: controller.config) {
+                    Text(help).font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Disposable: discard all changes when the VM stops", isOn: binding(\.features.disposable))
                 if controller.config.features.disposable {
                     Text("Each run starts from the state the VM had when it was last started in this mode. Disks, settings and firmware variables revert; shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.")
@@ -284,6 +287,7 @@ private struct HardwarePane: View {
     @State private var item: Item = .cpu
     /// Another process (vitrinectl) runs the VM: its settings are as locked as if it ran here.
     @State private var runsElsewhere = false
+    @StateObject private var accel3D = Acceleration3DSwitch()
 
     var locked: Bool { runsElsewhere || (controller.state != .stopped && controller.state != .error) }
 
@@ -295,7 +299,7 @@ private struct HardwarePane: View {
             .listStyle(.sidebar)
             .frame(width: 190)
             Divider()
-            Form { detail }.formStyle(.grouped).disabled(locked && !item.isLive)
+            Form { detail }.formStyle(.grouped).disabled(locked && !item.isLive && item != .graphics)
         }
         .task(id: controller.state) {
             let b = bundle
@@ -351,6 +355,7 @@ private struct HardwarePane: View {
                 }
             }
         case .graphics:
+            Group {
             Section("Display") {
                 Picker("Resolution", selection: Binding(get: { "\(controller.config.display.widthPixels)x\(controller.config.display.heightPixels)" },
                                                        set: { setResolution($0) })) {
@@ -375,8 +380,12 @@ private struct HardwarePane: View {
                     }
                 }
                 LabeledContent("Acceleration", value: controller.config.guestOS == .macOS
-                               ? "Paravirtualized Metal (Apple GPU)" : "virtio-gpu 2D (3D via QEMU backend — roadmap)")
+                               ? "Paravirtualized Metal (Apple GPU)"
+                               : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
             }
+            }
+            .disabled(locked)
+            acceleration3DSection
         case .input:
             Section("Pointing") {
                 if controller.config.guestOS == .macOS {
@@ -500,6 +509,41 @@ private struct HardwarePane: View {
         do {
             try controller.updateConfig { $0.display.widthPixels = parts[0]; $0.display.heightPixels = parts[1] }
         } catch { model.report(error) }
+    }
+
+    @ViewBuilder private var acceleration3DSection: some View {
+        let state = acceleration3DToggleState(config: controller.config)
+        // A suspended VM resumes with the hardware it was saved with.
+        let frozen = controller.state == .suspended || bundle.hasSavedState
+        Section("3D") {
+            Toggle("3D acceleration", isOn: Binding(
+                get: { controller.config.display.acceleration3D || accel3D.isInstalling },
+                set: { on in setAcceleration3D(on) }))
+                .disabled(!state.enabled || accel3D.isInstalling || frozen)
+            if let progress = accel3D.progress {
+                ProgressView("Downloading the 3D runtime…", value: progress)
+            }
+            if let caption = state.caption {
+                Text(caption).font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = accel3D.errorMessage {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            if locked && controller.state == .running {
+                Text("Takes effect the next time the VM starts.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func setAcceleration3D(_ on: Bool) {
+        accel3D.errorMessage = nil
+        if on {
+            Task { @MainActor in
+                await accel3D.turnOn { try controller.updateConfig { $0.display.acceleration3D = true } }
+            }
+        } else {
+            do { try controller.updateConfig { $0.display.acceleration3D = false } } catch { model.report(error) }
+        }
     }
 
     func binding<T>(_ kp: WritableKeyPath<VMConfig, T>) -> Binding<T> {

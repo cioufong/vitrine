@@ -39,6 +39,7 @@ VMs
              [--gdb PORT|off]            QEMU GDB stub on 127.0.0.1:PORT
              [--secure-boot on|off]      x86_64 QEMU: Secure Boot with Microsoft keys (resets UEFI variables)
              [--basic-display on|off]    QEMU Windows: plain framebuffer for guests without the virtio display driver
+             [--3d on|off]               3D acceleration (QEMU Arm guests; downloads the 3D runtime on first use)
   drivers <name> [--eject]               QEMU Windows: attach (or eject) a disc of virtio drivers for a guest
                                          without them, such as an imported one; run install.cmd from it
   clone <name> <new-name>                Instant APFS clone with a fresh identity
@@ -243,6 +244,32 @@ func parseMiB(_ s: String) -> UInt64 {
     return bytes < 1 << 20 ? bytes : bytes >> 20  // bare numbers are MiB
 }
 
+/// Makes sure the 3D runtime is installed, downloading it if not. Progress goes to stderr as a bar on a
+/// terminal, otherwise as plain "Downloading 3D runtime: N%" lines on stdout (once per whole percent).
+func ensure3DRuntime() throws {
+    if Runtime3D.locate() != nil { return }
+    let tty = isatty(STDERR_FILENO) != 0
+    let last = NSLock()
+    nonisolated(unsafe) var lastPercent = -1
+    let progress: @Sendable (Double) -> Void = { f in
+        let percent = Int((min(max(f, 0), 1) * 100).rounded(.down))
+        last.lock(); defer { last.unlock() }
+        guard percent != lastPercent else { return }
+        lastPercent = percent
+        if tty { progressBar(f, "3D runtime") } else { print("Downloading 3D runtime: \(percent)%") }
+    }
+    let done = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var outcome: Result<Void, Error> = .success(())
+    Task.detached {
+        do { _ = try await Runtime3DInstaller.ensureInstalled(progress: progress); outcome = .success(()) }
+        catch { outcome = .failure(error) }
+        done.signal()
+    }
+    done.wait()
+    if tty { FileHandle.standardError.write(Data("\n".utf8)) }
+    try outcome.get()
+}
+
 /// Runs async work from top-level code while keeping the main run loop alive.
 func runAsync(_ body: @escaping @MainActor () async throws -> Void) -> Never {
     Task { @MainActor in
@@ -353,11 +380,17 @@ do {
             guard let bytes = UInt64(sizeString: $0) else { die("bad --disk, want e.g. 128G") }
             return bytes
         }
+        let accel3D = try args.options["3d"].map { try onOff($0, "--3d") }
+        if accel3D == true {
+            // Refuse before downloading anything; the locked edit below validates again.
+            if let reason = try b.loadConfig().acceleration3DUnavailableReason { throw VitrineError.invalidConfig(reason) }
+            try ensure3DRuntime()
+        }
         try b.withExclusiveLock {
             // Re-read only after locking: no start/snapshot/config transaction may race this edit.
             var c = try b.loadConfig()
             let changingHardware = growTo != nil || args.flags.contains("eject")
-                || ["cpus", "memory", "display", "nested", "network", "secure-boot", "basic-display"].contains(where: { args.options[$0] != nil })
+                || ["cpus", "memory", "display", "nested", "network", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
             if changingHardware, b.hasSavedState {
                 throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing hardware or ejecting media")
             }
@@ -402,6 +435,7 @@ do {
                 }
                 c.display.basicFramebuffer = try onOff(v, "--basic-display")
             }
+            if let on = accel3D { c.display.acceleration3D = on }
             if let v = args.options["gdb"] { c.features.gdbPort = v.lowercased() == "off" ? nil : need(Int(v), "bad --gdb, want a port or off") }
             if let v = args.options["display"] {
                 let parts = v.split(separator: "@", omittingEmptySubsequences: false)
