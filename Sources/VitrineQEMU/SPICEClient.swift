@@ -335,27 +335,7 @@ public final class SPICEClient: @unchecked Sendable {
     public func writePNG(to url: URL) throws -> (Int, Int) {
         state.lock(); let surface = _surface, flipped = _flipped; state.unlock()
         guard let surface else { throw VitrineError.backend("the display has no surface yet") }
-        surface.lock(options: .readOnly, seed: nil)
-        let w = surface.width, h = surface.height, bpr = surface.bytesPerRow
-        var pixels = Data(count: w * h * 4)
-        pixels.withUnsafeMutableBytes { dst in
-            for row in 0..<h {
-                memcpy(dst.baseAddress! + row * w * 4, surface.baseAddress + (flipped ? h - 1 - row : row) * bpr, w * 4)
-            }
-        }
-        surface.unlock(options: .readOnly, seed: nil)
-        // XRGB8888 / ARGB8888 (QEMU's fourccs): B, G, R, X in memory.
-        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        guard let provider = CGDataProvider(data: pixels as CFData),
-              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: provider,
-                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent),
-              let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            throw VitrineError.io("cannot encode the screenshot")
-        }
-        CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { throw VitrineError.io("cannot write \(url.path)") }
-        return (w, h)
+        return try writeSurfacePNG(surface, flipped: flipped, to: url)
     }
 
     // MARK: Inputs channel

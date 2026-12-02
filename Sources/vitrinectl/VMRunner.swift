@@ -116,8 +116,8 @@ enum VMRunner {
             v.capturesSystemKeys = true
             v.automaticallyReconfiguresDisplay = c.config.display.autoResize
             view = v
-        } else if let rfb = c.qemu?.rfb {
-            view = QEMUDisplayView(rfb: rfb)
+        } else if let display: GuestDisplayConnection = c.qemu?.rfb {
+            view = QEMUDisplayView(display: display)
         } else {
             return
         }
