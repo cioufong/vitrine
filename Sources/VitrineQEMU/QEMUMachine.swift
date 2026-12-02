@@ -445,7 +445,6 @@ public final class QEMUMachine: @unchecked Sendable {
     public func forceStop() async { await terminateChildren() }
 
     private func terminateChildren() async {
-        (display as? SPICEClient)?.onSurfaceID = nil
         display?.close()
         for p in [qemu, swtpm].compactMap({ $0 }) where p.isRunning { p.terminate() }
         await waitForExit(of: [qemu, swtpm].compactMap { $0 }, timeout: 5)
