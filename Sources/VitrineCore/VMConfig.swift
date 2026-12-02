@@ -69,6 +69,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
         if effectiveArchitecture == .x86_64 { return "3D acceleration needs an Arm (aarch64) guest" }
         if guestOS == .linux && effectiveBackend != .qemu { return "3D needs the QEMU backend; create the VM on QEMU" }
         if guestOS == .windows && installMedia != nil { return "turn 3D on after Windows setup has finished" }
+        if guestOS == .windows && display.basicFramebuffer { return "turn off Basic display after installing the virtio drivers" }
         return nil
     }
 

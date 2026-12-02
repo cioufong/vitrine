@@ -59,6 +59,17 @@ final class QEMUArguments3DTests: XCTestCase {
         XCTAssertFalse(a.contains("-vnc"))
     }
 
+    /// validate() rejects 3D with Basic display, so the builder never sees both in practice; if it
+    /// does, the 3D branch wins (validation is the guard).
+    func test3DWinsOverBasicFramebuffer() {
+        var c = config(.windows, threeD: true)
+        c.display.basicFramebuffer = true
+        let a = args(c)
+        XCTAssertEqual(devices(a).filter { $0.hasPrefix("virtio-gpu") || $0 == "ramfb" }.count, 1)
+        XCTAssertTrue(devices(a).contains { $0.hasPrefix("virtio-gpu-gl-pci") })
+        XCTAssertFalse(a.joined(separator: " ").contains("ramfb"))
+    }
+
     func testSpiceSocketPath() {
         let a = args(config(.linux, threeD: true))
         XCTAssertEqual(value(a, "-spice"),

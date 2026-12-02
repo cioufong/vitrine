@@ -42,6 +42,20 @@ final class Acceleration3DConfigTests: XCTestCase {
         XCTAssertNil(config(.windows, backend: .qemu, arch: .aarch64).acceleration3DUnavailableReason)
     }
 
+    func testBasicDisplayWindowsRejects3D() throws {
+        var c = config(.windows, backend: .qemu, arch: .aarch64)
+        c.display.basicFramebuffer = true
+        XCTAssertEqual(c.acceleration3DUnavailableReason, "turn off Basic display after installing the virtio drivers")
+        c.display.acceleration3D = true
+        XCTAssertThrowsError(try c.validate()) {
+            XCTAssertEqual($0 as? VitrineError, .invalidConfig("turn off Basic display after installing the virtio drivers"))
+        }
+        // Linux has no such driver issue.
+        var l = config(.linux, backend: .qemu, arch: .aarch64)
+        l.display.basicFramebuffer = true
+        XCTAssertNil(l.acceleration3DUnavailableReason)
+    }
+
     func testValidateRejectsWhenUnavailable() throws {
         var c = config(.linux, backend: .vz)
         XCTAssertNoThrow(try c.validate())
