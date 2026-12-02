@@ -61,7 +61,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 剪貼簿 | macOS：文字、RTF、HTML、影像；Linux／Windows：文字與 PNG。透過 Vitrine agent 時，只有虛擬機器視窗（或其無縫模式視窗）在前景時才把 Mac 剪貼簿傳給它，客體系統也只能在此時或失焦後 2 秒內改寫 Mac 剪貼簿；密碼管理器標為隱藏或暫時的內容一律不分享。未由 Vitrine 安裝 agent 的 VZ 客體系統使用 VZ 的 SPICE 剪貼簿，隨時都會共享；Vitrine 裝好 agent 後，下次從磁碟開機（不是從休眠繼續）才會移除 |
 | 把檔案拖進虛擬機器 | macOS 與 Windows 客體系統；Linux 客體系統接收檔案仍在開發藍圖上 |
 | 共享資料夾 | VZ 客體系統用 virtiofs；Windows 客體系統用 Samba |
-| GPU | macOS 客體系統用 Metal；Linux 與 Windows 使用 2D 顯示，3D 仍在開發藍圖上 |
+| GPU | macOS 客體系統用 Metal。QEMU 上的 Linux 與 Windows 可自行開啟 3D：Linux 為 OpenGL（virgl）與 Vulkan（Venus），Windows 為經 Neptune/DXMT 的 D3D11（實驗性，需安裝 viogpu3d 驅動程式並關閉基本顯示；不支援 D3D12，影片編碼／解碼不加速）。在設定中開啟，或用 `vitrinectl set --3d on`；首次啟用時會下載執行環境（約 28 MB），變更時虛擬機必須先關機，且 3D 虛擬機無法暫停（關閉視窗時會直接關機）。其他客體系統使用 2D 顯示 |
 | USB 直通 | QEMU 主機 USB；VZ 主機 USB 需要 macOS 27 和 Apple 的受限 entitlement |
 | 客體系統 App 出現在 Mac Dock | Agent 的 App 目錄與 Dock 代理啟動器 |
 | 虛擬機器視窗狀態列 | 由 agent 提供客體系統的 CPU、記憶體、磁碟、開機時間與 IP；網路線、剪貼簿、調整顯示大小、相機、藍牙與 USB 的開關（顯示方式 ▸ 顯示狀態列（View ▸ Show Status Bar），⌘/） |
@@ -290,10 +290,8 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
   媒體；在開啟 Secure Boot 的情況下進行 Windows 驗收。
 - Arm 客體系統的 Secure Boot（Homebrew 的 QEMU 沒有附帶支援 Secure Boot 的 Arm 韌體），以及填入內容的
   撤銷清單（dbx；目前為空）。
-- Linux 3D 加速：QEMU＋virglrenderer/ANGLE 子行程，或 libkrun Venus——
-  [docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)。
-- Windows 3D 加速：以 Metal 為基礎的 OpenGL 驅動程式，讓 Windows 客體系統中的 CAD、GIS 等應用程式
-  不必退回 2D 顯示。
+- 將 Virtualization.framework 的 Linux 虛擬機轉換為 QEMU，讓既有的 Linux 虛擬機也能使用 3D 加速
+  （[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)）。
 - 在 M4 及更新的 Mac 上，讓 Linux 與 Windows 客體系統使用 Apple 的 Scalable Matrix Extension（SME），
   用於本機 AI 推論等大量矩陣運算。Virtualization.framework 與 QEMU 能否提供，仍待確認。
 - 無縫模式中的客體系統選單列；從客體系統把檔案拖到主機。

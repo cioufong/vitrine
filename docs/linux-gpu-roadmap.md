@@ -1,11 +1,16 @@
 # Linux guest 3D acceleration — roadmap (phase 2)
 
-Status 2026-10: Virtualization.framework gives Linux guests 2D virtio-gpu only. Every working macOS-host
+Status 2026-12: **shipped (Path 1).** Linux guests on the QEMU backend get virgl OpenGL and Venus Vulkan
+through the downloaded 3D runtime and a Swift SPICE GL client; Windows guests get D3D11 through
+Neptune/DXMT (experimental). Verified on a Debian 13 guest by `scripts/smoke-3d.sh`, see
+[verification.md](verification.md). Still open: converting an existing Virtualization.framework Linux VM
+to QEMU, suspend/resume of 3D VMs (virgl isn't migratable), D3D12, and video encode/decode.
+Virtualization.framework itself still gives Linux guests 2D virtio-gpu only. Every working macOS-host
 3D path depends on unmerged forks; pin exact commits.
 
 ## Path 1 — accelerated desktop (GL): UTM-fork QEMU as a child process
 
-**2026-12: this is now the implementation** — see the design,
+**2026-12: this is the shipped implementation** — see the design,
 [`superpowers/specs/2026-12-02-3d-acceleration-design.md`](superpowers/specs/2026-12-02-3d-acceleration-design.md).
 The runtime (QEMU, virglrenderer, libepoxy, ANGLE, MoltenVK, DXMT) is built and packaged by
 `scripts/build-3d-runtime.sh` at the commits in `scripts/3d-runtime.lock`, checked by

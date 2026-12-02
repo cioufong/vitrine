@@ -63,7 +63,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | クリップボード | macOS: テキスト、RTF、HTML、画像。Linux/Windows: テキストと PNG。Vitrine エージェント経由では、VM のウインドウ（またはそのシームレスウインドウ）にフォーカスがあるときだけ Mac のクリップボードを渡し、ゲストが Mac のクリップボードを書き換えられるのもそのときかフォーカスを失ってから 2 秒以内だけです。パスワードマネージャが秘匿・一時的と示した内容は共有しません。Vitrine がエージェントをインストールしていない VZ ゲストは VZ の SPICE クリップボードを使い、常に共有されます。エージェントのインストール後、次にディスクから起動したとき（再開ではなく）に外れます |
 | VM へのファイルのドラッグ | macOS および Windows ゲスト。Linux ゲストでのファイル受信は引き続きロードマップ上にあります |
 | 共有フォルダ | VZ ゲストは virtiofs、Windows ゲストは Samba |
-| GPU | macOS ゲストは Metal。Linux と Windows は 2D ディスプレイを使用し、3D は引き続きロードマップ上にあります |
+| GPU | macOS ゲストは Metal。QEMU 上の Linux と Windows は 3D を任意で有効にできます。Linux は OpenGL（virgl）と Vulkan（Venus）、Windows は Neptune/DXMT 経由の D3D11（試験的。viogpu3d ドライバーが必要で、基本ディスプレイをオフにします。D3D12 は非対応、動画のエンコード／デコードは高速化されません）。設定で有効にするか `vitrinectl set --3d on` を使います。初回の有効化時にランタイム（約 28 MB）をダウンロードし、変更するには VM をシャットダウンしておく必要があり、3D の VM はサスペンドできません（ウィンドウを閉じるとシャットダウンします）。それ以外のゲストは 2D ディスプレイです |
 | USB パススルー | QEMU はホストの USB。VZ でのホスト USB には macOS 27 と Apple の制限付き entitlement が必要です |
 | Mac の Dock にゲストアプリ | エージェントのアプリカタログと Dock プロキシランチャー |
 | VM ウインドウのステータスバー | エージェントから取得したゲストの CPU、メモリ、ディスク、稼働時間、IP。ネットワークケーブル、クリップボード、ディスプレイのリサイズ、カメラ、Bluetooth、USB のスイッチ（表示 ▸ ステータスバーを表示（Show Status Bar）、⌘/） |
@@ -296,10 +296,8 @@ CLI のライフサイクルランナーとエージェントプローブのテ�
   Windows の受け入れテスト。
 - Arm ゲストでの Secure Boot（Homebrew の QEMU には Secure Boot 対応の Arm ファームウェアが付属していません）と、
   失効リスト（dbx。現在は空）の整備。
-- Linux の 3D アクセラレーション: QEMU＋virglrenderer/ANGLE の子プロセス、または libkrun Venus —
-  [docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)。
-- Windows の 3D アクセラレーション: Metal 上の OpenGL ドライバーにより、Windows ゲストの CAD や GIS などのアプリケーションが
-  2D 表示に頼らずに済むようにする。
+- Virtualization.framework の Linux VM を QEMU に変換し、既存の Linux VM でも 3D アクセラレーションを使えるようにする
+  （[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)）。
 - M4 以降の Mac で、Linux と Windows のゲストが Apple の Scalable Matrix Extension（SME）を使えるようにし、ローカル AI 推論などの
   行列演算の多い処理に役立てる。Virtualization.framework と QEMU がこれを提供できるかは、まだ確認が必要。
 - シームレスモードでのゲストのメニューバー。ゲストからホストへのファイルのドラッグ。

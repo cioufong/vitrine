@@ -8,6 +8,32 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## 3D acceleration round (2026-12-02)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, runtime 0.1.0 (UTM-fork QEMU 10.0.12,
+virglrenderer, ANGLE, MoltenVK, DXMT). Guest: Debian 13 arm64, 4 vCPU, 4 GB, 1280×800, imported from the
+spike image onto the QEMU backend with `display.acceleration3D` on. Run by `scripts/smoke-3d.sh`
+(guest commands over SSH: the imported VM has no stored guest account for `vitrinectl exec`), on the
+commit after e24fed7 that adds the script.
+
+| Check | Result |
+|---|---|
+| OpenGL, `eglinfo -B` (GBM/surfaceless; no X display in the guest) | PASS: `virgl (Apple M1 Max)`, OpenGL 4.1 Core, ES 3.0 |
+| Vulkan, `vulkaninfo --summary` | PASS: `Virtio-GPU Venus (Apple M1 Max)` |
+| `glmark2-es2-drm`, 5 benchmarks (build, texture, shading, bump, refract), score > 50 | PASS: 431 and 467 in two runs |
+| Suspend a 3D VM | refused as designed: `this VM can't be suspended: virgl is not yet migratable` (this imported VM also named its `nvme` disk as non-migratable) |
+| Windows 3D (viogpu3d, D3D11 via Neptune/DXMT) | not measured in this round: the script's Windows path was not run (no Windows VM with a connected guest agent) |
+| Desktop `glxinfo -B` under X or Wayland | not measured |
+| Resize with spice-vdagent on a 3D VM | not measured |
+| Mac sleep/wake, several 3D VMs at once | not measured |
+
+Spike measurements (2026-12-02, same Mac, one-off builds before Vitrine integrated them; from
+`vitrine-3d-spike/spike-report.md`, not re-run on this commit): Debian glmark2 subset 369 with
+`gl=core`, 240 with `gl=es` (ANGLE), 9 on llvmpipe; vkmark 1359 on Venus against 448 on llvmpipe;
+SPICE zero-copy display about 395 frames/s at 1280×800. Windows 11 Arm: D3D11 through Neptune/DXMT
+rendered correctly, a fill-rate test ran at 33 FPS on the GPU against about 1 FPS on WARP; D3D12 is
+unavailable and Vulkan drawing was not verified. Those Windows numbers are fill rate only.
+
 ## 0.3.0 round (2026-11-13)
 
 Host: MacBook Pro M1 Max, macOS 27.2, QEMU 11.1.3. Imports were run on VMs written by the other
