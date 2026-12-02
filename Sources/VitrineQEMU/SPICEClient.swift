@@ -102,7 +102,8 @@ public final class SPICEClient: @unchecked Sendable {
             }
         }
         if pipeFD >= 0 { Darwin.close(pipeFD); pipeFD = -1 }
-        state.lock(); running = false; state.unlock()
+        // The last session's sockets are closed: never hand them to another start().
+        state.lock(); running = false; session = nil; state.unlock()
     }
 
     /// Runs the three readers until one fails; returns that failure.

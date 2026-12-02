@@ -214,6 +214,41 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertTrue(server.messages(on: .main).filter { $0.type == SPICEProtocol.mainMouseModeRequest }.isEmpty)
     }
 
+    /// Client mouse becomes allowed later (spice-server needs a tablet and a scanout): the server
+    /// announces it with MAIN_MOUSE_MODE and the client asks for it then, once.
+    func testClientMouseModeRequestedWhenItBecomesAvailable() throws {
+        server.supportedMouseModes = 1
+        _ = try connect()
+        XCTAssertTrue(server.sync(.main))
+        let requests = { self.server.messages(on: .main).filter { $0.type == SPICEProtocol.mainMouseModeRequest } }
+        XCTAssertTrue(requests().isEmpty)
+
+        server.send(.main, type: SPICEProtocol.mainMouseMode, payload: Data([3, 0, 1, 0]))   // supported 3, current server
+        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainMouseModeRequest).map(\.payload), [Data([2, 0])])
+        server.send(.main, type: SPICEProtocol.mainMouseMode, payload: Data([3, 0, 2, 0]))   // now client: nothing to ask
+        XCTAssertTrue(server.sync(.main))
+        XCTAssertEqual(requests().count, 1)
+    }
+
+    /// A guest reboot: the agent goes away (the server drops agent data until a new AGENT_START)
+    /// and comes back.
+    func testAgentReconnectRestartsAgent() throws {
+        server.agentConnected = true
+        let c = try connect()
+        XCTAssertNotNil(server.waitFor(.main, type: SPICEProtocol.mainAgentStart).first)
+        var err = Data(); err.le(UInt32(0))
+        server.send(.main, type: SPICEProtocol.mainAgentDisconnected, payload: err)
+        XCTAssertTrue(server.sync(.main))
+        c.requestDesktopSize(width: 1280, height: 800)
+        XCTAssertTrue(server.sync(.main))
+        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart], "agent data sent while the agent was gone")
+
+        var tokens = Data(); tokens.le(UInt32(10))
+        server.send(.main, type: SPICEProtocol.mainAgentConnectedTokens, payload: tokens)
+        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData).map(\.payload), [monitorsPayload(1280, 800)])
+        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData])
+    }
+
     private func mainTypes() -> [UInt16] {
         server.messages(on: .main).map(\.type).filter { [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData].contains($0) }
     }
