@@ -8470,6 +8470,28 @@
         }
       }
     },
+    "Shut down the VM to change 3D acceleration.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションを変更するには VM をシャットダウンしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要更改 3D 加速,请先关闭虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要變更 3D 加速,請先關閉虛擬機器。"
+          }
+        }
+      }
+    },
     "Shut down “%@”?": {
       "localizations": {
         "ja": {
@@ -9352,28 +9374,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "建立快照…"
-          }
-        }
-      }
-    },
-    "Takes effect the next time the VM starts.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "次回 VM を起動したときに有効になります。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下次启动虚拟机时生效。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下次啟動虛擬機器時生效。"
           }
         }
       }

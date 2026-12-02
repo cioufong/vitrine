@@ -2,6 +2,9 @@ import Foundation
 import XCTest
 @testable import VitrineApp
 import VitrineCore
+import VitrineVZ
+
+private final class Flag: @unchecked Sendable { var value = false }
 
 final class Acceleration3DSettingTests: XCTestCase {
     private func linux(qemu: Bool) -> VMConfig {
@@ -57,7 +60,7 @@ final class Acceleration3DSettingTests: XCTestCase {
         let sw = Acceleration3DSwitch(install: { progress in progress(0.25); progress(1) })
         var seen: [Double] = []
         sw.onProgress = { seen.append($0) }
-        await sw.turnOn { applied = true }
+        await sw.turnOn(isBlocked: { false }) { applied = true }
         XCTAssertTrue(applied)
         XCTAssertNil(sw.progress)
         XCTAssertNil(sw.errorMessage)
@@ -69,7 +72,7 @@ final class Acceleration3DSettingTests: XCTestCase {
         struct Boom: LocalizedError { var errorDescription: String? { "couldn't download" } }
         var applied = false
         let sw = Acceleration3DSwitch(install: { _ in throw Boom() })
-        await sw.turnOn { applied = true }
+        await sw.turnOn(isBlocked: { false }) { applied = true }
         XCTAssertFalse(applied)
         XCTAssertEqual(sw.errorMessage, "couldn't download")
         XCTAssertFalse(sw.isInstalling)
@@ -79,7 +82,7 @@ final class Acceleration3DSettingTests: XCTestCase {
     @MainActor func testCancellationIsSilent() async {
         var applied = false
         let sw = Acceleration3DSwitch(install: { _ in throw CancellationError() })
-        await sw.turnOn { applied = true }
+        await sw.turnOn(isBlocked: { false }) { applied = true }
         XCTAssertFalse(applied)
         XCTAssertNil(sw.errorMessage)
     }
@@ -87,7 +90,46 @@ final class Acceleration3DSettingTests: XCTestCase {
     @MainActor func testApplyFailureShowsError() async {
         struct Nope: LocalizedError { var errorDescription: String? { "can't save" } }
         let sw = Acceleration3DSwitch(install: { _ in })
-        await sw.turnOn { throw Nope() }
+        await sw.turnOn(isBlocked: { false }) { throw Nope() }
         XCTAssertEqual(sw.errorMessage, "can't save")
+    }
+
+    // MARK: only while the VM is shut down
+
+    func testToggleDisabledWithShutDownCaptionWhenLocked() {
+        for config in [linux(qemu: true), windows()] {
+            let s = acceleration3DToggleState(config: config, locked: true)
+            XCTAssertFalse(s.enabled)
+            XCTAssertEqual(s.caption, "Shut down the VM to change 3D acceleration.")
+        }
+    }
+
+    func testChangeBlockedStates() {
+        typealias S = VirtualMachineController.RunState
+        for state in [S.running, .paused, .starting, .stopping, .suspending, .suspended] {
+            XCTAssertTrue(acceleration3DChangeBlocked(state: state, hasSavedState: false, runsElsewhere: false), "\(state)")
+        }
+        XCTAssertTrue(acceleration3DChangeBlocked(state: .stopped, hasSavedState: true, runsElsewhere: false))
+        XCTAssertTrue(acceleration3DChangeBlocked(state: .stopped, hasSavedState: false, runsElsewhere: true))
+        XCTAssertFalse(acceleration3DChangeBlocked(state: .stopped, hasSavedState: false, runsElsewhere: false))
+        XCTAssertFalse(acceleration3DChangeBlocked(state: .error, hasSavedState: false, runsElsewhere: false))
+    }
+
+    @MainActor func testApplyRefusedWhenVMStartedDuringDownload() async {
+        let blocked = Flag()
+        var applied = false
+        let sw = Acceleration3DSwitch(install: { _ in blocked.value = true })  // the VM starts while downloading
+        await sw.turnOn(isBlocked: { blocked.value }) { applied = true }
+        XCTAssertFalse(applied)
+        XCTAssertEqual(sw.errorMessage, "Shut down the VM to change 3D acceleration.")
+        XCTAssertFalse(sw.isInstalling)
+    }
+
+    @MainActor func testBlockedBeforeStartDownloadsNothing() async {
+        let installed = Flag()
+        let sw = Acceleration3DSwitch(install: { _ in installed.value = true })
+        await sw.turnOn(isBlocked: { true }) {}
+        XCTAssertFalse(installed.value)
+        XCTAssertEqual(sw.errorMessage, "Shut down the VM to change 3D acceleration.")
     }
 }

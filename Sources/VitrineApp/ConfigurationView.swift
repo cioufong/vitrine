@@ -299,7 +299,7 @@ private struct HardwarePane: View {
             .listStyle(.sidebar)
             .frame(width: 190)
             Divider()
-            Form { detail }.formStyle(.grouped).disabled(locked && !item.isLive && item != .graphics)
+            Form { detail }.formStyle(.grouped).disabled(locked && !item.isLive)
         }
         .task(id: controller.state) {
             let b = bundle
@@ -355,7 +355,6 @@ private struct HardwarePane: View {
                 }
             }
         case .graphics:
-            Group {
             Section("Display") {
                 Picker("Resolution", selection: Binding(get: { "\(controller.config.display.widthPixels)x\(controller.config.display.heightPixels)" },
                                                        set: { setResolution($0) })) {
@@ -383,8 +382,6 @@ private struct HardwarePane: View {
                                ? "Paravirtualized Metal (Apple GPU)"
                                : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
             }
-            }
-            .disabled(locked)
             acceleration3DSection
         case .input:
             Section("Pointing") {
@@ -512,14 +509,12 @@ private struct HardwarePane: View {
     }
 
     @ViewBuilder private var acceleration3DSection: some View {
-        let state = acceleration3DToggleState(config: controller.config)
-        // A suspended VM resumes with the hardware it was saved with.
-        let frozen = controller.state == .suspended || bundle.hasSavedState
+        let state = acceleration3DToggleState(config: controller.config, locked: acceleration3DBlocked)
         Section("3D") {
             Toggle("3D acceleration", isOn: Binding(
                 get: { controller.config.display.acceleration3D || accel3D.isInstalling },
                 set: { on in setAcceleration3D(on) }))
-                .disabled(!state.enabled || accel3D.isInstalling || frozen)
+                .disabled(!state.enabled || accel3D.isInstalling)
             if let progress = accel3D.progress {
                 ProgressView("Downloading the 3D runtime…", value: progress)
             }
@@ -529,19 +524,25 @@ private struct HardwarePane: View {
             if let error = accel3D.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            if locked && controller.state == .running {
-                Text("Takes effect the next time the VM starts.").font(.caption).foregroundStyle(.secondary)
-            }
         }
+    }
+
+    /// Whether 3D can't be changed now (running anywhere, or with a saved state).
+    private var acceleration3DBlocked: Bool {
+        acceleration3DChangeBlocked(state: controller.state, hasSavedState: bundle.hasSavedState, runsElsewhere: runsElsewhere)
     }
 
     private func setAcceleration3D(_ on: Bool) {
         accel3D.errorMessage = nil
         if on {
             Task { @MainActor in
-                await accel3D.turnOn { try controller.updateConfig { $0.display.acceleration3D = true } }
+                await accel3D.turnOn(isBlocked: { [bundle, controller] in
+                    // Fresh, not the polled flag: any holder of the run lock counts, this process included.
+                    acceleration3DChangeBlocked(state: controller.state, hasSavedState: bundle.hasSavedState,
+                                                runsElsewhere: bundle.lockOwner() != nil)
+                }, apply: { try controller.updateConfig { $0.display.acceleration3D = true } })
             }
-        } else {
+        } else if !acceleration3DBlocked {
             do { try controller.updateConfig { $0.display.acceleration3D = false } } catch { model.report(error) }
         }
     }

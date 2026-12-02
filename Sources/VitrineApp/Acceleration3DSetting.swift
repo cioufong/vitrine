@@ -3,7 +3,15 @@ import VitrineCore
 import VitrineVZ
 
 /// What the "3D acceleration" switch shows for a VM: whether it can be flipped, and the caption under it.
-func acceleration3DToggleState(config: VMConfig) -> (enabled: Bool, caption: String?) {
+/// 3D changes the hardware a VM is built with, and a saved state can't be resumed under different
+/// hardware: only a VM that is shut down (not running anywhere, nothing suspended) may change it.
+func acceleration3DChangeBlocked(state: VirtualMachineController.RunState, hasSavedState: Bool,
+                                 runsElsewhere: Bool) -> Bool {
+    (state != .stopped && state != .error) || hasSavedState || runsElsewhere
+}
+
+func acceleration3DToggleState(config: VMConfig, locked: Bool = false) -> (enabled: Bool, caption: String?) {
+    if locked { return (false, String(localized: "Shut down the VM to change 3D acceleration.")) }
     if let reason = config.acceleration3DUnavailableReason {
         // A VM that already has it on (before a later change made it unavailable) can still turn it off.
         return (config.display.acceleration3D, reason)
@@ -37,9 +45,11 @@ final class Acceleration3DSwitch: ObservableObject {
 
     init(install: @escaping Install = { progress in try await ensureRuntime3DInstalled(progress: progress) }) { self.install = install }
 
-    func turnOn(apply: () throws -> Void) async {
+    /// `isBlocked` is asked again after the download: the VM may have been started meanwhile.
+    func turnOn(isBlocked: () -> Bool, apply: () throws -> Void) async {
         guard !isInstalling else { return }
         errorMessage = nil
+        if isBlocked() { errorMessage = String(localized: "Shut down the VM to change 3D acceleration."); return }
         isInstalling = true
         progress = 0
         defer { isInstalling = false; progress = nil }
@@ -52,6 +62,7 @@ final class Acceleration3DSwitch: ObservableObject {
             do { try await install { sink.yield($0) } } catch { sink.finish(); await reader.value; throw error }
             sink.finish()
             await reader.value
+            if isBlocked() { errorMessage = String(localized: "Shut down the VM to change 3D acceleration."); return }
             try apply()
         } catch is CancellationError {
         } catch {

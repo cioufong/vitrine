@@ -382,7 +382,9 @@ do {
         }
         let accel3D = try args.options["3d"].map { try onOff($0, "--3d") }
         if accel3D == true {
-            // Refuse before downloading anything; the locked edit below validates again.
+            // Refuse before downloading anything; the locked edit below checks again.
+            if b.runningPID() != nil { throw VitrineError.invalidConfig("shut \(b.name) down before changing 3D acceleration") }
+            if b.hasSavedState { throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing 3D acceleration") }
             if let reason = try b.loadConfig().acceleration3DUnavailableReason { throw VitrineError.invalidConfig(reason) }
             try ensure3DRuntime()
         }
