@@ -1,7 +1,7 @@
 #!/bin/bash
 # Boots a 3D-accelerated Linux VM (and optionally a Windows one) on the QEMU backend and checks the
 # guest really renders on the Mac's GPU: OpenGL through virgl, Vulkan through Venus, a glmark2 score,
-# and (Windows) the WebGL renderer Edge reports. Needs the 3D runtime installed (or VITRINE_QEMU3D_PREFIX).
+# and (Windows) the WebGL renderer Edge reports from the signed-in user's desktop session. Needs the 3D runtime installed (or VITRINE_QEMU3D_PREFIX).
 #
 #   scripts/smoke-3d.sh [--ssh-key PATH] [--ssh-user USER] [--ssh-port PORT] LINUX_VM [WINDOWS_VM]
 #
@@ -145,19 +145,38 @@ if [ -n "$WIN_VM" ]; then
   if ! wait_guest "$WIN_VM" cmd /c ver; then
     fail "$WIN_VM: no shell in the guest after 180 s"
   else
+    # Guest commands run in session 0 (the SSH service), which has no GPU, so Edge there reports
+    # RENDERER=none. Run Edge in the signed-in user's desktop session instead: an interactive-only
+    # scheduled task as that user, writing to C:\Users\Public (its token is not elevated).
     PS=$(cat <<'PSEOF'
-$p = Join-Path $env:TEMP 'vitrine-webgl.html'
-$html = @'
+$dir = 'C:\Users\Public'
+$html = Join-Path $dir 'vitrine-webgl.html'
+$out = Join-Path $dir 'vitrine-webgl.out'
+$cmd = Join-Path $dir 'vitrine-webgl.cmd'
+$task = 'vitrine-webgl'
+$user = (Get-CimInstance Win32_ComputerSystem).UserName
+if (-not $user) { 'RENDERER=none (nobody is signed in to the desktop)'; exit 0 }
+Set-Content -Path $html -Value @'
 <pre id="r"></pre><script>
 var g = document.createElement('canvas').getContext('webgl');
 var e = g && g.getExtension('WEBGL_debug_renderer_info');
 document.getElementById('r').textContent = 'RENDERER=' + (e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'none');
 </script>
 '@
-Set-Content -Path $p -Value $html
 $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
-$url = 'file:///' + ($p -replace '\\', '/')
-& $edge --headless --enable-gpu --user-data-dir="$env:TEMP\vitrine-edge" --virtual-time-budget=5000 --dump-dom $url 2>$null | Select-String 'RENDERER='
+$url = 'file:///' + ($html -replace '\\', '/')
+Set-Content -Path $cmd -Encoding ASCII -Value ('"' + $edge + '" --headless --enable-gpu --user-data-dir="' + $dir + '\vitrine-edge" --virtual-time-budget=5000 --dump-dom ' + $url + ' > "' + $out + '" 2>nul')
+Remove-Item $out -ErrorAction SilentlyContinue
+schtasks /create /tn $task /sc once /st 23:59 /it /f /ru $user /tr $cmd | Out-Null
+schtasks /run /tn $task | Out-Null
+# Edge writes the dumped DOM when it exits; the task's state text is localized, so wait on the file.
+$deadline = (Get-Date).AddSeconds(60)
+while ((Get-Date) -lt $deadline) {
+  Start-Sleep -Seconds 2
+  if ((Test-Path $out) -and (Select-String -Path $out -Pattern 'RENDERER=' -Quiet)) { break }
+}
+schtasks /delete /tn $task /f | Out-Null
+if (Test-Path $out) { Get-Content $out | Select-String 'RENDERER=' } else { 'RENDERER=none (the desktop-session task wrote no output)' }
 PSEOF
 )
     ENC=$(printf '%s' "$PS" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
