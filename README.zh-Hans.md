@@ -45,7 +45,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 剪贴板 | macOS：文本、RTF、HTML、图像；Linux/Windows：文本和 PNG。通过 Vitrine 代理时，只有虚拟机窗口（或其无缝模式窗口）处于焦点时才把 Mac 剪贴板发给它，客户机也只能在此时或失去焦点后 2 秒内改写 Mac 剪贴板；密码管理器标为隐藏或临时的内容一律不共享。未由 Vitrine 安装代理的 VZ 客户机使用 VZ 的 SPICE 剪贴板，始终共享；Vitrine 装好代理后，下次从磁盘启动（而非从挂起恢复）时才移除 |
 | 将文件拖入虚拟机 | macOS 和 Windows 客户机；Linux 客户机接收文件仍在路线图中 |
 | 共享文件夹 | VZ 客户机使用 virtiofs；Windows 客户机使用 Samba |
-| GPU | macOS 客户机使用 Metal；Linux 和 Windows 使用 2D 显示，3D 仍在路线图中 |
+| GPU | macOS 客户机使用 Metal。QEMU 上的 Arm（aarch64）Linux 客户机可自行开启 3D：OpenGL（virgl）和 Vulkan（Venus），视频编码／解码不加速。Windows 的 3D（经 Neptune/DXMT 的 D3D11，不支持 D3D12）将随 3D 驱动程序安装程序一起推出。在设置中开启，或使用 `vitrinectl set --3d on`；首次启用时会下载运行环境（约 28 MB），更改时虚拟机必须先关机，且 3D 虚拟机无法挂起（关闭窗口时会关机，除非关闭动作设为“在后台保持运行”或“询问如何处理”；退出 Vitrine 时会关机）。3D 虚拟机以设置的分辨率启动；要让画面跟随窗口大小，请在客户机中安装 spice-vdagent。其他客户机使用 2D 显示 |
 | USB 直通 | QEMU 支持主机 USB；VZ 主机 USB 需要 macOS 27 和 Apple 的受限权限（entitlement） |
 | 客户机应用出现在 Mac 程序坞中 | 代理提供的应用目录和程序坞代理启动器 |
 | 虚拟机窗口状态栏 | 来自代理的客户机 CPU、内存、磁盘、运行时间和 IP；网线、剪贴板、显示分辨率自动调整、摄像头、蓝牙和 USB 的开关（显示 ▸ 显示状态栏，⌘/） |
@@ -210,8 +210,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - Windows x64 模拟：提升速度，并在更多主机／ISO 配置上重复验收；“一次安装”模板以及在主机上应用 install.wim 仍是可能的后续工作。
 - Windows：分辨率跟随窗口或无缝模式屏幕——自带的 viogpudo 驱动程序只提供一组固定的标准模式（640×480 … 5120×2160），因此任意尺寸需要支持自定义模式的驱动程序，或在代理端选择最接近的模式；比 USB 大容量存储更快的安装介质；在开启安全启动的情况下进行 Windows 验收运行。
 - Arm 客户机的安全启动（Homebrew 的 QEMU 未附带支持安全启动的 Arm 固件），以及已填充的吊销列表（dbx；目前为空）。
-- Linux 3D 加速：QEMU＋virglrenderer/ANGLE 子进程或 libkrun Venus——[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)。
-- Windows 3D 加速：基于 Metal 的 OpenGL 驱动程序，让 Windows 客户机中的 CAD、GIS 等应用程序不必退回 2D 显示。
+- 把 Virtualization.framework 的 Linux 虚拟机转换为 QEMU，让现有的 Linux 虚拟机也能使用 3D 加速（[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)）。
 - 在 M4 及更新的 Mac 上，让 Linux 和 Windows 客户机使用 Apple 的 Scalable Matrix Extension（SME），用于本地 AI 推理等大量矩阵运算。Virtualization.framework 和 QEMU 能否提供，仍待确认。
 - 无缝模式下的客户机菜单栏；从客户机向主机拖动文件。
 - 网络：在更多 Mac 上通过已安装的 root 辅助程序进行桥接运行；无头 Linux 代理模式，让没有 X 的服务器也能报告其地址。

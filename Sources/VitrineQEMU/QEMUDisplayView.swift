@@ -2,9 +2,9 @@ import AppKit
 import QuartzCore
 import VitrineAgentHost
 
-/// Shows a QEMU guest's VNC framebuffer (IOSurface-backed, aspect-fit) and forwards input.
+/// Shows a QEMU guest's display (VNC framebuffer or SPICE scanout) (IOSurface-backed, aspect-fit) and forwards input.
 public final class QEMUDisplayView: NSView {
-    private let rfb: RFBClient
+    private let display: GuestDisplayConnection
     private let imageLayer = CALayer()
     private var buttons: UInt8 = 0
     private var scrollAccumulator = CGPoint.zero
@@ -21,8 +21,8 @@ public final class QEMUDisplayView: NSView {
     private var modifierSync = ModifierSync()
     private var resizeWork: DispatchWorkItem?
 
-    public init(rfb: RFBClient) {
-        self.rfb = rfb
+    public init(display: GuestDisplayConnection) {
+        self.display = display
         super.init(frame: .zero)
         wantsLayer = true
         layer = CALayer()
@@ -30,8 +30,8 @@ public final class QEMUDisplayView: NSView {
         imageLayer.contentsGravity = .resizeAspect
         imageLayer.magnificationFilter = .linear
         layer?.addSublayer(imageLayer)
-        rfb.onFrame = { [weak self] _ in self?.refresh() }
-        rfb.onResize = { [weak self] _, _ in self?.needsLayout = true; self?.refresh() }
+        display.onFrame = { [weak self] _ in self?.refresh() }
+        display.onResize = { [weak self] _, _ in self?.needsLayout = true; self?.refresh() }
         refresh() // reattaching to a running VM: show the current screen right away
     }
 
@@ -50,19 +50,21 @@ public final class QEMUDisplayView: NSView {
 
     /// Debounced: live window resizing would otherwise flood the guest with mode changes.
     private func scheduleGuestResize() {
-        guard autoResize, rfb.supportsResize, let scale = window?.backingScaleFactor, bounds.width >= 320 else { return }
+        guard autoResize, display.supportsResize, let scale = window?.backingScaleFactor, bounds.width >= 320 else { return }
         let w = Int(bounds.width * scale) & ~7, h = Int(bounds.height * scale) & ~1
-        guard w != rfb.width || h != rfb.height else { return }
+        guard w != display.width || h != display.height else { return }
         resizeWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.rfb.requestDesktopSize(width: w, height: h) }
+        let work = DispatchWorkItem { [weak self] in self?.display.requestDesktopSize(width: w, height: h) }
         resizeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
     private func refresh() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        let surface = rfb.currentSurface
-        if imageLayer.contents as AnyObject? !== surface {
+        let surface = display.currentSurface
+        if surface == nil {
+            // Nothing to show yet (or a stale callback): keep what is on screen.
+        } else if imageLayer.contents as AnyObject? !== surface {
             imageLayer.contents = surface
         } else if imageLayer.responds(to: Selector(("setContentsChanged"))) {
             imageLayer.perform(Selector(("setContentsChanged")))
@@ -75,7 +77,7 @@ public final class QEMUDisplayView: NSView {
     /// Maps a view point to framebuffer pixels, accounting for aspect-fit letterboxing.
     private func guestPoint(_ event: NSEvent) -> (Int, Int) {
         let p = convert(event.locationInWindow, from: nil)
-        let fw = CGFloat(max(rfb.width, 1)), fh = CGFloat(max(rfb.height, 1))
+        let fw = CGFloat(max(display.width, 1)), fh = CGFloat(max(display.height, 1))
         let scale = min(bounds.width / fw, bounds.height / fh)
         let ox = (bounds.width - fw * scale) / 2, oy = (bounds.height - fh * scale) / 2
         let x = (p.x - ox) / scale
@@ -83,7 +85,7 @@ public final class QEMUDisplayView: NSView {
         return (Int(x.rounded()), Int(y.rounded()))
     }
 
-    private func sendPointer(_ e: NSEvent) { let (x, y) = guestPoint(e); rfb.pointer(x: x, y: y, buttons: buttons) }
+    private func sendPointer(_ e: NSEvent) { let (x, y) = guestPoint(e); display.pointer(x: x, y: y, buttons: buttons) }
 
     public override func mouseMoved(with e: NSEvent) { sendPointer(e) }
     public override func mouseDragged(with e: NSEvent) { sendPointer(e) }
@@ -102,8 +104,8 @@ public final class QEMUDisplayView: NSView {
         scrollAccumulator.y += e.scrollingDeltaY
         let (x, y) = guestPoint(e)
         func click(_ bit: UInt8) {
-            rfb.pointer(x: x, y: y, buttons: buttons | bit)
-            rfb.pointer(x: x, y: y, buttons: buttons)
+            display.pointer(x: x, y: y, buttons: buttons | bit)
+            display.pointer(x: x, y: y, buttons: buttons)
         }
         while scrollAccumulator.y >= step { click(8); scrollAccumulator.y -= step }
         while scrollAccumulator.y <= -step { click(16); scrollAccumulator.y += step }
@@ -162,11 +164,11 @@ public final class QEMUDisplayView: NSView {
     /// Releases every key and button the guest believes is held (e.g. ⌘ held while ⌘-Tabbing away).
     private func releaseAllInput() {
         for code in heldKeys {
-            rfb.key(macKeyCode: code, down: false, keysym: XTScancodes.keysym(macKeyCode: code, characters: ""))
+            display.key(macKeyCode: code, down: false, keysym: XTScancodes.keysym(macKeyCode: code, characters: ""))
         }
         heldKeys.removeAll()
         modifierSync = ModifierSync()
-        if buttons != 0 { buttons = 0; rfb.pointer(x: 0, y: 0, buttons: 0) }
+        if buttons != 0 { buttons = 0; display.pointer(x: 0, y: 0, buttons: 0) }
     }
     public override func performKeyEquivalent(with e: NSEvent) -> Bool {
         guard window?.firstResponder === self, e.type == .keyDown else { return false }
@@ -191,6 +193,6 @@ public final class QEMUDisplayView: NSView {
 
     private func send(_ code: UInt16, down: Bool, characters: String) {
         if down { heldKeys.insert(code) } else { heldKeys.remove(code) }
-        rfb.key(macKeyCode: code, down: down, keysym: XTScancodes.keysym(macKeyCode: code, characters: characters))
+        display.key(macKeyCode: code, down: down, keysym: XTScancodes.keysym(macKeyCode: code, characters: characters))
     }
 }

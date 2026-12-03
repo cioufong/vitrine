@@ -63,6 +63,45 @@ public struct VMConfig: Codable, Equatable, Sendable {
     public var effectiveBackend: Backend { backend ?? .vz }
     public var effectiveArchitecture: Architecture { architecture ?? .aarch64 }
 
+    /// Why `display.acceleration3D` can't be on for a VM. `message` is English, for the CLI, logs and
+    /// validation errors; the app shows a translated sentence per case.
+    public enum Acceleration3DUnavailability: Equatable, Sendable, CaseIterable {
+        case macOSGuest, x86Guest, needsQEMU, windowsNotYet, windowsSetup, windowsBasicDisplay
+
+        public var message: String {
+            switch self {
+            case .macOSGuest: "macOS guests already have Metal acceleration"
+            case .x86Guest: "3D acceleration needs an Arm (aarch64) guest"
+            case .needsQEMU: "3D needs the QEMU backend; create the VM on QEMU"
+            case .windowsNotYet: "Windows 3D acceleration arrives with the 3D driver installer."
+            case .windowsSetup: "turn 3D on after Windows setup has finished"
+            case .windowsBasicDisplay: "turn off Basic display after installing the virtio drivers"
+            }
+        }
+    }
+
+    /// Developer override for Windows 3D until the driver installer ships: `VITRINE_3D_WINDOWS=1`.
+    public static var windows3DEnabled: Bool { ProcessInfo.processInfo.environment["VITRINE_3D_WINDOWS"] == "1" }
+
+    /// Why `display.acceleration3D` can't be on for this VM, or nil when it may be.
+    public var acceleration3DUnavailability: Acceleration3DUnavailability? {
+        acceleration3DUnavailability(windows3D: Self.windows3DEnabled)
+    }
+
+    /// `windows3D`: whether Windows guests may have 3D at all (see `windows3DEnabled`).
+    public func acceleration3DUnavailability(windows3D: Bool) -> Acceleration3DUnavailability? {
+        if guestOS == .macOS { return .macOSGuest }
+        if effectiveArchitecture == .x86_64 { return .x86Guest }
+        if guestOS == .linux && effectiveBackend != .qemu { return .needsQEMU }
+        if guestOS == .windows && !windows3D { return .windowsNotYet }
+        if guestOS == .windows && installMedia != nil { return .windowsSetup }
+        if guestOS == .windows && display.basicFramebuffer { return .windowsBasicDisplay }
+        return nil
+    }
+
+    /// `acceleration3DUnavailability` in English, or nil when 3D may be on.
+    public var acceleration3DUnavailableReason: String? { acceleration3DUnavailability?.message }
+
     public struct DiskConfig: Codable, Equatable, Sendable {
         public var path: String
         public var readOnly: Bool = false
@@ -226,6 +265,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
         /// which shows nothing until the guest has the viogpudo driver. Set for imported Windows
         /// guests; fixed resolution, so turn it off once the guest has the driver.
         public var basicFramebuffer: Bool = false
+        /// 3D acceleration (virtio-gpu-gl on the self-built QEMU). See `VMConfig.acceleration3DUnavailableReason`.
+        public var acceleration3D: Bool = false
         /// What an importer tells the user after turning `basicFramebuffer` on.
         public static let basicFramebufferImportNote = "Windows starts on a basic display at a fixed resolution and, on Arm, without network, since Vitrine's display and its network adapter on Arm need virtio drivers the guest may not have; attach the driver disc (Configuration ▸ Hard Disk, or `vitrinectl drivers`) and run install.cmd from it in Windows, then turn off Basic display under Configuration ▸ Graphics"
         public init() {}
@@ -406,6 +447,9 @@ public extension VMConfig {
         }
         if display.widthPixels < 640 || display.heightPixels < 480 {
             throw VitrineError.invalidConfig("display must be at least 640×480")
+        }
+        if display.acceleration3D, let reason = acceleration3DUnavailableReason {
+            throw VitrineError.invalidConfig(reason)
         }
         if let account {
             if !account.username.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." })
@@ -606,6 +650,7 @@ extension VMConfig.DisplayConfig {
         pixelsPerInch = try c.decode(.pixelsPerInch, default: pixelsPerInch)
         autoResize = try c.decode(.autoResize, default: autoResize)
         basicFramebuffer = try c.decode(.basicFramebuffer, default: basicFramebuffer)
+        acceleration3D = try c.decode(.acceleration3D, default: acceleration3D)
     }
 }
 

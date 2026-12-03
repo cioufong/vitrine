@@ -1,9 +1,28 @@
 # Linux guest 3D acceleration — roadmap (phase 2)
 
-Status 2026-10: Virtualization.framework gives Linux guests 2D virtio-gpu only. Every working macOS-host
+Status 2026-12: **shipped (Path 1).** Linux guests on the QEMU backend get virgl OpenGL and Venus Vulkan
+through the downloaded 3D runtime and a Swift SPICE GL client. Windows 3D (D3D11 through
+Neptune/DXMT) is coming: it arrives with the 3D driver installer, and until then Windows VMs can't turn
+3D on (developers can with `VITRINE_3D_WINDOWS=1`); the spike measured it, see
+[verification.md](verification.md). Verified on a Debian 13 guest by `scripts/smoke-3d.sh`, see
+[verification.md](verification.md). Still open: converting an existing Virtualization.framework Linux VM
+to QEMU, suspend/resume of 3D VMs (virgl isn't migratable), D3D12, and video encode/decode.
+Virtualization.framework itself still gives Linux guests 2D virtio-gpu only. Every working macOS-host
 3D path depends on unmerged forks; pin exact commits.
 
 ## Path 1 — accelerated desktop (GL): UTM-fork QEMU as a child process
+
+**2026-12: this is the shipped implementation** — see the design,
+[`superpowers/specs/2026-12-02-3d-acceleration-design.md`](superpowers/specs/2026-12-02-3d-acceleration-design.md).
+The runtime (QEMU, virglrenderer, libepoxy, ANGLE, MoltenVK, DXMT) is built and packaged by
+`scripts/build-3d-runtime.sh` at the commits in `scripts/3d-runtime.lock`, checked by
+`scripts/tests/3d-runtime-check.sh`, and downloaded on demand. virglrenderer and QEMU carry Vitrine
+patches on top of their locked sources (`scripts/patches/virglrenderer/` and `scripts/patches/qemu/`,
+shipped in the archive under `share/patches/`): without EGL (`gl=core`) virglrenderer imports
+Venus/Neptune shared-memory blobs as shadowed textures instead of failing, and QEMU shows such a blob
+when the guest page-flips to it (a fullscreen Vulkan window) through that texture, refreshed at each
+flip. The notes below are the original research.
+
 - Stack: `utmapp/qemu` (utm-edition, 10.0.x, GPL — separate process only), virglrenderer `macos-next` (MIT),
   libepoxy `macos-venus` (MIT), ANGLE Metal backend (BSD-3), MoltenVK (Apache-2.0) or KosmicKrisp (MIT).
 - Display hand-off: QEMU renders through ANGLE into an IOSurface-backed pbuffer and sends its IOSurfaceID

@@ -246,6 +246,8 @@ struct VMActionsMenu: View {
             Button("Show Window") { openWindow(id: "vm", value: bundle.url.path) }
             Button(controller.state == .paused ? "Resume" : "Pause") { model.togglePause(bundle) }
             Button("Suspend") { model.suspend(bundle) }
+                .disabled(controller.suspendUnsupportedReason != nil)
+                .help(controller.suspendUnsupportedReason == nil ? "" : String(localized: "VMs with 3D acceleration can't be suspended. Shut the VM down instead."))
             Button("Shut Down") { model.stop(bundle) }
             Button("Restart") { model.restart(bundle) }
             Button("Force Stop") { model.stop(bundle, force: true) }

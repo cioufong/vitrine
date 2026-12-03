@@ -1,0 +1,81 @@
+From f94fe99cb754a44137c5b09bb765008f9bad6404 Mon Sep 17 00:00:00 2001
+From: Vitrine <noreply@vitrine.invalid>
+Date: Wed, 2 Dec 2026 17:39:59 +0800
+Subject: [PATCH] vrend: refresh a shadowed blob when its info is asked for
+
+A blob shadowed from shared memory (see the previous change) is
+refreshed when a command buffer reads it.  A blob that the guest scans
+out directly, by page-flipping to it, is never read by a command
+buffer, so without EGL a fullscreen Vulkan application that the X
+server flips to showed a frozen frame.
+
+The display asks for the blob's texture with
+virgl_renderer_resource_get_info each time the guest flips to it (and,
+with a matching QEMU change, each time it flushes it).  Copy the shared
+memory into the shadow there: switch to ctx0, refresh, and glFlush so
+that the display's context, which shares the texture, reads the new
+contents.  Resources that are not shadowed (every resource with EGL)
+are not touched.
+---
+ src/virglrenderer.c        |  3 +++
+ src/vrend/vrend_renderer.c | 19 +++++++++++++++++++
+ src/vrend/vrend_renderer.h |  2 ++
+ 3 files changed, 24 insertions(+)
+
+diff --git a/src/virglrenderer.c b/src/virglrenderer.c
+index 09c204c..c4ee0fd 100644
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -520,6 +520,9 @@ static int virgl_renderer_resource_get_info_common(int res_handle,
+ 
+    vrend_renderer_resource_get_info(res->pipe_resource,
+                                     (struct vrend_renderer_resource_info *)info);
++   /* A display asking for the texture of a blob shadowed from shared memory
++    * (no EGL) is about to show it: bring the shadow up to date. */
++   vrend_renderer_resource_refresh_shadow(res->pipe_resource);
+ 
+ #ifdef WIN32
+    if (type && handle) {
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 674958f..84b7ee9 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -13855,6 +13855,25 @@ void vrend_context_set_debug_flags(struct vrend_context *ctx, const char *flagst
+    }
+ }
+ 
++/*
++ * A shadowed blob that the guest scans out directly (a page flip) is never
++ * sampled by a command buffer, so nothing above refreshes it.  The display
++ * asks for its texture each time the guest flips to it or flushes it
++ * (virgl_renderer_resource_get_info), outside any command buffer: copy the
++ * shared memory then, in ctx0, and flush so that the display's context,
++ * which shares the texture, reads the new contents.
++ */
++void vrend_renderer_resource_refresh_shadow(struct pipe_resource *pres)
++{
++   struct vrend_resource *res = (struct vrend_resource *)pres;
++
++   if (!res || !has_bit(res->storage_bits, VREND_STORAGE_SHM_SHADOW))
++      return;
++   vrend_renderer_force_ctx_0();
++   vrend_shm_shadow_refresh(res, true);
++   glFlush();
++}
++
+ void vrend_renderer_resource_get_info(struct pipe_resource *pres,
+                                       struct vrend_renderer_resource_info *info)
+ {
+diff --git a/src/vrend/vrend_renderer.h b/src/vrend/vrend_renderer.h
+index b0de791..8488b3e 100644
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -586,6 +586,8 @@ struct vrend_blit_info {
+    bool needs_manual_srgb_encode;
+ };
+ 
++void vrend_renderer_resource_refresh_shadow(struct pipe_resource *pres);
++
+ void vrend_renderer_resource_get_info(struct pipe_resource *pres,
+                                       struct vrend_renderer_resource_info *info);
+ 

@@ -3,6 +3,7 @@ import Virtualization
 import VitrineCore
 import VitrineAgentProtocol
 import VitrineAgentHost
+import VitrineQEMU
 
 /// Screenshots, typing and clicks for Virtualization.framework guests, requested over the control
 /// socket (`vitrinectl screenshot|keys|click`, the MCP server). Input goes through the display view
@@ -13,8 +14,8 @@ extension VirtualMachineController {
         // The client gives up after `automationTimeout`; finish (or refuse) input before then.
         let deadline = Date().addingTimeInterval(VMControl.automationTimeout - 2)
         guard state == .running else { throw VitrineError.invalidConfig("\(bundle.name) isn't running") }
-        guard qemu == nil else {
-            throw VitrineError.unsupported("QEMU guests are driven over QMP (vitrinectl talks to QEMU directly)")
+        if let qemu {
+            return try await handleQEMUDisplayRequest(request, qemu: qemu, deadline: deadline)
         }
         switch request.op {
         case .screenshot:
@@ -63,6 +64,52 @@ extension VirtualMachineController {
         default:
             throw VitrineError.unsupported("not an automation request")
         }
+    }
+
+    /// A QEMU guest's screenshot or resize, for a 3D VM only: this process holds its one SPICE
+    /// connection. Keys and clicks still go over QMP from `vitrinectl` (`input-send-event` works with
+    /// any display), as do VNC VMs' screenshots (`screendump`). Whether this run is 3D is decided by
+    /// the config it was started with, not the saved one.
+    private func handleQEMUDisplayRequest(_ request: VMControl.Request, qemu: QEMUMachine, deadline: Date) async throws -> VMControl.Response {
+        guard qemu.config.display.acceleration3D, request.op == .screenshot || request.op == .displaySize else {
+            throw VitrineError.unsupported("QEMU guests are driven over QMP (vitrinectl talks to QEMU directly)")
+        }
+        guard let display = qemu.display else { throw VitrineError.unsupported("\(bundle.name)'s display isn't connected") }
+        if request.op == .screenshot {
+            guard let path = request.paths?.first else { throw VitrineError.invalidConfig("no output path") }
+            let (w, h) = try await QEMUOwnerDisplay.screenshot(display, to: URL(fileURLWithPath: path))
+            return VMControl.Response(ok: true, width: w, height: h)
+        }
+        guard let w = request.width, let h = request.height else { throw VitrineError.invalidConfig("displaySize needs width and height") }
+        let (nw, nh) = try await resizeQEMU3DDisplay(display, width: w, height: h, deadline: deadline)
+        return VMControl.Response(ok: true, width: nw, height: nh)
+    }
+
+    /// Resizes this VM's QEMU display and returns its size afterwards: a 3D VM's through its own
+    /// SPICE connection (see `QEMUOwnerDisplay.resize`), a VNC VM's through a second VNC connection.
+    /// Failures are written to the VM's log too.
+    public func resizeQEMUDisplay(width: Int, height: Int) async throws -> (Int, Int) {
+        do {
+            guard state == .running, let qemu else { throw VitrineError.invalidConfig("\(bundle.name) isn't running") }
+            guard qemu.config.display.acceleration3D else {
+                return try await QEMUMachine.setDisplaySize(bundle: bundle, width: width, height: height)
+            }
+            guard let display = qemu.display else { throw VitrineError.unsupported("\(bundle.name)'s display isn't connected") }
+            return try await resizeQEMU3DDisplay(display, width: width, height: height,
+                                                 deadline: Date().addingTimeInterval(VMControl.automationTimeout - 2))
+        } catch {
+            log.write("display resize to \(width)x\(height) failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    /// One resize at a time, queued with the display input: each waits for the guest's answer.
+    private func resizeQEMU3DDisplay(_ display: GuestDisplayConnection, width: Int, height: Int, deadline: Date) async throws -> (Int, Int) {
+        var size = (0, 0)
+        try await automationInput.run(until: deadline) {
+            size = try await QEMUOwnerDisplay.resize(display, width: width, height: height)
+        }
+        return size
     }
 
     /// Types `request.text` through the guest agent (both backends). The agent injects it as text,
@@ -155,6 +202,61 @@ extension VirtualMachineController {
         let sink = DisplaySink(virtualMachine: vm, screen: screen)
         automationSink = sink
         return sink.view
+    }
+}
+
+/// Screenshots and resizes of a QEMU display by the process holding its connection (for a 3D VM,
+/// the only SPICE client spice-server allows: QMP `screendump` is black in GL mode).
+@MainActor
+enum QEMUOwnerDisplay {
+    /// How long a resize waits for the guest to change its display.
+    nonisolated static let resizeTimeout: TimeInterval = 10
+
+    /// Writes the display as PNG; a display that has just started gets a moment for its first frame.
+    static func screenshot(_ display: GuestDisplayConnection, to url: URL, attempts: Int = 30,
+                           retryInterval: UInt64 = 100_000_000) async throws -> (Int, Int) {
+        for attempt in 0..<attempts {
+            do { return try display.writePNG(to: url) } catch where attempt < attempts - 1 {
+                try? await Task.sleep(nanoseconds: retryInterval)
+            }
+        }
+        throw VitrineError.unsupported("the guest display has no frame yet")
+    }
+
+    /// Asks the guest for `width`×`height` and waits up to `timeout` for its display to take that
+    /// size (what `onResize` reports; polled, as the window's view owns that callback). A guest that
+    /// settles on another size instead: that size, if it changed by the deadline (never 0x0).
+    /// SPICE passes the request on through the guest agent only (spice-vdagent; Windows guests have
+    /// none yet) and keeps it until one connects. So a request that times out is withdrawn by asking
+    /// for the size the display kept, and so is a request for the current size sent, not skipped:
+    /// either replaces an earlier pending one, which an agent starting later would otherwise apply.
+    static func resize(_ display: GuestDisplayConnection, width: Int, height: Int,
+                       timeout: TimeInterval = resizeTimeout) async throws -> (Int, Int) {
+        guard width > 0, height > 0 else { throw VitrineError.invalidConfig("\(width)x\(height) isn't a display size") }
+        let start = (display.width, display.height)
+        guard display.supportsResize else { throw VitrineError.unsupported("this VM's display can't be resized") }
+        display.requestDesktopSize(width: width, height: height)
+        if start == (width, height) { return start }
+        let deadline = Date().addingTimeInterval(timeout)
+        do {
+            while Date() < deadline {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                if (display.width, display.height) == (width, height) { return (width, height) }
+            }
+        } catch {
+            withdraw(display, keeping: start)
+            throw error
+        }
+        let now = (display.width, display.height)
+        if now != start, now.0 > 0, now.1 > 0 { return now }
+        withdraw(display, keeping: start)
+        throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): resizing a 3D VM needs spice-vdagent running in a Linux guest (Windows guests: not yet supported)")
+    }
+
+    /// Replaces a request still pending in the client with the size the display has (a 0x0 display
+    /// has none to ask for; the client ignores such a request).
+    private static func withdraw(_ display: GuestDisplayConnection, keeping size: (Int, Int)) {
+        if size.0 > 0, size.1 > 0 { display.requestDesktopSize(width: size.0, height: size.1) }
     }
 }
 

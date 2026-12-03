@@ -1,0 +1,15 @@
+# Pinned sources of the 3D runtime (scripts/build-3d-runtime.sh).
+# Columns: name  repository  commit  [variable prefix in UTM's patches/sources]
+# The UTM commit decides every other pin: its scripts/build_dependencies.sh builds the forks below at
+# the commits listed in its patches/sources, and the build script checks that they match this file.
+# QEMU is UTM's release tarball v10.0.12-utm; the commit is that tag's target in utmapp/qemu.
+# Tarball dependencies (glib, pixman, spice-server, libslirp, libusb, usbredir, ...) are pinned by
+# version in patches/sources at the UTM commit.
+utm             https://github.com/utmapp/UTM.git               3d4b8d8cb1ce93a8b1a9610695c12487685f0c15
+qemu            https://github.com/utmapp/qemu.git              6601422e1fff2da1376faafb1e4c2c5cdb2d8003
+virglrenderer   https://github.com/utmapp/virglrenderer.git     dd0652b13e589c4c124ea79123a3adcd85173f4f  VIRGLRENDERER
+libepoxy        https://github.com/utmapp/libepoxy.git          bf98587477fe68d07b93319ece7b40a7d0e2eabe  EPOXY
+angle           https://github.com/utmapp/WebKit.git            ed78ab6e1a37f4f11583a0bd038f22ec91f3ff10  WEBKIT
+moltenvk        https://github.com/utmapp/MoltenVK.git          b5680e33d7dca891667adea0b4c35ffe905d1a66  MOLTENVK
+vulkan-loader   https://github.com/osy/Vulkan-Loader.git        6df86907be582927507637f3f6003ea58bc34517  VULKAN_LOADER
+dxmt            https://github.com/utmapp/dxmt.git              1fe2e752c98207518a99c9322482f63ebb9f0232  DXMT

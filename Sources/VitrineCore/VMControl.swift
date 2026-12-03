@@ -21,6 +21,9 @@ public enum VMControl {
             case stop, suspend, forceStop
             case ping, usbList, usbAttach, usbDetach, reloadShares, dropFiles, screenshot, keys, pointer, sample, text
             case requestPermissions
+            /// displaySize: resize a QEMU 3D VM's display through its owner (`width`, `height`); the
+            /// response has the size after the change.
+            case displaySize
         }
         public var op: Op
         public var portForward: VMConfig.PortForward?

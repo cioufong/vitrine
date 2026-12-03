@@ -6,7 +6,8 @@ import VitrineQEMU
 
 /// Screenshots, typing and clicks for any running VM, as `vitrinectl screenshot|keys|click` and the
 /// MCP server need them. QEMU guests are driven over the tools QMP socket (works whichever process
-/// owns the VM); Virtualization.framework guests through their owner's control socket.
+/// owns the VM); Virtualization.framework guests through their owner's control socket. A 3D QEMU
+/// VM's display is seen only through its owner too (`usesOwnerDisplay`).
 enum VMAutomation {
     struct Size { var width: Int; var height: Int }
 
@@ -23,6 +24,25 @@ enum VMAutomation {
 
     static func isQEMU(_ b: VMBundle) -> Bool {
         FileManager.default.fileExists(atPath: QEMUSockets(directory: b.socketDirectory).qmpTools.path)
+    }
+
+    /// A running 3D VM's display is the owner's: spice-server serves one client and evicts the
+    /// previous one, so nothing else may connect to it, and QMP `screendump` is black in GL mode.
+    /// Its screenshots and display size come over the control socket; keys and clicks still go
+    /// over QMP. Told by the run's `spice.sock` (startup removes both display sockets), not the
+    /// saved config, which may have been switched to 3D while a VNC run goes on.
+    static func usesOwnerDisplay(_ b: VMBundle) -> Bool {
+        FileManager.default.fileExists(atPath: QEMUSockets(directory: b.socketDirectory).spice.path)
+    }
+
+    /// The display size of a VM whose display is its owner's (`usesOwnerDisplay`), from a screenshot
+    /// the owner takes.
+    static func ownerDisplaySize(_ b: VMBundle) throws -> Size {
+        let probe = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-size-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: probe) }
+        let r = try control(b, .init(op: .screenshot, paths: [probe.path]))
+        guard let w = r.width, let h = r.height, w > 0, h > 0 else { throw VitrineError.backend("couldn't read the display size") }
+        return Size(width: w, height: h)
     }
 
     /// Holds the VM's input lock (see `withQMP`) while `body` runs.
@@ -51,7 +71,7 @@ enum VMAutomation {
     @discardableResult
     static func screenshot(_ b: VMBundle, to url: URL) throws -> Size {
         try requireRunning(b)
-        if let size = try withQMP(b, { q -> Size in
+        if !usesOwnerDisplay(b), let size = try withQMP(b, { q -> Size in
             _ = try q.execute("screendump", arguments: ["filename": url.path, "format": "png"])
             guard let size = pngSize(url) else { throw VitrineError.backend("QEMU wrote no screenshot") }
             return size
@@ -120,17 +140,14 @@ enum VMAutomation {
     static func pointer(_ b: VMBundle, x: Int, y: Int, button: String?, clicks: Int) throws {
         try requireRunning(b)
         if let button, !["left", "right"].contains(button) { throw VitrineError.invalidConfig("button must be left or right") }
-        if try withQMP(b, { try qemuPointer($0, x: x, y: y, button: button, clicks: clicks) }) == nil {
+        if try withQMP(b, { try qemuPointer($0, b, x: x, y: y, button: button, clicks: clicks) }) == nil {
             _ = try control(b, .init(op: .pointer, x: x, y: y, button: button, clicks: clicks))
         }
     }
 
-    private static func qemuPointer(_ q: QMPClient, x: Int, y: Int, button: String?, clicks: Int) throws {
+    private static func qemuPointer(_ q: QMPClient, _ b: VMBundle, x: Int, y: Int, button: String?, clicks: Int) throws {
         // QEMU's USB tablet takes absolute positions 0…32767 across the display, so its size is needed.
-        let probe = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-size-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: probe) }
-        _ = try q.execute("screendump", arguments: ["filename": probe.path, "format": "png"])
-        guard let size = pngSize(probe), size.width > 0, size.height > 0 else { throw VitrineError.backend("couldn't read the display size") }
+        let size = try usesOwnerDisplay(b) ? ownerDisplaySize(b) : screendumpSize(q)
         guard x >= 0, y >= 0, x < size.width, y < size.height else {
             throw VitrineError.invalidConfig("(\(x), \(y)) is outside the \(size.width)×\(size.height) display")
         }
@@ -147,6 +164,14 @@ enum VMAutomation {
             _ = try q.execute("input-send-event", arguments: ["events": [["type": "btn", "data": ["down": false, "button": button]]]])
             usleep(60_000)
         }
+    }
+
+    private static func screendumpSize(_ q: QMPClient) throws -> Size {
+        let probe = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-size-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: probe) }
+        _ = try q.execute("screendump", arguments: ["filename": probe.path, "format": "png"])
+        guard let size = pngSize(probe), size.width > 0, size.height > 0 else { throw VitrineError.backend("couldn't read the display size") }
+        return size
     }
 
     static func pngSize(_ url: URL) -> Size? {

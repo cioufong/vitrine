@@ -37,8 +37,8 @@ private struct VMWindowContent: View {
             }
             ZStack {
                 Color.black
-                if let q = controller.qemu, let rfb = q.rfb, running {
-                    QEMUDisplayRepresentable(rfb: rfb, swapCommandOption: controller.config.features.swapCommandOption,
+                if let q = controller.qemu, let display = q.display, running {
+                    QEMUDisplayRepresentable(display: display, swapCommandOption: controller.config.features.swapCommandOption,
                                              pixelPerfect: controller.config.features.pixelPerfectScaling)
                     if controller.state == .paused { PausedOverlay { model.togglePause(bundle) } }
                 } else if let vm = controller.virtualMachine, running {
@@ -82,6 +82,8 @@ private struct VMWindowContent: View {
                     .disabled(controller.agent?.guestHello == nil || !controller.config.features.coherence)
                     Menu {
                         Button("Suspend") { model.suspend(bundle) }
+                            .disabled(controller.suspendUnsupportedReason != nil)
+                            .help(controller.suspendUnsupportedReason == nil ? "" : String(localized: "VMs with 3D acceleration can't be suspended. Shut the VM down instead."))
                         Button("Shut Down") { model.stop(bundle) }
                         Button("Restart") { model.restart(bundle) }
                         Divider()
@@ -260,11 +262,11 @@ final class FileDropContainer<Content: NSView>: NSView {
 }
 
 struct QEMUDisplayRepresentable: NSViewRepresentable {
-    let rfb: RFBClient
+    let display: GuestDisplayConnection
     var swapCommandOption = false
     var pixelPerfect = false
     func makeNSView(context: Context) -> QEMUDisplayView {
-        let v = QEMUDisplayView(rfb: rfb)
+        let v = QEMUDisplayView(display: display)
         updateNSView(v, context: context)
         DispatchQueue.main.async { v.window?.makeFirstResponder(v) }
         return v
