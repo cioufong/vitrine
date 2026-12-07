@@ -140,7 +140,7 @@ final class Windows3DDriverTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.deletingLastPathComponent().path)
-        XCTAssertEqual(leftovers.filter { !$0.hasPrefix(".") }, [], "\(leftovers)")
+        XCTAssertEqual(leftovers, [], "the .part and .tmp are removed too")
     }
 }
 

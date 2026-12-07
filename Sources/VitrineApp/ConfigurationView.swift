@@ -300,7 +300,11 @@ private struct HardwarePane: View {
             .listStyle(.sidebar)
             .frame(width: 190)
             Divider()
-            Form { detail }.formStyle(.grouped).disabled(locked && !item.isLive)
+            Form {
+                detail.disabled(locked && !item.isLive)
+                // Not under the lock above: installing the driver needs the VM running.
+                if item == .graphics { windows3DDriverSection }
+            }.formStyle(.grouped)
         }
         .task(id: controller.state) {
             let b = bundle
@@ -384,7 +388,6 @@ private struct HardwarePane: View {
                                : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
             }
             acceleration3DSection
-            windows3DDriverSection
         case .input:
             Section("Pointing") {
                 if controller.config.guestOS == .macOS {
@@ -529,7 +532,8 @@ private struct HardwarePane: View {
         }
     }
 
-    /// Outside the 3D section, which is locked while the VM runs: installing needs it running.
+    /// Outside the 3D section and the pane's lock (see `body`), which apply while the VM runs:
+    /// installing needs it running.
     @ViewBuilder private var windows3DDriverSection: some View {
         let state = windows3DDriverButtonState(config: controller.config, state: controller.state, runsElsewhere: runsElsewhere)
         if state.shown {
