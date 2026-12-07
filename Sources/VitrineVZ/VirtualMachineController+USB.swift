@@ -126,13 +126,15 @@ extension VirtualMachineController {
                 return VMControl.Response(ok: false, error: "\(bundle.name)'s guest agent isn't connected (it runs once a user is logged in)")
             }
             // ok with a note: nothing to ask for.
-            guard agentLacksPermissions else {
-                return VMControl.Response(ok: true, error: "Vitrine Agent already has Screen Recording and Accessibility")
+            guard agentLacksPermissions || agentLacksFullDiskAccess else {
+                return VMControl.Response(ok: true, error: "Vitrine Agent already has the permissions it can ask for")
             }
             guard requestAgentPermissions() else {
                 return VMControl.Response(ok: false, error: "the agent in \(bundle.name) is too old to ask; update it with `vitrinectl agent install \(bundle.name)`")
             }
             return VMControl.Response(ok: true)
+        case .exec, .pushFile, .pullFile:
+            return await handleRemote(request)
         case .usbList:
             return VMControl.Response(ok: true, usb: usbAttachments)
         case .usbAttach:

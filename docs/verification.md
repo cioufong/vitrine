@@ -41,6 +41,36 @@ SPICE zero-copy display about 395 frames/s at 1280×800. Windows 11 Arm: D3D11 t
 rendered correctly, a fill-rate test ran at 33 FPS on the GPU against about 1 FPS on WARP; D3D12 is
 unavailable and Vulkan drawing was not verified. Those Windows numbers are fill rate only.
 
+## Agent exec and file copy (2026-12-01)
+
+Host: MacBook Pro M1 Max, macOS 27.2.1. Guests made through MCP `create_vm` on this branch, agents
+0.4.0 reinstalled from 7c7cb6a, each VM run by a `vitrinectl run` of the same build. Every check went
+through `vitrinectl mcp` (`exec`, `push_file`, `pull_file`).
+
+| Check | Debian 13 (VZ) | Windows 11 Arm 26300.9457 zh-TW (QEMU, virtio-serial) | macOS 27.2 (VZ) |
+|---|---|---|---|
+| `exec` answers `via agent` with exit code, separate stdout/stderr | PASS | PASS | PASS |
+| `timeout` stops the command and its children (3 s) | PASS | PASS | PASS |
+| A background child doesn't hold the result | PASS (1.0 s) | PASS (1.1 s, `start /b`) | PASS (1.0 s) |
+| Push/pull a file with a CJK name and spaces, an empty file, a folder with an empty subfolder | PASS | PASS | PASS |
+| 100 MB push / pull | PASS (1.0 s / 1.2 s) | PASS (0.8 s / 0.9 s) | PASS (0.3 s / 0.4 s) |
+| Pushing a folder again merges into it | PASS | PASS | PASS |
+| Folder with a link to `/usr/bin/python3`: copied, link left out and listed | PASS | PASS | PASS |
+| Missing guest path: the agent's error, no SSH retry | PASS | PASS | PASS |
+| No `.vitrine-partial-*` left in the guest | PASS | PASS | PASS |
+| Agent stopped: `exec` goes over SSH | PASS | — | — |
+| Quoted program plus quoted argument (`"…\cmd.exe" /c "echo quoted ok"`) | N/A | PASS | N/A |
+| Runs elevated as the logged-on user | N/A | PASS (`ax-win\vitrine`, High Mandatory Level) | N/A |
+| Without Full Disk Access, `ls ~/Desktop` | N/A | N/A | known: times out, result carries the Full Disk Access hint |
+| Without Full Disk Access, push to / pull from `~/Desktop` | N/A | N/A | PASS (the agent itself isn't stopped by the prompt) |
+
+`swift test` at 7c7cb6a: 540 tests, 0 failures. `go vet` and `go test` (Linux agent) pass, as does
+`GOOS=windows go vet`.
+
+Not tested in this round: Full Disk Access granted (it is switched on by hand in the guest's System
+Settings); Coherence on during a 100 MB copy; a Windows agent started with `--tcp` (covered by tests
+only: it never sets `RemoteOps`); an owner too old for these operations (covered by tests only).
+
 ## 0.3.0 round (2026-11-13)
 
 Host: MacBook Pro M1 Max, macOS 27.2, QEMU 11.1.3. Imports were run on VMs written by the other
@@ -171,6 +201,10 @@ measured at a different moment of the host's load; treat everything within ±15%
 
 ## Known issues
 
+- **Windows `exec` output outside the console code page.** `echo 中文` prints `?? ??` on a zh-TW
+  guest (code page 437), through the agent and over SSH alike.
+- **Windows 11 ISOs that aren't en-US stop at Setup's language page.** The answer file names
+  `en-US`; two clicks on Next continue the unattended install (fix on `fix/windows-iso-locale`).
 - **Windows camera: agent hung once.** Right after the first camera install on win11-c the agent
   stopped answering 10 s after frames started; the stuck process could not be killed and the VM had
   to restart. Not reproduced in three later tries (idle 35 s, MediaCapture photo, camera on at boot).

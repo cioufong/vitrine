@@ -21,7 +21,7 @@ VMs
                                          Create a Linux VM (UEFI + installer ISO, or direct kernel boot)
   create-linux <name> --iso PATH --backend qemu [--arch x86_64]
                                          Linux on the QEMU backend (x86_64 = full emulation)
-  create-windows <name> --iso PATH [--arch x64] [--user NAME --password PW|--password-stdin] [--cpus N] [--memory 8G] [--disk 80G]
+  create-windows <name> --iso PATH [--arch x64] [--user NAME --password PW|--password-stdin] [--locale zh-TW] [--cpus N] [--memory 8G] [--disk 80G]
                                          Windows 11 on QEMU (Arm64 via HVF; x64 emulated)
   screenshot <name> <out.png>            Save the display of a running VM (full resolution PNG)
   create-linux <name> --distro debian-13 --user NAME --password PW|--password-stdin [--desktop no]
@@ -874,6 +874,8 @@ do {
         if let v = args.options["cpus"] { o.cpuCount = need(Int(v), "bad --cpus") }
         if let v = args.options["memory"] { o.memoryMiB = parseMiB(v) }
         if let v = args.options["disk"] { o.diskBytes = need(UInt64(sizeString: v), "bad --disk") }
+        // Setup's language; default: the ISO's own (sources/lang.ini).
+        if let v = args.options["locale"] { o.locale = v }
         if let user = args.options["user"] {
             guard let pw = args.password() else { die("--user needs --password or --password-stdin") }
             o.account = (args.options["full-name"] ?? user, user, pw)
@@ -889,6 +891,8 @@ do {
                 case .openSSH(let f): progressBar(f, "OpenSSH")
                 case .openSSHUnavailable(let why):
                     FileHandle.standardError.write(Data("\nOpenSSH download failed (\(why)); Setup will use Windows Update\n".utf8))
+                case .languageUndetected(let why):
+                    FileHandle.standardError.write(Data("installer language unknown (\(why)); answering en-US: pass --locale if Setup stops at its language page\n".utf8))
                 }
             }
             if opts.account != nil { FileHandle.standardError.write(Data("\n".utf8)) }
@@ -989,7 +993,7 @@ do {
         case "permissions":
             let r = try VMControl.send(.init(op: .requestPermissions), to: b, timeout: 10)
             guard r.ok else { die(r.error ?? "failed") }
-            print(r.error ?? "asked in \(b.name): allow Vitrine Agent in both prompts there (Screen Recording, Accessibility); the agent then restarts by itself to use them")
+            print(r.error ?? "asked in \(b.name): allow Vitrine Agent there (the Screen Recording and Accessibility prompts first, then Full Disk Access in System Settings; run this again for each); the agent then restarts by itself to use them")
         case "probe":
             let png = args.positional.count > 2 ? URL(fileURLWithPath: (args.positional[2] as NSString).expandingTildeInPath) : nil
             runAsync { try await AgentProbe.run(bundle: b, framePNG: png, editorTitle: args.options["editor"]) }

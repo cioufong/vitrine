@@ -110,4 +110,13 @@ final class VMCreationJobTests: XCTestCase {
         XCTAssertEqual(VMCreationJob.cachedWindowsISO(x64: false, in: dir)?.lastPathComponent, "Windows11_Client_arm64_en-us.iso")
         XCTAssertEqual(VMCreationJob.cachedWindowsISO(x64: true, in: dir)?.lastPathComponent, "Win11_25H2_English_x64.iso")
     }
+
+    func testWindowsLocaleIsPassedThrough() throws {
+        var w = VMCreationJob.Request(name: "win", kind: .windows)
+        w.locale = "zh-tw"
+        let args = try VMCreationJob.arguments(for: w, windowsISO: URL(fileURLWithPath: "/tmp/Win11_arm64.iso"))
+        XCTAssertEqual(Array(args.prefix(6)), ["create-windows", "win", "--iso", "/tmp/Win11_arm64.iso", "--locale", "zh-TW"])
+        w.locale = "zh-TW --password x"
+        XCTAssertThrowsError(try VMCreationJob.arguments(for: w, windowsISO: URL(fileURLWithPath: "/tmp/Win11_arm64.iso")))
+    }
 }

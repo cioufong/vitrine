@@ -299,3 +299,90 @@ func TestFingerprintOrderIndependent(t *testing.T) {
 		t.Error("fingerprint collision")
 	}
 }
+
+func intp(n int) *int       { return &n }
+func u32p(n uint32) *uint32 { return &n }
+
+// Exec and file copy (0x50–0x58). The bytes are Swift AgentCodec.encode output, as asserted by
+// Tests/VitrineAgentHostTests/RemoteOpsProtocolTests.swift: change both together.
+func TestGoldenRemoteOps(t *testing.T) {
+	cases := []struct {
+		m    Message
+		want string
+	}{
+		{ExecRequest{ID: 1, Command: "echo hi", TimeoutSeconds: 600, MaxOutputBytes: 262144},
+			`{"command":"echo hi","id":1,"maxOutputBytes":262144,"timeoutSeconds":600}`},
+		{ExecResult{ID: 1, ExitCode: intp(0), Stdout: []byte("hi\n")},
+			`{"exitCode":0,"id":1,"stderr":"","stderrTruncated":false,"stdout":"aGkK","stdoutTruncated":false,"timedOut":false}`},
+		{ExecResult{ID: 9, Error: strp("not available over this transport")},
+			`{"error":"not available over this transport","id":9,"stderr":"","stderrTruncated":false,"stdout":"","stdoutTruncated":false,"timedOut":false}`},
+	}
+	for _, c := range cases {
+		got, err := Encode(c.m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got[5:]) != c.want {
+			t.Errorf("%T\n got %s\nwant %s", c.m, got[5:], c.want)
+		}
+	}
+	// Swift escapes "/" in strings; Go decodes it all the same.
+	m, err := Decode(byte(TypeFilePush), []byte(`{"id":3,"kind":"file","mode":420,"name":"a","path":"\/tmp","size":2}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (FilePush{ID: 3, Path: "/tmp", Name: "a", Kind: FileKindFile, Size: 2, Mode: u32p(420)}); !reflect.DeepEqual(m, want) {
+		t.Errorf("got %+v want %+v", m, want)
+	}
+	chunk, err := Encode(FileChunk{ID: 7, Seq: 2, Last: true, Data: []byte{0xAA, 0xBB}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "0c00000055070000000200000001aabb"; hex.EncodeToString(chunk) != want {
+		t.Errorf("chunk got %x want %s", chunk, want)
+	}
+}
+
+func TestRemoteOpsRoundTrip(t *testing.T) {
+	for _, m := range []Message{
+		ExecRequest{ID: 1, Command: "dir", TimeoutSeconds: 5, MaxOutputBytes: 10},
+		ExecResult{ID: 2, ExitCode: intp(3), Stdout: []byte("o"), Stderr: []byte("e"), StdoutTruncated: true, TimedOut: false},
+		ExecResult{ID: 2, Stdout: []byte{}, Stderr: []byte{}, TimedOut: true, Error: strp("killed")},
+		FilePush{ID: 3, Path: "~/下載", Name: "a b.txt", Kind: FileKindFile, Size: 12, Mode: u32p(0o644)},
+		FilePush{ID: 4, Path: "/tmp", Name: "dir", Kind: FileKindTar, Size: -1},
+		FilePull{ID: 5, Path: "~/x"},
+		FileHeader{ID: 5, Name: "x", Kind: FileKindTar, Size: -1},
+		FileChunk{ID: 5, Seq: 0, Data: bytes.Repeat([]byte{7}, 1000)},
+		FileChunk{ID: 5, Seq: 1, Last: true, Data: []byte{}},
+		FileAck{ID: 5, Seq: 1},
+		FileResult{ID: 3, Error: strp("no such folder")},
+		FileResult{ID: 3, OK: true},
+		FileResult{ID: 3, OK: true, Skipped: []string{"venv/bin/python3"}},
+		RemoteCancel{ID: 2},
+	} {
+		b, err := Encode(m)
+		if err != nil {
+			t.Fatalf("%T: %v", m, err)
+		}
+		got, err := Decode(b[4], b[5:])
+		if err != nil {
+			t.Fatalf("%T: %v", m, err)
+		}
+		if !reflect.DeepEqual(got, m) {
+			t.Errorf("%T\n got %+v\nwant %+v", m, got, m)
+		}
+	}
+}
+
+func TestFileChunkRejectsOversize(t *testing.T) {
+	p := make([]byte, 9+MaxFileChunk+1)
+	if _, err := Decode(byte(TypeFileChunk), p); err == nil {
+		t.Error("oversized chunk accepted")
+	}
+	if _, err := Decode(byte(TypeFileChunk), []byte{1, 0, 0}); err == nil {
+		t.Error("truncated chunk accepted")
+	}
+	if _, err := Encode(FileChunk{Data: make([]byte, MaxFileChunk+1)}); err == nil {
+		t.Error("oversized chunk encoded")
+	}
+}

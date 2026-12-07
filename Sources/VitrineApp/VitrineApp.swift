@@ -118,7 +118,7 @@ struct VitrineCommands: Commands {
                 Button("Install Vitrine Agent") { model.installAgent(b) }.disabled(c.state != .running)
                 if c.config.guestOS == .macOS {
                     Button("Allow Vitrine Agent Control…") { model.allowAgentControl(b) }
-                        .disabled(c.state != .running || !c.agentLacksPermissions)
+                        .disabled(c.state != .running || !(c.agentLacksPermissions || c.agentLacksFullDiskAccess))
                 }
                 Button("Add Apps to Launchpad") { model.createLaunchers(b) }.disabled(c.state != .running)
                 Button("Configure…") { model.configTab = .general; openWindow(id: "config", value: b.url.path) }

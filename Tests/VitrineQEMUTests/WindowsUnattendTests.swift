@@ -51,4 +51,40 @@ final class WindowsUnattendTests: XCTestCase {
         XCTAssertGreaterThan(data.count, 32 * 1024)
         XCTAssertNotNil(data.range(of: Data("AUTOUNATTEND".utf8)) ?? data.range(of: Data("autounattend".utf8)))
     }
+
+    private func text(_ doc: XMLDocument, _ path: String) throws -> [String] {
+        try doc.nodes(forXPath: path).compactMap(\.stringValue)
+    }
+
+    func testDefaultLocaleIsEnUSEverywhere() throws {
+        let doc = try XMLDocument(xmlString: WindowsUnattend.xml(options(.aarch64)), options: [])
+        for tag in ["UILanguage", "SystemLocale", "UserLocale", "InputLocale"] {
+            let values = try text(doc, "//*[local-name()='\(tag)']")
+            XCTAssertFalse(values.isEmpty, tag)
+            XCTAssertTrue(values.allSatisfy { $0 == "en-US" }, "\(tag): \(values)")
+        }
+    }
+
+    func testLocalizedISOLanguageInBothPasses() throws {
+        var o = options(.aarch64)
+        o.locale = "zh-TW"
+        let doc = try XMLDocument(xmlString: WindowsUnattend.xml(o), options: [])
+        for pass in ["windowsPE", "oobeSystem"] {
+            let base = "//*[local-name()='settings'][@pass='\(pass)']//*[local-name()='component'][starts-with(@name,'Microsoft-Windows-International-Core')]"
+            for tag in ["UILanguage", "SystemLocale", "UserLocale"] {
+                let values = try text(doc, "\(base)/*[local-name()='\(tag)']")
+                XCTAssertEqual(values, ["zh-TW"], "\(pass) \(tag)")
+            }
+            XCTAssertEqual(try text(doc, "\(base)/*[local-name()='InputLocale']"), ["0404:00000409;zh-TW"], pass)
+        }
+        XCTAssertEqual(try text(doc, "//*[local-name()='SetupUILanguage']/*[local-name()='UILanguage']"), ["zh-TW"])
+    }
+
+    func testExplicitInputLocale() throws {
+        var o = options(.aarch64)
+        o.locale = "de-DE"
+        o.inputLocale = "de-DE"
+        let doc = try XMLDocument(xmlString: WindowsUnattend.xml(o), options: [])
+        XCTAssertEqual(try text(doc, "//*[local-name()='InputLocale']"), ["de-DE", "de-DE"])
+    }
 }

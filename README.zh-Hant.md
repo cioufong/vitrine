@@ -13,7 +13,7 @@ Apple 框架做不到的部分（Windows 11、x86_64 模擬）則交給 QEMU。�
 
 - **給 AI agent**：`vitrinectl mcp` 是一個 [Model Context Protocol](docs/mcp.md) 伺服器。agent 可以
   用無人值守安裝建立 Windows 11 或 Debian 虛擬機器（在 macOS 27 主機上也能建立 macOS），接著
-  觀看它的畫面、點按、以任何語言輸入文字、透過 SSH 執行指令與複製檔案，還能為它拍快照或複製：
+  觀看它的畫面、點按、以任何語言輸入文字、透過客體系統 agent（或 SSH）執行指令與複製檔案，還能為它拍快照或複製：
   一台乾淨的機器，可以拿來測試 App、重現 bug，或讓 agent 在裡面工作，而不是直接在你的 Mac 上動手。
   一切都在本機執行，不會傳到任何雲端服務。
 - **給你**：那些別人要付費才有的整合功能：客體系統的 App 以一般視窗出現在你的桌面上（無縫模式）、
@@ -50,7 +50,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 功能 | Vitrine 支援情況與需求 |
 |---|---|
 | 價格／授權 | 免費，Apache-2.0 |
-| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Windows 11、macOS）、複製、啟動／停止、截圖、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、SSH 執行指令與複製檔案、快照——[docs/mcp.md](docs/mcp.md) |
+| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Windows 11、macOS）、複製、啟動／停止、截圖、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
 | 無縫客體系統視窗 | macOS、Linux/X11 與 Windows 客體系統 agent |
 | 一鍵安裝 macOS | macOS 27 自動佈建＋自動安裝 agent |
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13 Xfce |
@@ -111,8 +111,8 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   新增語言的方式請見 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 為英文。
 - **AI agent（MCP）**：`vitrinectl mcp` 讓 MCP 用戶端能以無人值守安裝 Debian、
   Windows 11 或 macOS 的方式建立虛擬機器、複製它們、啟動與停止、看到它們的畫面、輸入文字
-  與點按（以虛擬機器自己的鍵盤和指標裝置進行，所以在登入畫面與安裝程式中也能用）、透過 SSH 執行
-  指令與複製檔案，以及拍快照——請見 [docs/mcp.md](docs/mcp.md)。美式鍵盤打不出來的文字
+  與點按（以虛擬機器自己的鍵盤和指標裝置進行，所以在登入畫面與安裝程式中也能用）、執行指令與
+  複製檔案（有使用者登入時透過客體系統 agent，否則透過 SSH），以及拍快照——請見 [docs/mcp.md](docs/mcp.md)。美式鍵盤打不出來的文字
   （重音符號、中日韓文字、emoji）會經由客體系統 agent 輸入。目前已完全透過 MCP 端對端建立過的有：
   無介面的 Debian 13、Windows 11 Arm 與 macOS 27；Unicode 輸入已在 Debian Xfce 終端機、
   Windows PowerShell 與 macOS「終端機」中逐位元組核對（在 agent 不能打字時改由客體系統
@@ -307,7 +307,6 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 一鍵安裝 Ubuntu 與 Fedora 桌面，與現有的 Debian 13 Xfce 並列。和 Debian 映像一樣，按需下載並顯示進度列，不內建於 App，因此安裝包維持小巧。
 - AI agent（MCP）：以文字讀取客體系統畫面，透過 OCR 或無障礙樹（Linux 的 AT-SPI、Windows 的
   UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
-- 透過客體系統 agent 而非 SSH 執行指令與複製檔案（目前 MCP 的 `exec`、`push_file`、`pull_file` 需要客體系統的 SSH 伺服器），作為 Packer 與 Vagrant 整合的基礎。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
 - 發佈：App 內檢查更新，並在發佈頁面下載之外提供 Homebrew cask。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼簿支援 RTF 與 HTML（macOS 客體系統已支援）。

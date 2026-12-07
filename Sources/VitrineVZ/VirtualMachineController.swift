@@ -28,7 +28,13 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
     }
     @Published public private(set) var lastError: String?
-    @Published public private(set) var agent: AgentSession?
+    @Published public private(set) var agent: AgentSession? {
+        // Exec and file copy follow the session: a new session gets fresh ops, and requests still
+        // waiting on a closed one have already failed (AgentSession.onRemoteClose).
+        didSet { if agent !== oldValue { remoteOps = agent.map { AgentRemoteOps(session: $0) } } }
+    }
+    /// Exec and file copy through the current agent session (control socket `exec`, `pushFile`, `pullFile`).
+    public private(set) var remoteOps: AgentRemoteOps?
     /// Connection to the guest agent. The app shows its own translated text for each case.
     public enum AgentConnection: Equatable, Sendable {
         case notConnected, connecting
@@ -965,8 +971,29 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Whether a connected macOS agent still lacks a permission seamless mode needs (Screen
     /// Recording, Accessibility), which `requestAgentPermissions` can ask the guest user for.
     public var agentLacksPermissions: Bool {
-        guard config.guestOS == .macOS, let caps = agent?.guestHello?.capabilities else { return false }
+        Self.lacksSeamlessPermissions(guestOS: config.guestOS, capabilities: agent?.guestHello?.capabilities)
+    }
+
+    /// Whether a connected macOS agent that runs commands lacks Full Disk Access, so commands and
+    /// copies touching protected folders may wait for a prompt in the guest. Not shown as a banner.
+    public var agentLacksFullDiskAccess: Bool {
+        Self.lacksFullDiskAccess(guestOS: config.guestOS, capabilities: agent?.guestHello?.capabilities)
+    }
+
+    nonisolated static func lacksSeamlessPermissions(guestOS: VMConfig.GuestOS, capabilities: [String]?) -> Bool {
+        guard guestOS == .macOS, let caps = capabilities else { return false }
         return !caps.contains("coherence") || !caps.contains("input")
+    }
+
+    nonisolated static func lacksFullDiskAccess(guestOS: VMConfig.GuestOS, capabilities: [String]?) -> Bool {
+        guard guestOS == .macOS, let caps = capabilities else { return false }
+        return caps.contains("exec") && !caps.contains("fullDisk")
+    }
+
+    /// What `requestAgentPermissions` would ask for anything.
+    nonisolated static func shouldRequestPermissions(guestOS: VMConfig.GuestOS, capabilities: [String]?) -> Bool {
+        lacksSeamlessPermissions(guestOS: guestOS, capabilities: capabilities)
+            || lacksFullDiskAccess(guestOS: guestOS, capabilities: capabilities)
     }
 
     /// Has the agent show the guest's permission prompts, at the user's request: agents no longer

@@ -35,12 +35,16 @@ func ListenVsock(port uint32) (Listener, error) {
 
 func (v *vsockListener) Accept() (io.ReadWriteCloser, error) {
 	for {
-		nfd, _, err := unix.Accept4(v.fd, unix.SOCK_CLOEXEC)
+		nfd, sa, err := unix.Accept4(v.fd, unix.SOCK_CLOEXEC)
 		if err == unix.EINTR {
 			continue
 		}
 		if err != nil {
 			return nil, err
+		}
+		if vm, ok := sa.(*unix.SockaddrVM); !ok || !fromHost(vm.CID) {
+			unix.Close(nfd)
+			continue
 		}
 		// Non-blocking fds handed to os.NewFile use the runtime poller, so a
 		// Close from another goroutine unblocks pending reads and writes.

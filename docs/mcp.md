@@ -2,7 +2,7 @@
 
 `vitrinectl mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio. An
 agent that speaks MCP can then create VMs with unattended Debian, Windows 11 or macOS installs, start
-and stop them, look at their screens, type and click, run commands over SSH and take snapshots: for
+and stop them, look at their screens, type and click, run commands, copy files and take snapshots: for
 example, to test an app in a clean Windows or Linux guest, reproduce a bug in an older macOS, or walk
 through an installer.
 
@@ -33,7 +33,7 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 
 | Tool | What it does |
 |---|---|
-| `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
+| `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one; `locale` = Setup language such as `zh-TW`, default the ISO's own) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
 | `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed |
 | `clone_vm` | Instant APFS copy of a VM that is not running, with its own MAC address; the guest account carries over. A suspended VM is refused: shut it down first |
 | `list_vms`, `vm_info` | VMs with state, OS, backend and size; one VM's IP address and configuration |
@@ -44,7 +44,7 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `click` | Mouse move and click at pixel coordinates of the last screenshot (`button`: left, right, none; `double`) |
 | `type_text` | Text into whatever has focus: on the VM's US keyboard, or through the guest agent for characters a US keyboard lacks (`method`: `auto`, `keyboard`, `agent`; see [How input works](#how-input-works)) |
 | `press_keys` | Key combinations such as `ctrl+alt+delete`, `cmd+space`, `alt+tab`, `f5` |
-| `exec`, `push_file`, `pull_file` | Commands and file copies over the guest's SSH server |
+| `exec`, `push_file`, `pull_file` | Commands (with exit code, and `timeout` up to 3600 s) and file copies, through the guest agent or else SSH; see [Commands and file copies](#commands-and-file-copies) |
 | `serial_console` | Send to and read from a Linux guest's serial console, waiting for a regular expression |
 | `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down) |
 
@@ -71,9 +71,40 @@ VM library unless you allow it (see [Security](#security)). VM names are letters
 
 After `create_status` says `running`, the guest is still finishing setup: Debian installs its
 packages (and Xfce) on first boot, Windows runs Setup and restarts by itself, macOS creates the
-account. `exec` works once the guest's SSH server is up, and `agentInstalled` turns true when
+account. `exec` works once the guest's SSH server is up or a user is logged in with the agent running, and `agentInstalled` turns true when
 Vitrine's agent is in. A failed job can leave a partial VM behind; delete it with
 `vitrinectl delete <name>` before trying the same name again (the MCP server has no delete tool).
+
+## Commands and file copies
+
+`exec`, `push_file` and `pull_file` go through Vitrine's guest agent when they can, so a guest needs
+no SSH server for them. That needs the VM running in Vitrine or `vitrinectl run` (whose control
+socket the server talks to), a user logged in to the guest (the agent runs in their session) and an
+agent new enough to offer it. Otherwise they use the guest's SSH account, as before. Each result says
+which was used (`via agent` or `via SSH`). Once the agent has been asked, a failure is reported as
+is and not retried over SSH, so a command never runs twice.
+
+This is on for every VM; there is no setting to turn it off. What it means:
+
+- The control socket (`control.sock` in the VM bundle) is readable and writable by your user only.
+  Anything running as you can already do the same through `vitrinectl`.
+- Commands run as the logged-on guest user. On Windows guests that is the account Vitrine's agent
+  runs as, elevated (the agent's scheduled task runs with highest privileges), through `cmd.exe /c`.
+- The agent offers this only over its private virtio channels (vsock, virtio-serial), not over the
+  TCP fallback (`agent --tcp`).
+- `exec` stops the command and everything it started after `timeout` seconds (default 600, at most
+  3600) and keeps at most 256 KiB of each of stdout and stderr. Processes it starts in the
+  background keep running after it returns; on a timeout they are stopped with it.
+- In macOS guests, protected folders (Desktop, Documents, Downloads, other apps' data) need Full Disk
+  Access for the agent. `vitrinectl agent permissions NAME` opens the setting in the guest; results
+  that may have run into it say so.
+- File copies place a file or folder inside `guest_path` when that is an existing folder, otherwise
+  at `guest_path` itself (whose parent must exist). Data is written to a temporary name and renamed
+  when complete, so an interrupted copy leaves nothing half written. A folder copied onto a folder
+  of the same name merges into it, like `scp`: same-named files are replaced, others kept; a file
+  never replaces a folder, and nothing is written through a link already there.
+- Links inside a copied folder that point outside it (such as a Python virtual environment's
+  `bin/python3 -> /usr/bin/python3`) are left out, and the result lists them.
 
 ## How input works
 

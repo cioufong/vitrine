@@ -50,6 +50,17 @@ public enum MessageType: UInt8, Sendable {
     /// "permissions" capability; older agents drop the connection on unknown types.
     case requestPermissions = 0x36
     case log = 0x40
+    // Exec and file copy (capabilities "exec" and "fileCopy"; only over vsock or virtio-serial).
+    case execRequest = 0x50
+    case execResult = 0x51
+    case filePush = 0x52
+    case filePull = 0x53
+    case fileHeader = 0x54
+    /// Packed binary: u32 id · u32 seq · u8 flags (bit 0 = last) · data.
+    case fileChunk = 0x55
+    case fileAck = 0x56
+    case fileResult = 0x57
+    case remoteCancel = 0x58
 }
 
 // MARK: - Payload types
@@ -528,6 +539,113 @@ public let transferShareName = "Vitrine Transfer"
 
 // MARK: - Message
 
+// MARK: - Exec and file copy
+
+/// host → guest: run `command` with the guest's shell (`cmd.exe /c` on Windows, `/bin/sh -c`
+/// elsewhere) as the agent's user, in their home folder, and answer with `execResult`.
+public struct ExecRequest: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var command: String
+    public var timeoutSeconds: Int
+    public var maxOutputBytes: Int
+    public init(id: UInt32, command: String, timeoutSeconds: Int, maxOutputBytes: Int) {
+        self.id = id; self.command = command; self.timeoutSeconds = timeoutSeconds; self.maxOutputBytes = maxOutputBytes
+    }
+}
+
+/// guest → host: how a command ended. `exitCode` is nil when it was killed or never started
+/// (`error` then says why, or `timedOut` is set).
+public struct ExecResult: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var exitCode: Int?
+    public var stdout: Data
+    public var stderr: Data
+    public var stdoutTruncated: Bool
+    public var stderrTruncated: Bool
+    public var timedOut: Bool
+    public var error: String?
+    public init(id: UInt32, exitCode: Int?, stdout: Data, stderr: Data, stdoutTruncated: Bool,
+                stderrTruncated: Bool, timedOut: Bool, error: String?) {
+        self.id = id; self.exitCode = exitCode; self.stdout = stdout; self.stderr = stderr
+        self.stdoutTruncated = stdoutTruncated; self.stderrTruncated = stderrTruncated
+        self.timedOut = timedOut; self.error = error
+    }
+}
+
+/// A single file's bytes, or a folder as a tar stream.
+public enum FileKind: String, Codable, Sendable { case file, tar }
+
+/// host → guest: a file or folder named `name` follows in `fileChunk`s; place it at `path` (inside
+/// it when `path` is an existing folder). `size` is -1 when not known up front (tar).
+public struct FilePush: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var path: String
+    public var name: String
+    public var kind: FileKind
+    public var size: Int64
+    public var mode: UInt32?
+    public init(id: UInt32, path: String, name: String, kind: FileKind, size: Int64, mode: UInt32?) {
+        self.id = id; self.path = path; self.name = name; self.kind = kind; self.size = size; self.mode = mode
+    }
+}
+
+/// host → guest: send the file or folder at `path` (answered with `fileHeader`, then chunks, or
+/// a failed `fileResult`).
+public struct FilePull: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var path: String
+    public init(id: UInt32, path: String) { self.id = id; self.path = path }
+}
+
+/// guest → host, before the chunks of a pull.
+public struct FileHeader: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var name: String
+    public var kind: FileKind
+    public var size: Int64
+    public var mode: UInt32?
+    public init(id: UInt32, name: String, kind: FileKind, size: Int64, mode: UInt32?) {
+        self.id = id; self.name = name; self.kind = kind; self.size = size; self.mode = mode
+    }
+}
+
+/// Either direction: the next piece of a transfer, numbered from 0; `last` ends it.
+public struct FileChunk: Equatable, Sendable {
+    public static let maxData = 1 << 20
+    public var id: UInt32
+    public var seq: UInt32
+    public var last: Bool
+    public var data: Data
+    public init(id: UInt32, seq: UInt32, last: Bool, data: Data) {
+        self.id = id; self.seq = seq; self.last = last; self.data = data
+    }
+}
+
+/// Either direction: the receiver has written chunk `seq` (flow control: at most a few un-acked).
+public struct FileAck: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var seq: UInt32
+    public init(id: UInt32, seq: UInt32) { self.id = id; self.seq = seq }
+}
+
+/// How a transfer ended (guest → host after a push, or a pull that failed before or while sending).
+public struct FileResult: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var ok: Bool
+    public var error: String?
+    /// Links in a pushed folder that pointed outside it and were left out (paths in the archive).
+    public var skipped: [String]?
+    public init(id: UInt32, ok: Bool, error: String?, skipped: [String]? = nil) {
+        self.id = id; self.ok = ok; self.error = error; self.skipped = skipped
+    }
+}
+
+/// host → guest: stop command or transfer `id` (kill it, delete what was partly written).
+public struct RemoteCancel: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public init(id: UInt32) { self.id = id }
+}
+
 public enum AgentMessage: Equatable, Sendable {
     case hello(Hello)
     case windowList(WindowList)
@@ -560,6 +678,15 @@ public enum AgentMessage: Equatable, Sendable {
     case ping(UInt64)
     case pong(UInt64)
     case log(String)
+    case execRequest(ExecRequest)
+    case execResult(ExecResult)
+    case filePush(FilePush)
+    case filePull(FilePull)
+    case fileHeader(FileHeader)
+    case fileChunk(FileChunk)
+    case fileAck(FileAck)
+    case fileResult(FileResult)
+    case remoteCancel(RemoteCancel)
 
     public var type: MessageType {
         switch self {
@@ -594,6 +721,15 @@ public enum AgentMessage: Equatable, Sendable {
         case .ping: return .ping
         case .pong: return .pong
         case .log: return .log
+        case .execRequest: return .execRequest
+        case .execResult: return .execResult
+        case .filePush: return .filePush
+        case .filePull: return .filePull
+        case .fileHeader: return .fileHeader
+        case .fileChunk: return .fileChunk
+        case .fileAck: return .fileAck
+        case .fileResult: return .fileResult
+        case .remoteCancel: return .remoteCancel
         }
     }
 
@@ -602,6 +738,8 @@ public enum AgentMessage: Equatable, Sendable {
         switch self {
         case .frame(let f): return f.data.count + 64
         case .cameraFrame(let f): return f.data.count + 64
+        case .fileChunk(let c): return c.data.count + 64
+        case .execResult(let r): return r.stdout.count + r.stderr.count + 256 + (r.error?.utf8.count ?? 0)
         case .clipboard(let c): return c.items.reduce(64) { $0 + $1.data.count + $1.type.utf8.count }
         case .windowList(let l):
             // Split into typed steps: older compilers (Swift 6.2) give up type-checking one long sum.
@@ -653,6 +791,19 @@ public enum AgentCodec {
         case .cameraStop, .bluetoothStart, .bluetoothStop, .requestPermissions: break
         case .bluetoothStatus(let v): payload = try encoder.encode(v)
         case .bluetoothHCI(let packet): payload = packet
+        case .execRequest(let v): payload = try encoder.encode(v)
+        case .execResult(let v): payload = try encoder.encode(v)
+        case .filePush(let v): payload = try encoder.encode(v)
+        case .filePull(let v): payload = try encoder.encode(v)
+        case .fileHeader(let v): payload = try encoder.encode(v)
+        case .fileAck(let v): payload = try encoder.encode(v)
+        case .fileResult(let v): payload = try encoder.encode(v)
+        case .remoteCancel(let v): payload = try encoder.encode(v)
+        case .fileChunk(let c):
+            guard c.data.count <= FileChunk.maxData else { throw AgentProtocolError.malformed("file chunk too large") }
+            payload.reserveCapacity(9 + c.data.count)
+            payload.appendLE(c.id); payload.appendLE(c.seq); payload.append(c.last ? 1 : 0)
+            payload.append(c.data)
         case .cameraFrame(let f):
             payload.reserveCapacity(8 + f.data.count)
             payload.appendLE(f.width); payload.appendLE(f.height)
@@ -747,6 +898,19 @@ public enum AgentCodec {
             }
             return .bluetoothStatus(v)
         case .log: return .log(String(decoding: payload, as: UTF8.self))
+        case .execRequest: return .execRequest(try decoder.decode(ExecRequest.self, from: payload))
+        case .execResult: return .execResult(try decoder.decode(ExecResult.self, from: payload))
+        case .filePush: return .filePush(try decoder.decode(FilePush.self, from: payload))
+        case .filePull: return .filePull(try decoder.decode(FilePull.self, from: payload))
+        case .fileHeader: return .fileHeader(try decoder.decode(FileHeader.self, from: payload))
+        case .fileAck: return .fileAck(try decoder.decode(FileAck.self, from: payload))
+        case .fileResult: return .fileResult(try decoder.decode(FileResult.self, from: payload))
+        case .remoteCancel: return .remoteCancel(try decoder.decode(RemoteCancel.self, from: payload))
+        case .fileChunk:
+            let id = try r.u32(), seq = try r.u32(), flags = try r.u8()
+            let data = r.rest()
+            guard data.count <= FileChunk.maxData else { throw AgentProtocolError.malformed("file chunk too large") }
+            return .fileChunk(FileChunk(id: id, seq: seq, last: flags & 1 != 0, data: data))
         case .ping: return .ping(try r.u64())
         case .pong: return .pong(try r.u64())
         case .frame:
