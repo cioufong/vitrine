@@ -33,7 +33,7 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 
 | Tool | What it does |
 |---|---|
-| `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
+| `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one; `locale` = Setup language such as `zh-TW`, default the ISO's own) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
 | `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed |
 | `clone_vm` | Instant APFS copy of a VM that is not running, with its own MAC address; the guest account carries over. A suspended VM is refused: shut it down first |
 | `list_vms`, `vm_info` | VMs with state, OS, backend and size; one VM's IP address and configuration |

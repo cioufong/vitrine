@@ -306,6 +306,7 @@ enum MCPServer {
                           "desktop": ["type": "boolean", "description": "Debian: Xfce desktop (default true)"],
                           "arch": ["type": "string", "enum": ["arm64", "x64"], "description": "Windows: arm64 (default, fast) or x64 (emulated, slow)"],
                           "image": ["type": "string", "description": "Windows: installer ISO path (default: the newest cached one). macOS: IPSW path or latest"],
+                          "locale": ["type": "string", "description": "Windows: Setup language such as zh-TW (default: the ISO's own)"],
                           "username": ["type": "string", "description": "Guest account (default vitrine): lowercase letters, digits, - and _, up to 32, not a built-in account name"],
                           "cpus": ["type": "integer", "minimum": 1, "maximum": 64],
                           "memory": ["type": "string", "description": "e.g. 8G"],
@@ -544,6 +545,7 @@ enum MCPServer {
         if a.values["desktop"] != nil { r.desktop = a.bool("desktop") }
         if a.values["start"] != nil { r.start = a.bool("start") }
         r.x64 = a.optionalString("arch") == "x64"
+        r.locale = a.optionalString("locale").flatMap { $0.isEmpty ? nil : $0 }
         r.image = a.optionalString("image").map { $0 == "latest" ? $0 : ($0 as NSString).expandingTildeInPath }
         // The image is attached to the new VM, so the guest can read it.
         if let image = r.image, image != "latest" { try checkPath(image, "attach to a new VM as its installer") }

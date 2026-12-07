@@ -193,6 +193,7 @@ vitrinectl create dev --user me --password '…'            # macOS VM
 vitrinectl create-linux deb --distro debian-13 --user me --password '…'
 vitrinectl create-linux alpine --iso alpine.iso           # any Linux ISO (VZ)
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # unattended Windows 11
+#   Setup answers in the ISO's own language (sources/lang.ini); --locale zh-TW picks one
 vitrinectl set win --eject                                # after install: detach installer + seed media
 vitrinectl agent probe win --editor Notepad               # end-to-end agent check (QEMU guests)
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C shuts down
