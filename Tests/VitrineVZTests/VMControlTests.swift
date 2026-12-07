@@ -110,3 +110,34 @@ final class VMControlTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([USBAttachment].self, from: JSONEncoder().encode(items)), items)
     }
 }
+
+final class VMControlRemoteOpsTests: XCTestCase {
+    /// Worst-case command output (control characters escape to six bytes each, invalid UTF-8 becomes
+    /// U+FFFD) must still fit in one response line.
+    func testResponseFitsControlLine() throws {
+        let worst = String(repeating: "\u{1}", count: 256 << 10)
+        let invalid = String(decoding: Data(repeating: 0xFF, count: 256 << 10), as: UTF8.self)
+        for (out, err) in [(worst, worst), (invalid, invalid)] {
+            let line = try JSONEncoder().encode(VMControl.Response(ok: true, exitCode: 0, stdout: out, stderr: err))
+            XCTAssertLessThan(line.count, VMControl.maxResponseLine)
+        }
+    }
+
+    func testLargeResponseIsRead() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("big-\(UUID().uuidString.prefix(6)).vitrinevm")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bundle = VMBundle(url: dir)
+        let big = String(repeating: "\u{1}", count: 300 << 10) // ~1.8 MB escaped
+        let server = try VMControlServer(bundle: bundle) { _ in VMControl.Response(ok: true, stdout: big) }
+        defer { server.stop() }
+        let r = try await Task.detached { try VMControl.send(.init(op: .exec, command: "x"), to: bundle) }.value
+        XCTAssertEqual(r.stdout, big)
+    }
+
+    func testRemoteFieldsRoundTrip() throws {
+        let req = VMControl.Request(op: .pullFile, timeout: 9, localPath: "/a", guestPath: "~/b")
+        XCTAssertEqual(try JSONDecoder().decode(VMControl.Request.self, from: JSONEncoder().encode(req)), req)
+        XCTAssertEqual(VMControl.remoteTimeout(forExec: 600), 630)
+    }
+}

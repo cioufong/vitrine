@@ -60,5 +60,7 @@ let package = Package(
         .testTarget(name: "VitrineAppTests", dependencies: ["VitrineApp", "VitrineVZ", "VitrineCore"], swiftSettings: v5),
         .testTarget(name: "MacInputInjectorRegression", dependencies: ["vitrine-agent", "VitrineAgentProtocol"],
                     swiftSettings: v5),
+        .testTarget(name: "MacAgentRemoteOpsTests", dependencies: ["vitrine-agent", "VitrineAgentProtocol"],
+                    swiftSettings: v5),
     ]
 )

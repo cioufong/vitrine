@@ -18,7 +18,7 @@ import (
 )
 
 // Version is reported in Hello.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 // Polling intervals.
 var (
@@ -40,6 +40,11 @@ type Agent struct {
 	// before its connection may replace the current session. Used on TCP,
 	// where any program in the guest could otherwise connect and take over.
 	Token string
+
+	// RemoteOps allows exec and file copy for the host (capabilities "exec"
+	// and "fileCopy"). Set only for transports no guest program can reach
+	// (vsock, virtio-serial): those requests run code as this user.
+	RemoteOps bool
 
 	mu      sync.Mutex
 	session *session
@@ -78,6 +83,8 @@ type session struct {
 	btGen int      // bumped by every start and stop, so a stop beats a start still dialing
 
 	apps appRequests
+
+	remote remoteOps
 }
 
 // App requests run off the read loop: a catalog is seconds of Start-menu
@@ -259,6 +266,7 @@ func (s *session) teardown() {
 	s.setCoherence(false, 0)
 	s.closeCamera()
 	s.closeBluetooth()
+	s.remote.closeAll()
 	s.a.backend.ResetInput()
 }
 
@@ -287,6 +295,9 @@ func (a *Agent) capabilities() []string {
 	}
 	if bluetoothSupported() && !slices.Contains(caps, "bluetooth") {
 		caps = append(caps, "bluetooth")
+	}
+	if a.RemoteOps {
+		caps = append(caps, remoteCapabilities...)
 	}
 	return caps
 }
@@ -395,6 +406,18 @@ func (s *session) handle(m protocol.Message) {
 		s.bluetoothHCI(v)
 	case protocol.BluetoothStop:
 		s.closeBluetooth()
+	case protocol.ExecRequest:
+		s.startExec(v)
+	case protocol.RemoteCancel:
+		s.remote.cancel(v.ID)
+	case protocol.FilePush:
+		s.startPush(v)
+	case protocol.FileChunk:
+		s.pushChunk(v)
+	case protocol.FilePull:
+		s.startPull(v)
+	case protocol.FileAck:
+		s.ack(v)
 	case protocol.FileDrop:
 		if r, ok := a.backend.(FileReceiver); ok {
 			s.enqueue(false, "file drop", func() {

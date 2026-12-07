@@ -944,7 +944,7 @@ do {
         case "permissions":
             let r = try VMControl.send(.init(op: .requestPermissions), to: b, timeout: 10)
             guard r.ok else { die(r.error ?? "failed") }
-            print(r.error ?? "asked in \(b.name): allow Vitrine Agent in both prompts there (Screen Recording, Accessibility); the agent then restarts by itself to use them")
+            print(r.error ?? "asked in \(b.name): allow Vitrine Agent there (the Screen Recording and Accessibility prompts first, then Full Disk Access in System Settings; run this again for each); the agent then restarts by itself to use them")
         case "probe":
             let png = args.positional.count > 2 ? URL(fileURLWithPath: (args.positional[2] as NSString).expandingTildeInPath) : nil
             runAsync { try await AgentProbe.run(bundle: b, framePNG: png, editorTitle: args.options["editor"]) }

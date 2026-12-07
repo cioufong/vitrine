@@ -58,3 +58,10 @@ func (t *tcpListener) Addr() string                        { return "tcp:" + t.l
 func (u *unixListener) Accept() (io.ReadWriteCloser, error) { return u.l.Accept() }
 func (u *unixListener) Close() error                        { return u.l.Close() }
 func (u *unixListener) Addr() string                        { return "unix:" + u.path }
+
+// hostCID is VMADDR_CID_HOST, where the VM's host connects from.
+const hostCID = 2
+
+// fromHost reports whether a vsock peer is the host. A process inside the guest
+// (through vsock_loopback, CID 1) must not take the host's place.
+func fromHost(cid uint32) bool { return cid == hostCID }

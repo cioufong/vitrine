@@ -3,10 +3,12 @@ import VitrineAgentProtocol
 
 /// Serves one host connection at a time. Main-thread confined.
 final class GuestAgent {
-    static let version = "0.3.0"
+    static let version = "0.4.0"
 
     private let listener: Listener
     private var channel: AgentChannel?
+    /// Commands and file copies for the host; nil when not connected or not over vsock.
+    private var remote: MacRemoteOps?
     private var streamer: ScreenStreamer?
     private let pasteboard = PasteboardSync()
     private let input = InputInjector()
@@ -96,6 +98,11 @@ final class GuestAgent {
         if ScreenStreamer.hasPermission { caps.append("coherence") }
         if InputInjector.isTrusted { caps.append("input") }
         if CameraSink.isBundled { caps.append("camera") }
+        if listener.isVsock {
+            remote = MacRemoteOps(send: { [weak ch] in ch?.send($0) })
+            caps += ["exec", "fileCopy"]
+            if FullDiskAccess.isGranted { caps.append("fullDisk") }
+        }
         let v = ProcessInfo.processInfo.operatingSystemVersion
         ch.send(.hello(Hello(role: "guest", os: "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
                              agentVersion: Self.version, capabilities: caps)))
@@ -110,6 +117,8 @@ final class GuestAgent {
         statsTimer = nil
         lastNetwork = nil
         camera.stop()
+        remote?.closeAll()
+        remote = nil
         input.releaseAll()
         setCoherence(false, fps: 0)
         channel?.close()
@@ -156,8 +165,21 @@ final class GuestAgent {
             camera.stop()
         case .requestPermissions:
             requestPermissions()
+        case .execRequest(let r):
+            if let remote { remote.exec(r) } else { channel?.send(.execResult(MacRemoteOps.failed(r.id, Self.untrusted))) }
+        case .filePush(let p):
+            if let remote { remote.push(p) } else { channel?.send(.fileResult(FileResult(id: p.id, ok: false, error: Self.untrusted))) }
+        case .filePull(let p):
+            if let remote { remote.pull(p) } else { channel?.send(.fileResult(FileResult(id: p.id, ok: false, error: Self.untrusted))) }
+        case .fileChunk(let c):
+            remote?.chunk(c)
+        case .fileAck(let a):
+            remote?.ack(a)
+        case .remoteCancel(let c):
+            remote?.cancel(c.id)
         case .pong, .windowList, .frame, .displayInfo, .log, .mountShares, .appIcon, .appCatalog, .timeSync, .guestNetwork, .guestStats,
-             .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus:
+             .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus,
+             .execResult, .fileHeader, .fileResult:
             break
         }
     }
@@ -165,15 +187,21 @@ final class GuestAgent {
     /// Shows the system prompts for whatever is missing, then watches for the user's answer: the
     /// host learns what the agent may do from its hello, so once a permission is granted the agent
     /// exits and launchd starts it again (KeepAlive), which reconnects with the new capabilities.
+    static let untrusted = "not available over this transport"
+
     private func requestPermissions() {
-        let before = (screen: ScreenStreamer.hasPermission, input: InputInjector.isTrusted)
-        guard !before.screen || !before.input else { return log("permissions already granted") }
-        log("asking for \([before.screen ? nil : "Screen Recording", before.input ? nil : "Accessibility"].compactMap { $0 }.joined(separator: " and "))")
+        let before = (screen: ScreenStreamer.hasPermission, input: InputInjector.isTrusted, disk: FullDiskAccess.isGranted)
+        guard !before.screen || !before.input || !before.disk else { return log("permissions already granted") }
+        log("asking for \([before.screen ? nil : "Screen Recording", before.input ? nil : "Accessibility", before.disk ? nil : "Full Disk Access"].compactMap { $0 }.joined(separator: ", "))")
         // macOS shows each prompt once per app; asked again, open the list to switch it on in instead.
         let defaults = UserDefaults.standard
         let askedKey = "askedPermissions"
         let asked = Set(defaults.stringArray(forKey: askedKey) ?? [])
-        if !before.screen && asked.contains("screen") {
+        if before.screen && before.input {
+            // Full Disk Access has no prompt: open its list to switch Vitrine Agent on in. Asked
+            // after the other two, so only one thing asks the user at a time.
+            openPrivacyPane("Privacy_AllFiles")
+        } else if !before.screen && asked.contains("screen") {
             openPrivacyPane("Privacy_ScreenCapture")
         } else if !before.input && asked.contains("input") {
             openPrivacyPane("Privacy_Accessibility")
@@ -185,7 +213,8 @@ final class GuestAgent {
         permissionTimer?.invalidate()
         let deadline = Date().addingTimeInterval(600)
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
-            if InputInjector.isTrusted != before.input || ScreenStreamer.hasPermission != before.screen {
+            if InputInjector.isTrusted != before.input || ScreenStreamer.hasPermission != before.screen
+                || FullDiskAccess.isGranted != before.disk {
                 self?.log("permissions changed; restarting to offer them")
                 exit(0)
             }
