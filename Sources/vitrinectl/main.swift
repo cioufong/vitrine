@@ -42,6 +42,7 @@ VMs
              [--3d on|off]               3D acceleration (QEMU Arm guests; downloads the 3D runtime on first use)
   drivers <name> [--eject]               QEMU Windows: attach (or eject) a disc of virtio drivers for a guest
                                          without them, such as an imported one; run install.cmd from it
+  drivers <name> --3d                    QEMU Windows with 3D on: install the 3D driver (viogpu3d) in the running guest
   clone <name> <new-name>                Instant APFS clone with a fresh identity
   import <disk.qcow2|.vmdk|.vhdx|.vdi|.img> --name N [--os linux|windows] [--arch aarch64|x86_64] [--cpus N] [--memory 4G]
                                          New VM booting a converted copy of another tool's disk
@@ -124,7 +125,9 @@ struct Args {
     var options: [String: String] = [:]
     var flags: Set<String> = []
 
-    init(_ argv: ArraySlice<String>, flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]) {
+    static let flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]
+
+    init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames) {
         var it = argv.makeIterator()
         while let a = it.next() {
             if a == "--" {
@@ -326,7 +329,8 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let argv = CommandLine.arguments
 guard argv.count >= 2 else { print(usage); exit(0) }
 let command = argv[1]
-let args = Args(argv.dropFirst(2))
+// `--3d` is a flag for `drivers` only; `set --3d on|off` takes a value.
+let args = Args(argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames)
 
 do {
     switch command {
@@ -491,6 +495,20 @@ do {
                 try edit(&c)
                 try c.validate(bundle: b)
                 try b.saveConfig(c)
+            }
+        }
+        if args.flags.contains("3d") {
+            runAsync {
+                FileHandle.standardError.write(Data("fetching the 3D driver (viogpu3d \(Windows3DDriver.version))…\n".utf8))
+                let outcome = try await Windows3DDriver.install(in: b) { progressBar($0, "viogpu3d") }
+                FileHandle.standardError.write(Data("\n".utf8))
+                switch outcome {
+                case .installed(let needsRestart):
+                    print("installed the 3D driver in \(b.name)" + (needsRestart ? "; restart Windows to finish" : ""))
+                case .addedToDriverDisc:
+                    print("Neither the guest agent nor SSH reached \(b.name), so the 3D driver was added to its driver disc.")
+                    print("Shut Windows down and start it again, open the VITRINE_DRIVERS disc and run install.cmd; then `vitrinectl drivers \(b.name) --eject`.")
+                }
             }
         }
         if args.flags.contains("eject") {

@@ -111,7 +111,7 @@ public enum Runtime3DInstaller {
         !name.isEmpty && name.contains(where: \.isNumber) && name.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
     }
 
-    private static func sha256Hex(of file: URL) throws -> String {
+    static func sha256Hex(of file: URL) throws -> String {
         let h = try FileHandle(forReadingFrom: file)
         defer { try? h.close() }
         var hasher = SHA256()

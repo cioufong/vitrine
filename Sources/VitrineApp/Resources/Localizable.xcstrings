@@ -580,6 +580,28 @@
         }
       }
     },
+    "3D Driver": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D ドライバ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 驱动程序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 驅動程式"
+          }
+        }
+      }
+    },
     "3D needs the QEMU backend; create the VM on QEMU.": {
       "localizations": {
         "ja": {
@@ -4822,6 +4844,72 @@
         }
       }
     },
+    "Install 3D Driver": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D ドライバをインストール"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 3D 驱动程序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝 3D 驅動程式"
+          }
+        }
+      }
+    },
+    "Installing the 3D driver…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D ドライバをインストール中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装 3D 驱动程序…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安裝 3D 驅動程式…"
+          }
+        }
+      }
+    },
+    "Installs the viogpu3d driver in Windows through Vitrine's guest agent or SSH.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine のゲストエージェントまたは SSH を使って、Windows に viogpu3d ドライバをインストールします。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 Vitrine 的客户机代理程序或 SSH，在 Windows 中安装 viogpu3d 驱动程序。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過 Vitrine 的客體代理程式或 SSH，在 Windows 中安裝 viogpu3d 驅動程式。"
+          }
+        }
+      }
+    },
     "IP address": {
       "localizations": {
         "ja": {
@@ -7676,6 +7764,7 @@
       }
     },
     "Restart the VM, then install the 3D driver": {
+      "extractionState": "stale",
       "localizations": {
         "ja": {
           "stringUnit": {
@@ -8998,6 +9087,28 @@
         }
       }
     },
+    "Start the VM, then install the 3D driver to use 3D acceleration in Windows.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows で 3D アクセラレーションを使うには、VM を起動してから 3D ドライバをインストールしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 Windows 中使用 3D 加速，请先启动虚拟机，然后安装 3D 驱动程序。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 Windows 中使用 3D 加速，請先啟動虛擬機器，然後安裝 3D 驅動程式。"
+          }
+        }
+      }
+    },
     "Start when Vitrine opens": {
       "localizations": {
         "ja": {
@@ -9462,6 +9573,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "建立快照…"
+          }
+        }
+      }
+    },
+    "The 3D driver is installed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D ドライバをインストールしました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 驱动程序已安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 驅動程式已安裝。"
+          }
+        }
+      }
+    },
+    "The 3D driver is installed. Restart Windows to finish.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D ドライバをインストールしました。完了するには Windows を再起動してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 驱动程序已安装。请重新启动 Windows 以完成安装。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 驅動程式已安裝。請重新啟動 Windows 以完成安裝。"
           }
         }
       }
@@ -10880,6 +11035,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "virtio-gpu 3D (virgl)"
+          }
+        }
+      }
+    },
+    "Vitrine couldn't reach Windows (no guest agent or SSH), so the 3D driver was added to the driver disc. Shut Windows down and start it again, then open the VITRINE_DRIVERS disc and run install.cmd.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine から Windows に接続できなかったため（ゲストエージェントも SSH も使えません）、3D ドライバをドライバディスクに追加しました。Windows をシャットダウンしてもう一度起動し、VITRINE_DRIVERS ディスクを開いて install.cmd を実行してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 无法连接 Windows（没有客户机代理程序或 SSH），因此已将 3D 驱动程序加入驱动程序光盘。请关闭 Windows 后再次启动，然后打开 VITRINE_DRIVERS 光盘并运行 install.cmd。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 無法連接 Windows（沒有客體代理程式或 SSH），因此已將 3D 驅動程式加入驅動程式光碟。請關閉 Windows 後再次啟動，然後打開 VITRINE_DRIVERS 光碟並執行 install.cmd。"
           }
         }
       }

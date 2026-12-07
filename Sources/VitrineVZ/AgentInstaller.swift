@@ -445,6 +445,18 @@ public enum AgentInstaller {
         return try await Task.detached { try run(t, command: command, timeout: timeout) }.value
     }
 
+    /// Runs a command in the guest and returns its exit status with what it printed, rather than
+    /// throwing for a non-zero status; throws `SSHError.unreachable` only when ssh itself failed.
+    public static func runReturningStatus(in bundle: VMBundle, command: String,
+                                          timeout: TimeInterval = 600) async throws -> (status: Int32, output: String) {
+        let t = try target(for: bundle)
+        return try await Task.detached {
+            let (status, output) = try sshStatus(t, tool: "/usr/bin/ssh", runArguments(t, command: command), stdin: nil, timeout: timeout)
+            if status == 255 { throw SSHError.unreachable("ssh \(t.username)@\(t.host) failed (255): \(output.suffix(400))") }
+            return (status, output)
+        }.value
+    }
+
     /// Copies a file or folder from the Mac into the guest (scp over the guest's SSH server).
     public static func push(in bundle: VMBundle, local: URL, remote: String) async throws {
         let t = try target(for: bundle)
@@ -563,6 +575,18 @@ public enum AgentInstaller {
     /// VM's pinned host key, writing `stdin` to it, under a hard deadline for the whole operation.
     private static func ssh(_ t: Target, tool: String, _ arguments: [String], stdin: Data?,
                             timeout: TimeInterval) throws -> String {
+        let (status, output) = try sshStatus(t, tool: tool, arguments, stdin: stdin, timeout: timeout)
+        guard status == 0 else {
+            let message = "ssh \(t.username)@\(t.host) failed (\(status)): \(output.suffix(400))"
+            // 255 is ssh's own failure (no connection, auth); anything else is the remote command's status.
+            throw status == 255 ? SSHError.unreachable(message) : SSHError.commandFailed(message)
+        }
+        return output
+    }
+
+    /// `ssh` that returns the exit status with the output instead of throwing for a non-zero one.
+    private static func sshStatus(_ t: Target, tool: String, _ arguments: [String], stdin: Data?,
+                                  timeout: TimeInterval) throws -> (status: Int32, output: String) {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-askpass-\(UUID().uuidString)")
         try "#!/bin/sh\nprintf '%s\\n' \"$VITRINE_SSH_PASSWORD\"\n".write(to: tmp, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tmp.path)
@@ -601,12 +625,7 @@ public enum AgentInstaller {
         }
         let output = String(decoding: collected, as: UTF8.self)
         ssh.waitUntilExit()
-        guard ssh.terminationStatus == 0 else {
-            let message = "ssh \(t.username)@\(t.host) failed (\(ssh.terminationStatus)): \(output.suffix(400))"
-            // 255 is ssh's own failure (no connection, auth); anything else is the remote command's status.
-            throw ssh.terminationStatus == 255 ? SSHError.unreachable(message) : SSHError.commandFailed(message)
-        }
-        return output
+        return (ssh.terminationStatus, output)
     }
 
     public enum SSHError: LocalizedError {

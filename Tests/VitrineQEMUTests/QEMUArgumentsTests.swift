@@ -89,6 +89,26 @@ final class QEMUArgumentsTests: XCTestCase {
         XCTAssertNil(linux.driverMedia)
     }
 
+    func testDriverDiscTakesViogpu3dInsteadOfViogpudo() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("disc-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let drivers = tmp.appendingPathComponent("drivers")
+        for folder in ["NetKVM", "viogpudo"] {
+            try fm.createDirectory(at: drivers.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        let viogpu3d = tmp.appendingPathComponent("cache/drivers/viogpu3d")
+        try fm.createDirectory(at: viogpu3d, withIntermediateDirectories: true)
+        try Data("inf".utf8).write(to: viogpu3d.appendingPathComponent("viogpu3d.inf"))
+
+        try WindowsDriverDisc.addViogpu3d(viogpu3d, to: drivers)
+        // Both bind the same PCI ID and install.cmd stages every folder: only the 3D one may be there.
+        XCTAssertTrue(fm.fileExists(atPath: drivers.appendingPathComponent("viogpu3d/viogpu3d.inf").path))
+        XCTAssertFalse(fm.fileExists(atPath: drivers.appendingPathComponent("viogpudo").path))
+        XCTAssertTrue(fm.fileExists(atPath: drivers.appendingPathComponent("NetKVM").path))
+        XCTAssertTrue(fm.fileExists(atPath: viogpu3d.appendingPathComponent("viogpu3d.inf").path), "the cache is copied, not moved")
+    }
+
     func testBasicFramebufferKeepsWindowsOffVirtioGPU() {
         var arm = config(.windows, .aarch64)
         arm.installMedia = nil; arm.extraMedia = nil

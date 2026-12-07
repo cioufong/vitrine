@@ -288,6 +288,7 @@ private struct HardwarePane: View {
     /// Another process (vitrinectl) runs the VM: its settings are as locked as if it ran here.
     @State private var runsElsewhere = false
     @StateObject private var accel3D = Acceleration3DSwitch()
+    @StateObject private var driver3D = Windows3DDriverButton()
 
     var locked: Bool { runsElsewhere || (controller.state != .stopped && controller.state != .error) }
 
@@ -383,6 +384,7 @@ private struct HardwarePane: View {
                                : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
             }
             acceleration3DSection
+            windows3DDriverSection
         case .input:
             Section("Pointing") {
                 if controller.config.guestOS == .macOS {
@@ -523,6 +525,32 @@ private struct HardwarePane: View {
             }
             if let error = accel3D.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// Outside the 3D section, which is locked while the VM runs: installing needs it running.
+    @ViewBuilder private var windows3DDriverSection: some View {
+        let state = windows3DDriverButtonState(config: controller.config, state: controller.state, runsElsewhere: runsElsewhere)
+        if state.shown {
+            Section("3D Driver") {
+                Button("Install 3D Driver") {
+                    Task { @MainActor in
+                        await driver3D.install { try await Windows3DDriver.install(on: controller, progress: { _ in }) }
+                    }
+                }
+                .disabled(!state.enabled || driver3D.isInstalling)
+                if driver3D.isInstalling {
+                    // A few megabytes to download, then the copy and pnputil in the guest.
+                    ProgressView("Installing the 3D driver…").controlSize(.small)
+                }
+                Text(state.caption).font(.caption).foregroundStyle(.secondary)
+                if let message = driver3D.message {
+                    Text(message).font(.caption)
+                }
+                if let error = driver3D.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
             }
         }
     }

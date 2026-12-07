@@ -1,0 +1,150 @@
+import XCTest
+import CryptoKit
+@testable import VitrineVZ
+import VitrineCore
+import VitrineAgentHost
+
+/// Installing viogpu3d in a Windows guest: the pinned download, the commands it runs in the guest,
+/// and the driver disc when nothing reaches the guest.
+final class Windows3DDriverTests: XCTestCase {
+    private var tmp: URL!
+
+    override func setUpWithError() throws {
+        tmp = FileManager.default.temporaryDirectory.appendingPathComponent("w3d-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: tmp) }
+
+    /// Records what the install asks of the guest; answers exec with `exitCodes` in turn.
+    private final class StubGuest: @unchecked Sendable {
+        var commands: [String] = []
+        var pushes: [(local: URL, guest: String)] = []
+        var exitCodes: [Int]
+        var unavailable = false
+        init(exitCodes: [Int] = []) { self.exitCodes = exitCodes }
+
+        var access: Windows3DDriver.GuestAccess {
+            Windows3DDriver.GuestAccess(
+                exec: { command, _ in
+                    if self.unavailable { throw RemoteOpsError.unavailable("the guest agent isn't connected") }
+                    self.commands.append(command)
+                    return .init(exitCode: self.exitCodes.isEmpty ? 0 : self.exitCodes.removeFirst(), output: "pnputil said so")
+                },
+                push: { local, guest in
+                    if self.unavailable { throw RemoteOpsError.unavailable("the guest agent isn't connected") }
+                    self.pushes.append((local, guest))
+                })
+        }
+    }
+
+    private func driverFolder() throws -> URL {
+        let d = tmp.appendingPathComponent("drivers/viogpu3d")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("inf".utf8).write(to: d.appendingPathComponent("viogpu3d.inf"))
+        return d
+    }
+
+    private func install(_ guest: StubGuest, disc: @escaping @Sendable (URL) async throws -> Void = { _ in XCTFail("no disc expected") })
+        async throws -> Windows3DDriver.InstallOutcome {
+        try await Windows3DDriver.install(driver: try driverFolder(), guest: guest.access, addToDriverDisc: disc)
+    }
+
+    func testInstallCommandLine() async throws {
+        XCTAssertEqual(Windows3DDriver.installCommand,
+                       #"pnputil /add-driver C:\Windows\Temp\vitrine-viogpu3d\viogpu3d.inf /install"#)
+        let guest = StubGuest()
+        let outcome = try await install(guest)
+        XCTAssertEqual(outcome, .installed(needsRestart: false))
+        // The folder lands exactly at the path the command names (cleared first, so a second
+        // install doesn't nest it one level deeper), and the command runs after the copy.
+        XCTAssertEqual(guest.pushes.map(\.guest), [#"C:\Windows\Temp\vitrine-viogpu3d"#])
+        XCTAssertEqual(guest.pushes.first?.local.lastPathComponent, "viogpu3d")
+        XCTAssertEqual(guest.commands.last, Windows3DDriver.installCommand)
+        XCTAssertEqual(guest.commands.count, 2)
+        XCTAssertTrue(guest.commands[0].contains(#"rmdir /s /q "C:\Windows\Temp\vitrine-viogpu3d""#), guest.commands[0])
+    }
+
+    func testChecksumPinned() {
+        XCTAssertEqual(Windows3DDriver.version, "0.6")
+        XCTAssertEqual(Windows3DDriver.url.absoluteString,
+                       "https://github.com/utmapp/viogpu-wddm/releases/download/v0.6/viogpu3d-arm64x-signed.zip")
+        XCTAssertEqual(Windows3DDriver.sha256, "723131a1d0a8b7f01037b7efe3b6ac7b90f034734460885fba0edd7d8c75425f")
+        XCTAssertEqual(Windows3DDriver.cacheDirectory(base: tmp).path, tmp.appendingPathComponent("windows/viogpu3d-0.6").path)
+    }
+
+    func testFallsBackToDriverDisc() async throws {
+        let guest = StubGuest()
+        guest.unavailable = true
+        let added = Box<URL?>(nil)
+        let outcome = try await install(guest, disc: { added.value = $0 })
+        XCTAssertEqual(outcome, .addedToDriverDisc)
+        XCTAssertEqual(added.value?.lastPathComponent, "viogpu3d")
+        XCTAssertTrue(guest.commands.isEmpty)
+    }
+
+    func testRestartNeededOn3010() async throws {
+        let outcome = try await install(StubGuest(exitCodes: [0, 3010]))
+        XCTAssertEqual(outcome, .installed(needsRestart: true))
+    }
+
+    func testOtherExitCodeFailsWithOutput() async throws {
+        do {
+            _ = try await install(StubGuest(exitCodes: [0, 5]))
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("5"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
+        }
+    }
+
+    // MARK: Download
+
+    /// A tiny zip laid out like the release asset (`drivers/viogpu3d/viogpu3d.inf`).
+    private func makeZip() throws -> (url: URL, sha: String) {
+        let stage = tmp.appendingPathComponent("stage")
+        let d = stage.appendingPathComponent("drivers/viogpu3d")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("[Version]\n".utf8).write(to: d.appendingPathComponent("viogpu3d.inf"))
+        let zip = tmp.appendingPathComponent("viogpu3d.zip")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", stage.appendingPathComponent("drivers").path, zip.path]
+        try p.run(); p.waitUntilExit()
+        XCTAssertEqual(p.terminationStatus, 0)
+        let sha = SHA256.hash(data: try Data(contentsOf: zip)).map { String(format: "%02x", $0) }.joined()
+        return (zip, sha)
+    }
+
+    func testDownloadIsVerifiedExtractedAndCached() async throws {
+        let zip = try makeZip()
+        let dir = tmp.appendingPathComponent("cache/viogpu3d-0.6")
+        let driver = try await Windows3DDriver.ensureDownloaded(from: zip.url, sha256: zip.sha, into: dir, progress: { _ in })
+        XCTAssertEqual(driver.path, dir.appendingPathComponent("drivers/viogpu3d").path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: driver.appendingPathComponent("viogpu3d.inf").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(".complete").path))
+        // Cached: the source is gone, yet the second call answers from the cache.
+        try FileManager.default.removeItem(at: zip.url)
+        let again = try await Windows3DDriver.ensureDownloaded(from: zip.url, sha256: zip.sha, into: dir, progress: { _ in })
+        XCTAssertEqual(again, driver)
+    }
+
+    func testDamagedDownloadIsRefusedAndRemoved() async throws {
+        let zip = try makeZip()
+        let dir = tmp.appendingPathComponent("cache/viogpu3d-0.6")
+        do {
+            _ = try await Windows3DDriver.ensureDownloaded(from: zip.url, sha256: String(repeating: "0", count: 64),
+                                                            into: dir, progress: { _ in })
+            XCTFail("expected a checksum error")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("checksum"), error.localizedDescription)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.deletingLastPathComponent().path)
+        XCTAssertEqual(leftovers.filter { !$0.hasPrefix(".") }, [], "\(leftovers)")
+    }
+}
+
+private final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
+}

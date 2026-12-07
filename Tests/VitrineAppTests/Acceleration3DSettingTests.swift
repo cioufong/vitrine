@@ -93,8 +93,38 @@ final class Acceleration3DSettingTests: XCTestCase {
         XCTAssertEqual(off.caption, "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.")
         c.display.acceleration3D = true
         let on = acceleration3DToggleState(config: c)
-        XCTAssertTrue(on.caption?.contains("Direct3D 12") == true)
-        XCTAssertTrue(on.caption?.contains("Restart the VM, then install the 3D driver") == true)
+        XCTAssertEqual(on.caption, off.caption, "the driver has its own button now")
+    }
+
+    /// The driver button sits outside the locked 3D switch: it needs the VM running in this app.
+    func testWindows3DDriverButtonOnlyForRunningWindowsWith3D() {
+        var c = windows()
+        XCTAssertFalse(windows3DDriverButtonState(config: c, state: .running, runsElsewhere: false).shown)
+        c.display.acceleration3D = true
+        let running = windows3DDriverButtonState(config: c, state: .running, runsElsewhere: false)
+        XCTAssertTrue(running.shown && running.enabled)
+        for (state, elsewhere) in [(VirtualMachineController.RunState.stopped, false), (.stopped, true), (.paused, false)] {
+            let s = windows3DDriverButtonState(config: c, state: state, runsElsewhere: elsewhere)
+            XCTAssertTrue(s.shown)
+            XCTAssertFalse(s.enabled, "\(state) elsewhere=\(elsewhere)")
+        }
+        var linux = linux(qemu: true)
+        linux.display.acceleration3D = true
+        XCTAssertFalse(windows3DDriverButtonState(config: linux, state: .running, runsElsewhere: false).shown)
+    }
+
+    @MainActor
+    func testWindows3DDriverButtonReportsOutcomeOrError() async {
+        let button = Windows3DDriverButton()
+        await button.install { .installed(needsRestart: true) }
+        XCTAssertEqual(button.message, "The 3D driver is installed. Restart Windows to finish.")
+        XCTAssertNil(button.errorMessage)
+        await button.install { .addedToDriverDisc }
+        XCTAssertTrue(button.message?.contains("install.cmd") == true)
+        await button.install { throw VitrineError.backend("pnputil said no") }
+        XCTAssertNil(button.message)
+        XCTAssertEqual(button.errorMessage, "Virtual machine error: pnputil said no")
+        XCTAssertFalse(button.isInstalling)
     }
 
     func testLinuxQEMUToggleEnabledWithVdagentNote() {

@@ -18,9 +18,55 @@ func acceleration3DToggleState(config: VMConfig, locked: Bool = false) -> (enabl
     }
     if locked { return (false, String(localized: "Shut down the VM to change 3D acceleration.")) }
     guard config.guestOS == .windows else { return (true, vdagentNote) }
-    let experimental = String(localized: "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.")
-    guard config.display.acceleration3D else { return (true, experimental) }
-    return (true, experimental + "\n" + String(localized: "Restart the VM, then install the 3D driver"))
+    return (true, String(localized: "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run."))
+}
+
+/// The "Install 3D Driver" button: shown for Windows on QEMU with 3D on, usable only while the VM
+/// runs in this app (installing reaches into the running guest), unlike the 3D switch itself.
+func windows3DDriverButtonState(config: VMConfig, state: VirtualMachineController.RunState,
+                                runsElsewhere: Bool) -> (shown: Bool, enabled: Bool, caption: String) {
+    guard config.guestOS == .windows, config.effectiveBackend == .qemu, config.display.acceleration3D else {
+        return (false, false, "")
+    }
+    guard state == .running, !runsElsewhere else {
+        return (true, false, String(localized: "Start the VM, then install the 3D driver to use 3D acceleration in Windows."))
+    }
+    return (true, true, String(localized: "Installs the viogpu3d driver in Windows through Vitrine's guest agent or SSH."))
+}
+
+/// Downloads viogpu3d and installs it in the running guest (see `Windows3DDriver`), then says what happened.
+@MainActor
+final class Windows3DDriverButton: ObservableObject {
+    typealias Install = @MainActor () async throws -> Windows3DDriver.InstallOutcome
+
+    @Published private(set) var isInstalling = false
+    @Published private(set) var message: String?
+    @Published private(set) var errorMessage: String?
+
+    func install(_ install: Install) async {
+        guard !isInstalling else { return }
+        message = nil
+        errorMessage = nil
+        isInstalling = true
+        defer { isInstalling = false }
+        do {
+            message = Self.message(for: try await install())
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    static func message(for outcome: Windows3DDriver.InstallOutcome) -> String {
+        switch outcome {
+        case .installed(needsRestart: false):
+            String(localized: "The 3D driver is installed.")
+        case .installed(needsRestart: true):
+            String(localized: "The 3D driver is installed. Restart Windows to finish.")
+        case .addedToDriverDisc:
+            String(localized: "Vitrine couldn't reach Windows (no guest agent or SSH), so the 3D driver was added to the driver disc. Shut Windows down and start it again, then open the VITRINE_DRIVERS disc and run install.cmd.")
+        }
+    }
 }
 
 /// SPICE passes the window size to the guest only through spice-vdagent.
