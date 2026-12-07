@@ -39,6 +39,10 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// The agent installed by Windows setup's first-logon script has connected: setup got that far,
     /// so the install media go at the next stop even if its own power-off didn't happen.
     public var windowsSetupAgentSeen: Bool?
+    /// 3D was turned off on a Windows VM that may have the viogpu3d driver, which shows nothing on
+    /// the plain virtio-gpu device: the VM starts on Basic display until its owner has removed the
+    /// driver through the agent (`Windows3DDriver.removeIfPending`), which also clears this.
+    public var windows3DDriverRemovalPending: Bool?
     /// Host name the guest announces to DHCP (Linux guests set up by cloud-init). Kept when the VM
     /// is cloned or renamed: the disk still announces it, and DUID-based DHCP clients such as
     /// systemd-networkd record no MAC address, so the lease can only be found by this name.
@@ -97,6 +101,19 @@ public struct VMConfig: Codable, Equatable, Sendable {
         if guestOS == .windows && installMedia != nil { return .windowsSetup }
         if guestOS == .windows && display.basicFramebuffer { return .windowsBasicDisplay }
         return nil
+    }
+
+    /// Turns 3D on or off. Turning it off on a Windows VM that had it on also starts the next boot
+    /// on Basic display and asks for the 3D driver to be removed (see `windows3DDriverRemovalPending`);
+    /// turning it on again keeps the driver.
+    public mutating func setAcceleration3D(_ on: Bool) {
+        if on {
+            windows3DDriverRemovalPending = nil
+        } else if display.acceleration3D, guestOS == .windows {
+            display.basicFramebuffer = true
+            windows3DDriverRemovalPending = true
+        }
+        display.acceleration3D = on
     }
 
     /// `acceleration3DUnavailability` in English, or nil when 3D may be on.
@@ -607,6 +624,7 @@ extension VMConfig {
         pendingDiskGrow = try c.decodeIfPresent(Bool.self, forKey: .pendingDiskGrow)
         windowsSetupOffline = try c.decodeIfPresent(Bool.self, forKey: .windowsSetupOffline)
         windowsSetupAgentSeen = try c.decodeIfPresent(Bool.self, forKey: .windowsSetupAgentSeen)
+        windows3DDriverRemovalPending = try c.decodeIfPresent(Bool.self, forKey: .windows3DDriverRemovalPending)
         guestHostname = try c.decodeIfPresent(String.self, forKey: .guestHostname)
     }
 }

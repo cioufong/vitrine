@@ -13,6 +13,30 @@ extension VirtualMachineController {
         return Self.addingFullDiskHint(response, op: request.op, lacksFullDisk: agentLacksFullDiskAccess, name: bundle.name)
     }
 
+    /// Once the agent connects after 3D was turned off on Windows: removes viogpu3d so that the next
+    /// start can leave Basic display (see `Windows3DDriver.removeIfPending`).
+    func removeWindows3DDriverIfPending() {
+        guard config.windows3DDriverRemovalPending == true, let ops = remoteOps else { return }
+        guard !removingWindows3DDriver else { return }
+        removingWindows3DDriver = true
+        Task { @MainActor [weak self] in
+            defer { self?.removingWindows3DDriver = false }
+            guard let self else { return }
+            do {
+                let removed = try await Windows3DDriver.removeIfPending(self.config, exec: { command, timeout in
+                    let r = try await ops.exec(command, timeout: timeout)
+                    if r.timedOut { throw VitrineError.backend("removing the 3D driver didn't finish in time") }
+                    if r.exitCode == nil, let error = r.error { throw RemoteOpsError.guest(error) }
+                    return .init(exitCode: r.exitCode,
+                                 output: String(decoding: r.stdout, as: UTF8.self) + String(decoding: r.stderr, as: UTF8.self))
+                }, updateConfig: { change in _ = try self.updateConfig(change) })
+                if removed { self.log.write("removed the 3D driver; Basic display is off from the next start") }
+            } catch {
+                self.log.write("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
+            }
+        }
+    }
+
     nonisolated static func fullDiskHint(name: String) -> String {
         "Vitrine Agent doesn't have Full Disk Access in this macOS guest, so protected folders (Desktop, Documents, "
             + "Downloads, external volumes) may wait for a prompt in the guest. Ask the person at the guest to allow it: "

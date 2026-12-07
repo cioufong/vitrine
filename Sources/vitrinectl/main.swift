@@ -441,7 +441,12 @@ do {
                 }
                 c.display.basicFramebuffer = try onOff(v, "--basic-display")
             }
-            if let on = accel3D { c.display.acceleration3D = on }
+            if let on = accel3D {
+                c.setAcceleration3D(on)
+                if c.windows3DDriverRemovalPending == true, !on {
+                    print("Basic display is on from the next start: the 3D driver shows nothing without 3D. Vitrine removes it when the guest agent next connects, then turns Basic display off again.")
+                }
+            }
             if let v = args.options["gdb"] { c.features.gdbPort = v.lowercased() == "off" ? nil : need(Int(v), "bad --gdb, want a port or off") }
             if let v = args.options["display"] {
                 let parts = v.split(separator: "@", omittingEmptySubsequences: false)

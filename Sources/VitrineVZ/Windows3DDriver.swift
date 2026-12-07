@@ -17,6 +17,15 @@ public enum Windows3DDriver {
     /// Where the driver folder is copied in the guest.
     public static let guestFolder = #"C:\Windows\Temp\vitrine-viogpu3d"#
     public static let installCommand = #"pnputil /add-driver \#(guestFolder)\viogpu3d.inf /install"#
+    /// Removes viogpu3d (as verified on a guest: pnputil wants the published oemN.inf name, so it is
+    /// looked up) and fails unless it is gone.
+    public static let uninstallScript = #"""
+        Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf' | % { pnputil /delete-driver $_.Driver /uninstall /force }
+        if (Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf') { exit 1 }
+        """#
+    /// `uninstallScript` for cmd.exe, encoded so its quoting and `%` can't touch the script.
+    public static let uninstallCommand = "powershell -NoProfile -NonInteractive -EncodedCommand "
+        + Data(uninstallScript.utf16.flatMap { [UInt8($0 & 0xff), UInt8($0 >> 8)] }).base64EncodedString()
     /// Clears an earlier copy: a folder copied onto an existing one would land inside it.
     static let clearCommand = #"if exist "\#(guestFolder)" rmdir /s /q "\#(guestFolder)""#
     static let completeMarker = ".complete"
@@ -119,6 +128,30 @@ public enum Windows3DDriver {
             try WindowsDriverDisc.make(at: bundle.resolve(VMConfig.driverDiscFileName), virtioWinISO: iso, arch: arch, viogpu3d: driver)
         }.value
         return VMConfig.driverDiscFileName
+    }
+
+    // MARK: Removal after turning 3D off
+
+    /// When `config` asks for the driver to be removed (3D was turned off), runs `uninstallCommand`
+    /// through `exec` (the agent) and, once it succeeded, saves through `updateConfig` that the next
+    /// start may leave Basic display. Returns false when nothing was asked; throws, changing
+    /// nothing, when the guest couldn't be reached or the removal failed (the next agent
+    /// connection tries again).
+    public static func removeIfPending(_ config: VMConfig,
+                                       exec: (String, TimeInterval) async throws -> CommandResult,
+                                       updateConfig: ((inout VMConfig) throws -> Void) throws -> Void) async throws -> Bool {
+        guard config.windows3DDriverRemovalPending == true, config.guestOS == .windows else { return false }
+        let r = try await exec(uninstallCommand, 300)
+        guard r.exitCode == 0 else {
+            throw VitrineError.backend("couldn't remove the 3D driver (exit code \(describe(r.exitCode))): \(r.output)")
+        }
+        try updateConfig { c in
+            // Turned back on meanwhile: the driver is wanted again, and Basic display is the user's.
+            guard c.windows3DDriverRemovalPending == true else { return }
+            c.windows3DDriverRemovalPending = nil
+            c.display.basicFramebuffer = false
+        }
+        return true
     }
 
     // MARK: Guest access

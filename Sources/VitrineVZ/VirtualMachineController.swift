@@ -215,6 +215,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// shouldn't treat the brief stop as the end of the session).
     public var windowsSetup: WindowsSetup { restartingAfterSetup ? .restarting : WindowsSetup(config) }
     @Published private var restartingAfterSetup = false
+    /// `removeWindows3DDriverIfPending` is running (an agent reconnecting mustn't start a second one).
+    var removingWindows3DDriver = false
 
     /// The agent only exists once Windows setup's first-logon script has installed it: remember
     /// that, so a setup whose own power-off was interrupted still gets its media ejected.
@@ -799,6 +801,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                     self.syncGuestClock(session)
                 }
                 self.noteWindowsSetupProgress()
+                self.removeWindows3DDriverIfPending()
             case .closed(let reason):
                 self.agentConnection = .disconnected(reason: reason)
                 if !handshook { self.qemu?.agentTransportFailed() }

@@ -97,6 +97,95 @@ final class Windows3DDriverTests: XCTestCase {
         }
     }
 
+    // MARK: Turning 3D off
+
+    private func windows3D() -> VMConfig {
+        var c = VMConfig(name: "w", guestOS: .windows)
+        c.backend = .qemu
+        c.architecture = .aarch64
+        c.display.basicFramebuffer = false
+        c.display.acceleration3D = true
+        return c
+    }
+
+    /// viogpu3d on the plain virtio-gpu device shows nothing (Step 0(c)): the next start uses
+    /// Basic display, and the owner removes the driver once the agent connects, then turns Basic
+    /// display off again for the start after that.
+    func testTurningThreeDOffPlansUninstallAndBasicDisplay() async throws {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        XCTAssertFalse(c.display.acceleration3D)
+        XCTAssertTrue(c.display.basicFramebuffer)
+        XCTAssertEqual(c.windows3DDriverRemovalPending, true)
+
+        let guest = StubGuest()
+        let saved = Box(c)
+        let removed = try await Windows3DDriver.removeIfPending(c, exec: guest.access.exec) { change in try change(&saved.value) }
+        XCTAssertTrue(removed)
+        XCTAssertEqual(guest.commands, [Windows3DDriver.uninstallCommand])
+        XCTAssertFalse(saved.value.display.basicFramebuffer)
+        XCTAssertNil(saved.value.windows3DDriverRemovalPending)
+        XCTAssertFalse(saved.value.display.acceleration3D)
+    }
+
+    func testFailedUninstallKeepsBasicDisplayAndTheFlag() async throws {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let saved = Box(c)
+        do {
+            _ = try await Windows3DDriver.removeIfPending(c, exec: StubGuest(exitCodes: [1]).access.exec) { change in try change(&saved.value) }
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
+        }
+        XCTAssertEqual(saved.value, c)
+        // Unreachable: nothing changes either; the next connection tries again.
+        let away = StubGuest()
+        away.unavailable = true
+        do { _ = try await Windows3DDriver.removeIfPending(c, exec: away.access.exec) { change in try change(&saved.value) } } catch {}
+        XCTAssertEqual(saved.value, c)
+    }
+
+    func testNothingPlannedUnlessAWindowsVMHad3DOn() async throws {
+        var off = windows3D()
+        off.display.acceleration3D = false
+        off.setAcceleration3D(false)
+        XCTAssertFalse(off.display.basicFramebuffer)
+        XCTAssertNil(off.windows3DDriverRemovalPending)
+
+        var linux = VMConfig(name: "l", guestOS: .linux)
+        linux.display.acceleration3D = true
+        linux.setAcceleration3D(false)
+        XCTAssertFalse(linux.display.basicFramebuffer)
+        XCTAssertNil(linux.windows3DDriverRemovalPending)
+
+        let guest = StubGuest()
+        let removed = try await Windows3DDriver.removeIfPending(off, exec: guest.access.exec) { _ in XCTFail("no change") }
+        XCTAssertFalse(removed)
+        XCTAssertTrue(guest.commands.isEmpty)
+
+        // Turning 3D back on keeps the driver.
+        var again = windows3D()
+        again.setAcceleration3D(false)
+        again.display.basicFramebuffer = false
+        again.setAcceleration3D(true)
+        XCTAssertNil(again.windows3DDriverRemovalPending)
+    }
+
+    /// The verified removal (pnputil needs the published oemN.inf name, so it is looked up), sent
+    /// encoded so cmd.exe's quoting can't touch it.
+    func testUninstallCommandRunsTheVerifiedScript() throws {
+        XCTAssertEqual(Windows3DDriver.uninstallScript, #"""
+            Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf' | % { pnputil /delete-driver $_.Driver /uninstall /force }
+            if (Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf') { exit 1 }
+            """#)
+        let prefix = "powershell -NoProfile -NonInteractive -EncodedCommand "
+        XCTAssertTrue(Windows3DDriver.uninstallCommand.hasPrefix(prefix))
+        let b64 = String(Windows3DDriver.uninstallCommand.dropFirst(prefix.count))
+        let decoded = try XCTUnwrap(Data(base64Encoded: b64).flatMap { String(data: $0, encoding: .utf16LittleEndian) })
+        XCTAssertEqual(decoded, Windows3DDriver.uninstallScript)
+    }
+
     // MARK: Download
 
     /// A tiny zip laid out like the release asset (`drivers/viogpu3d/viogpu3d.inf`).

@@ -580,6 +580,28 @@
         }
       }
     },
+    "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off for the following start. Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver, then turn Basic display off.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションがオフになり、その 3D ドライバはこのままでは何も表示しません。Vitrine は次にゲストエージェントが接続したときに 3D ドライバを削除し、その次の起動から基本ディスプレイをオフにします。エージェントがない場合は、デバイスマネージャで「Red Hat VirtIO GPU 3D controller」をアンインストールしてドライバを削除し、基本ディスプレイをオフにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速已关闭，没有它时 3D 驱动程序不会显示任何画面。Vitrine 会在客户机代理程序下次连接时移除 3D 驱动程序，并从之后的启动起关闭基本显示。没有代理程序时，请在设备管理器中卸载“Red Hat VirtIO GPU 3D controller”并删除其驱动程序，然后关闭基本显示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速已關閉，沒有它時 3D 驅動程式不會顯示任何畫面。Vitrine 會在客體代理程式下次連接時移除 3D 驅動程式，並從之後的開機起關閉基本顯示。沒有代理程式時，請在裝置管理員中解除安裝「Red Hat VirtIO GPU 3D controller」並刪除其驅動程式，然後關閉基本顯示。"
+          }
+        }
+      }
+    },
     "3D Driver": {
       "localizations": {
         "ja": {
