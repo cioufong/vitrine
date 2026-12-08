@@ -462,6 +462,7 @@ final class Windows3DDriverTests: XCTestCase {
     func testUninstallCommandRunsTheVerifiedScript() throws {
         XCTAssertEqual(Windows3DDriver.uninstallScript, #"""
             $ErrorActionPreference = 'Stop'
+            $ProgressPreference = 'SilentlyContinue'
             Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf' | % { pnputil /delete-driver $_.Driver /uninstall /force }
             if (Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf') { exit 1 }
             """#)
@@ -529,11 +530,41 @@ final class Windows3DDriverTests: XCTestCase {
     /// command prints its exit code on a last line, and that is what counts.
     func testSSHCommandPrintsItsExitCode() {
         XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.installCommand),
-                       #"cmd /v:on /c "(pnputil /add-driver C:\Windows\Temp\vitrine-viogpu3d\viogpu3d.inf /install) & echo VITRINE_EXIT=!errorlevel!""#)
+                       #"cmd /v:on /c "(pnputil /add-driver C:\Windows\Temp\vitrine-viogpu3d\viogpu3d.inf /install) & set "VITRINE_RC=!errorlevel!" & echo.& echo VITRINE_EXIT=!VITRINE_RC!""#)
         XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.clearCommand),
-                       #"cmd /v:on /c "(if exist "C:\Windows\Temp\vitrine-viogpu3d" rmdir /s /q "C:\Windows\Temp\vitrine-viogpu3d") & echo VITRINE_EXIT=!errorlevel!""#)
+                       #"cmd /v:on /c "(if exist "C:\Windows\Temp\vitrine-viogpu3d" rmdir /s /q "C:\Windows\Temp\vitrine-viogpu3d") & set "VITRINE_RC=!errorlevel!" & echo.& echo VITRINE_EXIT=!VITRINE_RC!""#)
         XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.uninstallCommand),
-                       #"cmd /v:on /c "("# + Windows3DDriver.uninstallCommand + #") & echo VITRINE_EXIT=!errorlevel!""#)
+                       #"cmd /v:on /c "("# + Windows3DDriver.uninstallCommand + #") & set "VITRINE_RC=!errorlevel!" & echo.& echo VITRINE_EXIT=!VITRINE_RC!""#)
+    }
+
+    /// Captured from a Windows 11 guest over SSH: powershell's CLIXML progress records on stderr
+    /// end without a line break, so the marker followed them on the same line. It still counts.
+    func testSSHResultReadsAMarkerAfterOutputWithoutALineBreak() throws {
+        let captured = Data(base64Encoded:
+            "IzwgQ0xJWE1MDQo8T2JqcyBWZXJzaW9uPSIxLjEuMC4xIiB4bWxucz0iaHR0cDovL3NjaGVtYXMubWljcm9zb2Z0LmNvbS9wb3dl"
+            + "cnNoZWxsLzIwMDQvMDQiPjxPYmogUz0icHJvZ3Jlc3MiIFJlZklkPSIwIj48VE4gUmVmSWQ9IjAiPjxUPlN5c3RlbS5NYW5hZ2Vt"
+            + "ZW50LkF1dG9tYXRpb24uUFNDdXN0b21PYmplY3Q8L1Q+PFQ+U3lzdGVtLk9iamVjdDwvVD48L1ROPjxNUz48STY0IE49IlNvdXJj"
+            + "ZUlkIj4xPC9JNjQ+PFBSIE49IlJlY29yZCI+PEFWPu+/ve+/ve+/vWLvv73Hs8a80rLVpUjvv71L77+9xKRA77+977+977+9z6XO"
+            + "oUM8L0FWPjxBST4wPC9BST48TmlsIC8+PFBJPi0xPC9QST48UEM+LTE8L1BDPjxUPkNvbXBsZXRlZDwvVD48U1I+LTE8L1NSPjxT"
+            + "RD4gPC9TRD48L1BSPjwvTVM+PC9PYmo+PE9iaiBTPSJwcm9ncmVzcyIgUmVmSWQ9IjEiPjxUTlJlZiBSZWZJZD0iMCIgLz48TVM+"
+            + "PEk2NCBOPSJTb3VyY2VJZCI+MjwvSTY0PjxQUiBOPSJSZWNvcmQiPjxBVj7vv73vv73vv71i77+9x7PGvNKy1aVI77+9S++/vcSk"
+            + "QO+/ve+/ve+/vc+lzqFDPC9BVj48QUk+MDwvQUk+PE5pbCAvPjxQST4tMTwvUEk+PFBDPi0xPC9QQz48VD5Db21wbGV0ZWQ8L1Q+"
+            + "PFNSPi0xPC9TUj48U0Q+IDwvU0Q+PC9QUj48L01TPjwvT2JqPjwvT2Jqcz5WSVRSSU5FX0VYSVQ9MA0K")!
+        let output = String(decoding: captured, as: UTF8.self)
+        XCTAssertTrue(output.hasSuffix("</Objs>VITRINE_EXIT=0\r\n"))
+        let r = try Windows3DDriver.GuestAccess.sshResult(status: 0, output: output)
+        XCTAssertEqual(r.exitCode, 0)
+        XCTAssertTrue(r.output.hasSuffix("</Objs>"), String(r.output.suffix(40)))
+        XCTAssertFalse(r.output.contains("VITRINE_EXIT="))
+
+        let inline = try Windows3DDriver.GuestAccess.sshResult(status: 0, output: "progress</Objs>VITRINE_EXIT=3010 \r\n\r\n")
+        XCTAssertEqual(inline, .init(exitCode: 3010, output: "progress</Objs>"))
+        // Anything but whitespace after the number: not the wrapper's marker.
+        let trailing = try Windows3DDriver.GuestAccess.sshResult(status: 0, output: "x VITRINE_EXIT=0 and more\r\n")
+        XCTAssertNil(trailing.exitCode)
+        let laterLine = try Windows3DDriver.GuestAccess.sshResult(status: 1, output: "VITRINE_EXIT=0\r\nmore\r\n")
+        XCTAssertEqual(laterLine.exitCode, 1)
+        XCTAssertThrowsError(try Windows3DDriver.GuestAccess.sshResult(status: 255, output: "echo VITRINE_EXIT=0 here"))
     }
 
     /// The `cmd /v:on` wrapper only suits commands without `!` or `^`, with balanced parentheses
