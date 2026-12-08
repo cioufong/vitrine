@@ -1,0 +1,432 @@
+From a33563baf8a507bef2632e460985abe73f0ac484 Mon Sep 17 00:00:00 2001
+From: Vitrine <noreply@vitrine.invalid>
+Date: Wed, 2 Dec 2026 17:09:24 +0800
+Subject: [PATCH] vrend: import shared-memory blobs without EGL as shadowed
+ textures
+
+With QEMU's gl=core (CGL on macOS) there is no EGL display and no
+GL_EXT_memory_object_fd, so PIPE_RESOURCE_SET_TYPE for a blob that a
+Venus or Neptune context exported as shared memory (vkr_mtl_shm) failed
+with EINVAL. vrend_decode then reported "Illegal command buffer" and put
+the importing context in error. For a Vulkan application presenting
+through DRI3 that context is the X server's, so the whole desktop froze
+and the application's window stayed black.
+
+Without EGL and without the memory-object extensions, import such a blob
+as an ordinary GL texture plus a read-only mapping of the blob
+(VREND_STORAGE_SHM_SHADOW). The layout is checked against both the blob
+size and the size of the shared-memory object. The mapping is copied
+into the texture with glTexSubImage2D before the texture is read: by a
+draw or compute dispatch that samples it, as a blit or copy_region
+source, or by a transfer from it. Draws, blits and copies refresh at
+most once per submitted command buffer; transfers always refresh. The
+exporter's format, when known, decides how the bytes are read. The
+mapping is released with the resource.
+
+Nothing refreshes a blob that is only scanned out directly (a guest
+page-flipping to it), so without EGL such a scanout is not updated by
+this change.
+
+If a blob still cannot be imported, give the resource a placeholder
+texture so that only that image stays blank. A PIPE_RESOURCE_SET_TYPE
+that fails without reporting a context error itself (for example an
+import or allocation failure) now fails alone with a logged error
+instead of putting the context in error. Commands the decoder rejects
+and failures that do report a context error, such as an unknown
+resource, still put the context in error.
+
+On the EGL paths (gl=es, Windows guests) successful imports are
+unchanged; an import that fails there now also fails alone.
+---
+ src/vrend/vrend_decode.c   |  14 ++-
+ src/vrend/vrend_renderer.c | 234 ++++++++++++++++++++++++++++++++++++-
+ src/vrend/vrend_renderer.h |  20 ++++
+ 3 files changed, 265 insertions(+), 3 deletions(-)
+
+diff --git a/src/vrend/vrend_decode.c b/src/vrend/vrend_decode.c
+index 7774a25..7a49fb7 100644
+--- a/src/vrend/vrend_decode.c
++++ b/src/vrend/vrend_decode.c
+@@ -1623,7 +1623,17 @@ static int vrend_decode_pipe_resource_set_type(struct vrend_context *ctx, const
+       args.plane_offsets[i] = get_buf_entry(buf, VIRGL_PIPE_RES_SET_TYPE_PLANE_OFFSET(i));
+    }
+ 
+-   return vrend_renderer_pipe_resource_set_type(ctx, res_id, &args);
++   int ret = vrend_renderer_pipe_resource_set_type(ctx, res_id, &args);
++
++   /* A blob that cannot be imported costs only that image: the context (for
++    * DRI3, the X server's) carries on.  Malformed commands and unknown
++    * resources still put the context in error. */
++   if (ret && !vrend_context_has_error(ctx)) {
++      virgl_error("%s: importing resource %u failed (%d); continuing without it\n",
++                  __func__, res_id, ret);
++      return 0;
++   }
++   return ret;
+ }
+ 
+ static void vrend_decode_ctx_init_base(struct vrend_decode_ctx *dctx,
+@@ -2061,6 +2071,8 @@ static int vrend_decode_ctx_submit_cmd(struct virgl_context *ctx,
+    if (bret == false)
+       return EINVAL;
+ 
++   vrend_renderer_shm_shadow_next_generation();
++
+    if (VREND_DEBUG_ENABLED &&
+        vrend_debug(gdctx->grctx, dbg_dump_cmd_streams) &&
+        size > TRANSFER_HEADER_SIZE) {
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 7ea111b..674958f 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -76,6 +76,9 @@
+ 
+ #ifdef WIN32
+ #include <dxgi1_2.h>
++#else
++#include <sys/mman.h>
++#include <sys/stat.h>
+ #endif
+ 
+ /*
+@@ -5360,6 +5363,84 @@ static void vrend_draw_bind_vertex_binding(struct vrend_context *ctx,
+    }
+ }
+ 
++/*
++ * Shared-memory shadow textures.
++ *
++ * Without EGL (QEMU's gl=core, i.e. CGL on macOS) and without
++ * GL_EXT_memory_object_fd there is no way to make a GL texture alias a blob
++ * that a Venus or Neptune context exported as shared memory.  Such a blob is
++ * imported as an ordinary GL texture plus a read-only mapping of the blob
++ * instead (vrend_resource_import_shm_shadow), and the mapping is copied into
++ * the texture before anything reads the texture: a draw or compute dispatch
++ * that samples it, a blit or copy_region from it, or a transfer from it.  The
++ * copy happens at most once per submitted command buffer, so a compositor
++ * that samples the same window several times in one batch uploads it once.
++ *
++ * Writes to such a texture from this side are not propagated back to the
++ * blob, and are overwritten by the next refresh.
++ */
++static uint64_t vrend_shm_shadow_generation = 1;
++static uint32_t vrend_shm_shadow_count;
++
++void vrend_renderer_shm_shadow_next_generation(void)
++{
++   vrend_shm_shadow_generation++;
++}
++
++bool vrend_context_has_error(struct vrend_context *ctx)
++{
++   return ctx->in_error;
++}
++
++static void vrend_shm_shadow_refresh(struct vrend_resource *res, bool force)
++{
++   if (likely(!res || !has_bit(res->storage_bits, VREND_STORAGE_SHM_SHADOW)))
++      return;
++   if (!force && res->shm_generation == vrend_shm_shadow_generation)
++      return;
++   res->shm_generation = vrend_shm_shadow_generation;
++
++   const enum virgl_formats format = res->shm_format;
++   const uint32_t elsize = util_format_get_blocksize(format);
++   /* The import refused formats without a glformat. */
++   const GLenum glformat = tex_conv_table[format].glformat;
++   const GLenum gltype = tex_conv_table[format].gltype;
++
++   /* The last unit is the scratch unit that is safe to rebind outside of
++    * vrend_draw_bind_samplers_shader. */
++   glActiveTexture(GL_TEXTURE0 + vrend_state.max_texture_units - 1);
++   glBindBufferARB(GL_PIXEL_UNPACK_BUFFER, 0);
++   glPixelStorei(GL_UNPACK_ROW_LENGTH, res->shm_stride / elsize);
++   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++   glBindTexture(res->target, res->gl_id);
++   glTexSubImage2D(res->target, 0, 0, 0,
++                   res->base.width0, res->base.height0,
++                   glformat, gltype,
++                   (const char *)res->shm_map + res->shm_offset);
++   glBindTexture(res->target, 0);
++   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++}
++
++/* Refreshes the shadow textures that the bound program samples in stages
++ * first..last. */
++static void vrend_shm_shadow_refresh_samplers(struct vrend_sub_context *sub_ctx,
++                                              int first, int last)
++{
++   if (likely(!vrend_shm_shadow_count) || !sub_ctx->prog)
++      return;
++
++   for (int shader_type = first; shader_type <= last; shader_type++) {
++      uint32_t mask = sub_ctx->prog->samplers_used_mask[shader_type];
++      while (mask) {
++         const int i = u_bit_scan(&mask);
++         const struct vrend_sampler_view *view = sub_ctx->views[shader_type].views[i];
++         if (view)
++            vrend_shm_shadow_refresh(view->texture, false);
++      }
++   }
++}
++
+ static GLuint vrend_draw_bind_samplers_shader(struct vrend_sub_context *sub_ctx,
+                                               int shader_type,
+                                               GLuint next_sampler_id)
+@@ -6118,6 +6199,7 @@ int vrend_draw_vbo(struct vrend_context *ctx,
+       }
+    }
+ 
++   vrend_shm_shadow_refresh_samplers(sub_ctx, PIPE_SHADER_VERTEX, sub_ctx->last_shader_idx);
+    vrend_draw_bind_objects(sub_ctx, program_select_result == PROGRAMM_NEW);
+    vrend_fill_sysval_uniform_block(sub_ctx);
+ 
+@@ -6380,6 +6462,7 @@ void vrend_launch_grid(struct vrend_context *ctx,
+    vrend_set_active_pipeline_stage(sub_ctx->prog, PIPE_SHADER_COMPUTE);
+    vrend_draw_bind_ubo_shader(sub_ctx, PIPE_SHADER_COMPUTE, 0);
+    vrend_draw_bind_const_shader(sub_ctx, PIPE_SHADER_COMPUTE, new_program);
++   vrend_shm_shadow_refresh_samplers(sub_ctx, PIPE_SHADER_COMPUTE, PIPE_SHADER_COMPUTE);
+    vrend_draw_bind_samplers_shader(sub_ctx, PIPE_SHADER_COMPUTE, 0);
+    vrend_draw_bind_images_shader(sub_ctx, PIPE_SHADER_COMPUTE);
+    vrend_draw_bind_ssbo_shader(sub_ctx, PIPE_SHADER_COMPUTE);
+@@ -9169,6 +9252,12 @@ void vrend_renderer_resource_destroy(struct vrend_resource *res)
+ #ifdef ENABLE_METAL
+    if (res->metal_texture)
+       virgl_metal_release_texture(res->metal_texture);
++#endif
++#ifndef WIN32
++   if (has_bit(res->storage_bits, VREND_STORAGE_SHM_SHADOW)) {
++      munmap(res->shm_map, res->shm_map_size);
++      vrend_shm_shadow_count--;
++   }
+ #endif
+    free(res);
+ }
+@@ -10191,6 +10280,10 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+                                             const struct iovec *iov, int num_iovs,
+                                             const struct vrend_transfer_info *info)
+ {
++   /* Transfers can arrive outside of a command buffer (and the generation),
++    * so always read the current contents. */
++   vrend_shm_shadow_refresh(res, true);
++
+    if ((is_only_bit(res->storage_bits, VREND_STORAGE_GUEST_MEMORY) ||
+        has_bit(res->storage_bits, VREND_STORAGE_HOST_SYSTEM_MEMORY)) && res->iov) {
+       return vrend_copy_iovec(res->iov, res->num_iovs, info->box->x,
+@@ -11096,6 +11189,8 @@ void vrend_renderer_resource_copy_region(struct vrend_context *ctx,
+       return;
+    }
+ 
++   vrend_shm_shadow_refresh(src_res, false);
++
+    if (!resource_contains_box(src_res, src_box, src_level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, src_handle);
+       return;
+@@ -11653,6 +11748,8 @@ void vrend_renderer_blit(struct vrend_context *ctx,
+    if (ctx->in_error)
+       return;
+ 
++   vrend_shm_shadow_refresh(src_res, false);
++
+    if (unlikely(info->src.format >= VIRGL_FORMAT_MAX ||
+                 tex_conv_table[info->src.format].format == VIRGL_FORMAT_NONE)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_FORMAT, info->src.format);
+@@ -14015,6 +14112,118 @@ struct pipe_resource *vrend_get_blob_pipe(struct vrend_context *ctx, uint64_t bl
+    return NULL;
+ }
+ 
++/* Undoes what a failed vrend_resource_alloc_texture left behind (it can
++ * fail after glGenTextures), so that gr can be allocated again or freed. */
++static void
++vrend_resource_discard_failed_texture(struct vrend_resource *gr)
++{
++   if (gr->gl_id) {
++      glDeleteTextures(1, &gr->gl_id);
++      gr->gl_id = 0;
++   }
++   gr->storage_bits &= ~(VREND_STORAGE_GL_TEXTURE | VREND_STORAGE_GL_IMMUTABLE);
++}
++
++/*
++ * Imports a shared-memory blob (as exported by a Venus or Neptune context,
++ * see vkr_mtl_shm) as a texture that shadows a read-only mapping of it; see
++ * vrend_shm_shadow_refresh.  gr must not have storage yet.
++ */
++static int
++vrend_resource_import_shm_shadow(struct vrend_resource *gr,
++                                 struct virgl_resource *res,
++                                 const struct vrend_renderer_resource_set_type_args *args)
++{
++#ifdef WIN32
++   (void)gr; (void)res; (void)args;
++   return EINVAL;
++#else
++   if (res->fd_type != VIRGL_RESOURCE_FD_SHM || res->fd < 0 || !res->map_size)
++      return EINVAL;
++   /* GLES cannot convert formats in TexSubImage, so bgra would need a CPU
++    * swizzle; only desktop GL is handled. */
++   if (vrend_state.use_gles)
++      return EINVAL;
++   if (args->plane_count > 1)
++      virgl_warn("%s: ignoring plane_count = %d and using the first one\n",
++                 __func__, args->plane_count);
++
++   /* args->format is the importer's guess (DRI3 carries no channel order);
++    * the exporter's own format, when known and the same size, says what the
++    * bytes are.  The texture keeps the format the guest sees. */
++   enum virgl_formats shm_format = args->format;
++   if (res->export_format && res->export_format < VIRGL_FORMAT_MAX &&
++       tex_conv_table[res->export_format].internalformat &&
++       !util_format_is_compressed(res->export_format) &&
++       util_format_get_blocksize(res->export_format) ==
++       util_format_get_blocksize(args->format))
++      shm_format = res->export_format;
++
++   if (util_format_is_compressed(args->format) ||
++       util_format_is_compressed(shm_format) ||
++       !tex_conv_table[shm_format].glformat)
++      return EINVAL;
++
++   /* Every byte the refresh reads must lie inside the blob and inside the
++    * shared-memory object: map_size comes from the exporter, and touching a
++    * page of the mapping beyond the end of the object raises SIGBUS. */
++   struct stat st;
++   if (fstat(res->fd, &st) || st.st_size <= 0) {
++      virgl_error("%s: fstat of the shared memory failed: %s\n", __func__,
++                  strerror(errno));
++      return EINVAL;
++   }
++   const uint64_t bound = MIN2(res->map_size, (uint64_t)st.st_size);
++
++   const uint64_t elsize = util_format_get_blocksize(shm_format);
++   const uint64_t stride = args->plane_strides[0];
++   const uint64_t offset = args->plane_offsets[0];
++   const uint64_t row = (uint64_t)args->width * elsize;
++   if (!elsize || !args->width || !args->height || stride < row ||
++       stride % elsize || offset % elsize ||
++       offset + stride * (args->height - 1) + row > bound) {
++      virgl_error("%s: bad layout %ux%u stride %u offset %u for a %" PRIu64
++                  "-byte blob\n", __func__, args->width, args->height,
++                  args->plane_strides[0], args->plane_offsets[0], bound);
++      return EINVAL;
++   }
++
++   const size_t page_size = getpagesize();
++   const size_t map_size = (res->map_size + page_size - 1) & ~(page_size - 1);
++   void *map = mmap(NULL, map_size, PROT_READ, MAP_SHARED, res->fd, 0);
++   if (map == MAP_FAILED) {
++      virgl_error("%s: mmap of %zu bytes failed: %s\n", __func__, map_size,
++                  strerror(errno));
++      return EINVAL;
++   }
++
++   int ret = vrend_resource_alloc_texture(gr, args->format, NULL);
++   if (ret) {
++      vrend_resource_discard_failed_texture(gr);
++      munmap(map, map_size);
++      return ret;
++   }
++   /* PIPE_TEXTURE_2D without samples: a plain GL_TEXTURE_2D, which is what
++    * vrend_shm_shadow_refresh uploads to. */
++   assert(gr->target == GL_TEXTURE_2D);
++
++   gr->shm_map = map;
++   gr->shm_map_size = map_size;
++   gr->shm_offset = (uint32_t)offset;
++   gr->shm_stride = (uint32_t)stride;
++   gr->shm_format = shm_format;
++   gr->shm_generation = 0;
++   gr->storage_bits |= VREND_STORAGE_SHM_SHADOW;
++   vrend_shm_shadow_count++;
++
++   virgl_debug("%s: resource %u %ux%u format %d (bytes %d) stride %u offset %u "
++               "shadowed from %zu bytes of shared memory\n", __func__,
++               res->res_id, args->width, args->height, args->format, shm_format,
++               args->plane_strides[0], args->plane_offsets[0], map_size);
++   return 0;
++#endif
++}
++
+ int
+ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+                                       uint32_t res_id,
+@@ -14181,10 +14390,31 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+ #endif /* HAVE_EPOXY_EGL_H */
+          int fd = -1;
+          GLenum internalformat = tex_conv_table[gr->base.format].internalformat;
++         int ret;
+ 
+          if (!has_feature(feat_memory_object_fd) || !has_feature(feat_memory_object)) {
+-            FREE(gr);
+-            return EINVAL;
++            /* No way to alias the blob (e.g. CGL): copy a shared-memory blob
++             * into a texture of its own.  If even that is impossible, give
++             * the resource a placeholder texture so that only this image
++             * stays blank: failing here would leave the res_id untyped, and
++             * the next command naming it would put the whole context (for
++             * DRI3, the X server's) in error. */
++            ret = vrend_resource_import_shm_shadow(gr, res, args);
++            if (ret) {
++               /* virgl_error: release builds log nothing below error. */
++               virgl_error("%s: cannot import resource %u (fd type %d) without "
++                           "EGL or GL_EXT_memory_object_fd; it will show no "
++                           "content\n", __func__, res_id, res->fd_type);
++               ret = vrend_resource_alloc_texture(gr, args->format, NULL);
++            }
++            if (ret) {
++               vrend_resource_discard_failed_texture(gr);
++               FREE(gr);
++               return ret;
++            }
++            res->pipe_resource = &gr->base;
++            vrend_ctx_resource_insert(ctx->res_hash, res->res_id, gr);
++            return 0;
+          }
+ 
+          enum virgl_resource_fd_type fd_type = virgl_resource_export_fd(res, &fd);
+diff --git a/src/vrend/vrend_renderer.h b/src/vrend/vrend_renderer.h
+index 814eb7e..b0de791 100644
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -81,6 +81,10 @@ struct vrend_context;
+ #define VREND_STORAGE_GL_IMMUTABLE       BIT(6)
+ #define VREND_STORAGE_GL_MEMOBJ          BIT(7)
+ #define VREND_STORAGE_NATIVE_TEXTURE     BIT(8)
++/* A GL texture shadowing a mmap()ed shared-memory blob (see
++ * vrend_resource_import_shm_shadow): no EGL and no GL_EXT_memory_object_fd,
++ * so the blob's bytes are copied into the texture before it is read. */
++#define VREND_STORAGE_SHM_SHADOW         BIT(9)
+ 
+ struct vrend_resource {
+    struct pipe_resource base;
+@@ -126,6 +130,16 @@ struct vrend_resource {
+    uint32_t blob_id;
+    struct list_head head;
+    bool is_imported;
++
++   /* VREND_STORAGE_SHM_SHADOW only: the read-only mapping of the blob, the
++    * layout of the image inside it, the format its bytes are in, and the
++    * submit generation the texture was last refreshed in. */
++   void *shm_map;
++   size_t shm_map_size;
++   uint32_t shm_offset;
++   uint32_t shm_stride;
++   enum virgl_formats shm_format;
++   uint64_t shm_generation;
+ };
+ 
+ #define VIRGL_TEXTURE_NEED_SWIZZLE        (1 << 0)
+@@ -634,6 +648,12 @@ vrend_renderer_pipe_resource_create(struct vrend_context *ctx, uint32_t blob_id,
+ 
+ struct pipe_resource *vrend_get_blob_pipe(struct vrend_context *ctx, uint64_t blob_id);
+ 
++bool vrend_context_has_error(struct vrend_context *ctx);
++
++/* Starts a new command-buffer generation: shared-memory shadow textures are
++ * refreshed at most once per generation. */
++void vrend_renderer_shm_shadow_next_generation(void);
++
+ int
+ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+                                       uint32_t res_id,

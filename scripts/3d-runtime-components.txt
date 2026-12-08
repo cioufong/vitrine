@@ -1,0 +1,29 @@
+# Components of the 3D runtime archive and their licences. Read by scripts/build-3d-runtime.sh
+# (copies the licence files into the archive's share/licenses/<key>/ and writes COMPONENTS.txt) and by
+# scripts/make-notices.sh (the 3D runtime section of THIRD_PARTY_NOTICES).
+# Columns, '|'-separated: key | name | licence (SPDX) | source | licence files
+# Licence files are paths relative to UTM's build-macOS-arm64/ source tree (the unpacked sources the
+# runtime was built from), or "sysroot:<path>" relative to the sysroot; space-separated.
+qemu|QEMU 10.0.12-utm|GPL-2.0-only (parts -or-later)|https://github.com/utmapp/qemu|qemu-10.0.12-utm/COPYING qemu-10.0.12-utm/COPYING.LIB qemu-10.0.12-utm/LICENSE
+virglrenderer|virglrenderer (UTM fork)|MIT|https://github.com/utmapp/virglrenderer|virglrenderer.git/COPYING
+libepoxy|libepoxy (UTM fork)|MIT|https://github.com/utmapp/libepoxy|libepoxy.git/COPYING
+angle|ANGLE (WebKit, UTM fork)|BSD-3-Clause|https://github.com/utmapp/WebKit|WebKit.git/Source/ThirdParty/ANGLE/LICENSE
+moltenvk|MoltenVK (UTM fork, with SPIRV-Cross, SPIRV-Tools, cereal)|Apache-2.0; cereal: BSD-3-Clause|https://github.com/utmapp/MoltenVK|MoltenVK.git/LICENSE MoltenVK.git/External/SPIRV-Cross/LICENSE MoltenVK.git/External/SPIRV-Tools/LICENSE MoltenVK.git/External/cereal/LICENSE
+vulkan-loader|Vulkan-Loader (fork)|Apache-2.0|https://github.com/osy/Vulkan-Loader|Vulkan-Loader.git/LICENSE.txt
+dxmt|DXMT (UTM fork)|LGPL-2.1-or-later|https://github.com/utmapp/dxmt|dxmt.git/LICENSE dxmt.git/COPYING.LIB
+glib|GLib 2.83.0 (with PCRE2 10.44)|LGPL-2.1-or-later; PCRE2: BSD-3-Clause|https://gitlab.gnome.org/GNOME/glib|glib-2.83.0/COPYING glib-2.83.0/subprojects/pcre2-10.44/LICENCE
+spice-server|spice-server 0.14.3|LGPL-2.1-or-later|https://gitlab.freedesktop.org/spice/spice|spice-0.14.3/COPYING
+gstreamer|GStreamer 1.19.1 (core, app, base)|LGPL-2.1-or-later|https://gstreamer.freedesktop.org|gstreamer-1.19.1/COPYING gst-plugins-base-1.19.1/COPYING
+libslirp|libslirp 4.9.1|BSD-3-Clause|https://gitlab.freedesktop.org/slirp/libslirp|libslirp-v4.9.1/COPYRIGHT
+libusb|libusb 1.0.25|LGPL-2.1-or-later|https://github.com/libusb/libusb|libusb-1.0.25/COPYING
+usbredir|usbredir 0.14.0 (usbredirparser)|LGPL-2.1-or-later|https://gitlab.freedesktop.org/spice/usbredir|usbredir-0.14.0/COPYING.LIB
+pixman|pixman 0.38.0|MIT|https://gitlab.freedesktop.org/pixman/pixman|pixman-0.38.0/COPYING
+libjpeg-turbo|libjpeg-turbo 1.5.3|IJG, BSD-3-Clause, Zlib|https://github.com/libjpeg-turbo/libjpeg-turbo|libjpeg-turbo-1.5.3/LICENSE.md libjpeg-turbo-1.5.3/README.ijg
+zstd|zstd 1.5.2|BSD-3-Clause|https://github.com/facebook/zstd|zstd-1.5.2/LICENSE
+opus|Opus 1.3|BSD-3-Clause|https://opus-codec.org|opus-1.3/COPYING
+openssl|OpenSSL 1.1.1b|OpenSSL AND SSLeay|https://www.openssl.org|openssl-1.1.1b/LICENSE
+gettext|gettext 0.22.5 (libintl)|LGPL-2.1-or-later|https://www.gnu.org/software/gettext|gettext-0.22.5/gettext-runtime/intl/COPYING.LIB
+libiconv|libiconv 1.16|LGPL-2.1-or-later|https://www.gnu.org/software/libiconv|libiconv-1.16/COPYING.LIB
+libffi|libffi 3.5.0|MIT|https://github.com/libffi/libffi|libffi-3.5.0/LICENSE
+edk2|EDK II firmware (share/qemu)|BSD-2-Clause-Patent|https://github.com/tianocore/edk2|sysroot:share/qemu/edk2-licenses.txt
+ipxe|iPXE option ROMs (share/qemu)|GPL-2.0-or-later|https://ipxe.org|qemu-10.0.12-utm/roms/ipxe/COPYING.GPLv2 qemu-10.0.12-utm/roms/ipxe/COPYING.UBDL

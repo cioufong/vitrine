@@ -7,6 +7,11 @@ public struct QEMUSockets: Sendable, Equatable {
     /// Second QMP monitor for external tools (QEMU allows one client per monitor socket).
     public var qmpTools: URL
     public var vnc: URL
+    /// SPICE display socket, used instead of VNC when 3D acceleration is on.
+    public var spice: URL
+    /// The last IOSurface ID read from QEMU's scanout pipe, for a SPICE client attaching later
+    /// (spice-server re-sends its already-read pipe, which then carries no ID).
+    public var spiceSurfaceIDFile: URL
     public var agent: URL
     public var tpm: URL
     /// Text file holding the forwarded SSH port while the VM runs.
@@ -22,6 +27,8 @@ public struct QEMUSockets: Sendable, Equatable {
         qmp = directory.appendingPathComponent("qmp.sock")
         qmpTools = directory.appendingPathComponent("qmp-tools.sock")
         vnc = directory.appendingPathComponent("vnc.sock")
+        spice = directory.appendingPathComponent("spice.sock")
+        spiceSurfaceIDFile = directory.appendingPathComponent("spice-surface-id")
         agent = directory.appendingPathComponent("agent.sock")
         tpm = directory.appendingPathComponent("tpm.sock")
         sshPortFile = directory.appendingPathComponent("ssh.port")
@@ -69,10 +76,17 @@ public enum QEMUArguments {
         return config.effectiveArchitecture == .x86_64 ? .intelHDA : .usbAudio
     }
 
+    /// Size of the virtio-gpu host-visible memory window for 3D (blob resources). 8 GiB is what the
+    /// spike tested; smaller guests get a window no bigger than their RAM.
+    public static func hostMemory3D(config: VMConfig) -> String {
+        "\(min(config.memoryMiB, 8192))M"
+    }
+
     public static func build(config: VMConfig, bundle: VMBundle, env: QEMUEnvironment, sockets: QEMUSockets,
                              options: Options) -> [String] {
         let arch = config.effectiveArchitecture
         let windows = config.guestOS == .windows
+        let threeD = config.display.acceleration3D
         // `-name` is a QemuOpts list: name the key and double commas so "Work, 2" stays one value.
         var a: [String] = ["-name", "guest=\(qemuEscape(config.name))", "-nodefaults", "-no-user-config"]
         if let token = options.agentToken {
@@ -83,7 +97,7 @@ public enum QEMUArguments {
         // Machine & acceleration: HVF for native aarch64; multithreaded TCG to emulate x86_64.
         switch arch {
         case .aarch64:
-            a += ["-machine", "virt,highmem=on,gic-version=max", "-accel", "hvf", "-cpu", "host"]
+            a += ["-machine", "virt,highmem=on,gic-version=max", "-accel", threeD ? "hvf,ipa-granule-size=0x1000" : "hvf", "-cpu", "host"]
         case .x86_64:
             // x86-64-v2 without AVX: Windows 11 under TCG crashed with AVX exposed (`max`: bugcheck 0x3B
             // in OOBE; Skylake: AppXSvc fail-fast inside ucrtbase's vectorised routines, so OOBE never
@@ -176,6 +190,20 @@ public enum QEMUArguments {
         // (an imported one) stays on the plain framebuffer for as long as its config asks for it:
         // on virtio-gpu alone the firmware has no output to hand Windows and the screen stays black.
         let plainFramebuffer = config.hasInstallMedia || config.display.basicFramebuffer
+        if threeD {
+            // virgl/Venus GPU with a SPICE GL display (the host composites the shared texture): replaces
+            // every VNC output, and ramfb/plain virtio-gpu, so there is exactly one display device.
+            // Windows additionally needs the neptune flag and GLES; Linux uses desktop GL core.
+            // xres/yres: the mode the guest starts in (the configured resolution); it follows the
+            // window only once spice-vdagent runs in the guest.
+            // agent-mouse=off: the pointer always goes through the USB tablet, also when the guest
+            // runs spice-vdagent (which would otherwise take it over: a path never tried).
+            let neptune = windows ? ",neptune=true" : ""
+            let size = "xres=\(config.display.widthPixels),yres=\(config.display.heightPixels)"
+            a += ["-device", "virtio-gpu-gl-pci,id=gpu0,\(size),hostmem=\(hostMemory3D(config: config)),blob=true,venus=true\(neptune)",
+                  "-spice", "unix=on,addr=\(sockets.spice.path),disable-ticketing=on,image-compression=off,agent-mouse=off,gl=\(windows ? "es" : "core")",
+                  "-display", "none"]
+        } else {
         switch (arch, windows) {
         case (.aarch64, true):
             let gpu = "virtio-gpu-pci,id=gpu0,xres=\(config.display.widthPixels),yres=\(config.display.heightPixels)"
@@ -196,6 +224,7 @@ public enum QEMUArguments {
             // the guest moves to virtio-vga, where the viogpudo driver gives it real resolutions.
             let display = windows && plainFramebuffer ? "VGA,vgamem_mb=64" : "virtio-vga"
             a += ["-device", display, "-display", "none", "-vnc", "unix:\(sockets.vnc.path)"]
+        }
         }
 
         // Network: user-mode NAT. Windows x86 has an inbox e1000e driver; Windows on Arm gets virtio-net
@@ -247,6 +276,12 @@ public enum QEMUArguments {
         a += ["-device", "virtio-serial-pci",
               "-chardev", "socket,id=agent,path=\(sockets.agent.path),server=on,wait=off",
               "-device", "virtserialport,chardev=agent,name=\(agentPortName)"]
+        if threeD {
+            // SPICE vdagent port on the same bus: spice-server forwards the client's monitors
+            // config (display resize) only to a guest spice-vdagent attached here.
+            a += ["-chardev", "spicevmc,id=vdagent,name=vdagent",
+                  "-device", "virtserialport,chardev=vdagent,name=com.redhat.spice.0"]
+        }
         a += ["-device", "virtio-rng-pci"]
 
         // TPM 2.0 (Windows 11 requirement) via swtpm.
@@ -254,7 +289,10 @@ public enum QEMUArguments {
             a += ["-chardev", "socket,id=chrtpm,path=\(sockets.tpm.path)",
                   "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
                   // ppi=off on Arm: the PPI RAM region is smaller than a 16K host page, which HVF refuses to map.
-                  "-device", arch == .aarch64 ? "tpm-tis-device,tpmdev=tpm0,ppi=off" : "tpm-tis,tpmdev=tpm0"]
+                  // With 3D there is no ppi option to pass: the runtime's QEMU has no `ppi` property on
+                  // tpm-tis-device (it would refuse to start), so the option is left out.
+                  "-device", arch == .aarch64 ? (threeD ? "tpm-tis-device,tpmdev=tpm0" : "tpm-tis-device,tpmdev=tpm0,ppi=off")
+                                              : "tpm-tis,tpmdev=tpm0"]
         }
 
         // Serial console: the first UART (PL011 on aarch64 virt, COM1 on q35), on a socket for

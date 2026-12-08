@@ -304,12 +304,14 @@ final class AppModel: ObservableObject {
             let alert = NSAlert()
             alert.messageText = String(localized: "“\(bundle.name)” is still running")
             alert.informativeText = String(localized: "What do you want to do with the virtual machine?")
-            alert.addButton(withTitle: String(localized: "Suspend"))
+            // A 3D VM can't be suspended: offer only what it can do.
+            let canSuspend = c.suspendUnsupportedReason == nil
+            if canSuspend { alert.addButton(withTitle: String(localized: "Suspend")) }
             alert.addButton(withTitle: String(localized: "Shut Down"))
             alert.addButton(withTitle: String(localized: "Keep Running"))
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: suspend(bundle, shuttingDownIfBlocked: true)
-            case .alertSecondButtonReturn: stop(bundle)
+            switch (alert.runModal(), canSuspend) {
+            case (.alertFirstButtonReturn, true): suspend(bundle, shuttingDownIfBlocked: true)
+            case (.alertSecondButtonReturn, true), (.alertFirstButtonReturn, false): stop(bundle)
             default: break
             }
         }
@@ -391,7 +393,7 @@ final class AppModel: ObservableObject {
                 let generation = c.qemu
                 let migrationBlocker = await generation?.migrationBlocker()
                 guard c.qemu === generation, c.state == .running || c.state == .paused else { return }
-                if c.suspendBlocker != nil || migrationBlocker != nil {
+                if c.suspendBlocker != nil || c.suspendUnsupportedReason != nil || migrationBlocker != nil {
                     await c.stop()
                     return
                 }
@@ -547,17 +549,31 @@ final class AppModel: ObservableObject {
     }
 
     /// Coherence for QEMU guests (Windows): no VZ display to keep presented; the guest is asked for
-    /// the screen's size over VNC, and the geometry scales whatever mode the display driver picks.
+    /// the screen's size (over VNC, or for a 3D VM through this app's own SPICE connection), and the
+    /// geometry scales whatever mode the display driver picks.
     private func enterQEMUCoherence(_ bundle: VMBundle, controller c: VirtualMachineController, session: AgentSession,
                                     screen: NSScreen, userInitiated: Bool) {
         let cc = activateCoherence(bundle, controller: c, session: session, screen: screen, userInitiated: userInitiated)
         displayWindows[bundle.url.path]?.orderOut(nil)
         let size = (Int(screen.frame.width), Int(screen.frame.height))
-        Task { [weak self, weak cc] in
-            _ = try? await QEMUMachine.setDisplaySize(bundle: bundle, width: size.0, height: size.1)
+        // A 3D guest without spice-vdagent never resizes and the request gives up only after 10 s:
+        // Coherence doesn't wait for it (the geometry scales whatever size the guest keeps).
+        let waitForResize = c.qemu?.config.display.acceleration3D != true
+        Task { [weak self, weak cc, weak c] in
+            let resize = Task { await Self.resizeQEMUDisplay(c, bundle: bundle, width: size.0, height: size.1) }
+            if waitForResize { await resize.value }
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard let self, let cc, self.coherence[bundle.url.path] === cc else { return }
             cc.start()
+        }
+    }
+
+    /// Resizes a QEMU VM's display through this app, which runs it (for a 3D VM, its only SPICE
+    /// client). Best effort: a failure is logged (also to the VM's log), not shown.
+    private static func resizeQEMUDisplay(_ c: VirtualMachineController?, bundle: VMBundle, width: Int, height: Int) async {
+        guard let c else { return }
+        do { _ = try await c.resizeQEMUDisplay(width: width, height: height) } catch {
+            NSLog("Vitrine: resizing \(bundle.name)'s display to \(width)x\(height) failed: \(error.localizedDescription)")
         }
     }
 
@@ -603,7 +619,7 @@ final class AppModel: ObservableObject {
         }
         if let c = controllers[key], c.state == .running, c.qemu != nil {
             let d = c.config.display
-            Task { _ = try? await QEMUMachine.setDisplaySize(bundle: bundle, width: d.widthPixels, height: d.heightPixels) }
+            Task { [weak c] in await Self.resizeQEMUDisplay(c, bundle: bundle, width: d.widthPixels, height: d.heightPixels) }
         } else if let c = controllers[key], c.state == .running, !c.config.display.autoResize {
             c.reconfigureDisplay(widthPixels: c.config.display.widthPixels, heightPixels: c.config.display.heightPixels)
         }

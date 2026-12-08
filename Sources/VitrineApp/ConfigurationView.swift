@@ -138,6 +138,9 @@ private struct OptionsPane: View {
                     Text("Keep running in background").tag(VMConfig.CloseAction.keepRunning)
                     Text("Ask what to do").tag(VMConfig.CloseAction.ask)
                 }
+                if let help = closeActionHelp(config: controller.config) {
+                    Text(help).font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Disposable: discard all changes when the VM stops", isOn: binding(\.features.disposable))
                 if controller.config.features.disposable {
                     Text("Each run starts from the state the VM had when it was last started in this mode. Disks, settings and firmware variables revert; shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.")
@@ -284,6 +287,8 @@ private struct HardwarePane: View {
     @State private var item: Item = .cpu
     /// Another process (vitrinectl) runs the VM: its settings are as locked as if it ran here.
     @State private var runsElsewhere = false
+    @StateObject private var accel3D = Acceleration3DSwitch()
+    @StateObject private var driver3D = Windows3DDriverButton()
 
     var locked: Bool { runsElsewhere || (controller.state != .stopped && controller.state != .error) }
 
@@ -295,7 +300,11 @@ private struct HardwarePane: View {
             .listStyle(.sidebar)
             .frame(width: 190)
             Divider()
-            Form { detail }.formStyle(.grouped).disabled(locked && !item.isLive)
+            Form {
+                detail.disabled(locked && !item.isLive)
+                // Not under the lock above: installing the driver needs the VM running.
+                if item == .graphics { windows3DDriverSection }
+            }.formStyle(.grouped)
         }
         .task(id: controller.state) {
             let b = bundle
@@ -364,9 +373,17 @@ private struct HardwarePane: View {
                 }
                 Toggle("Resize guest display with window", isOn: binding(\.display.autoResize))
                 if controller.config.guestOS == .windows && controller.config.effectiveBackend == .qemu {
-                    Toggle("Basic display", isOn: binding(\.display.basicFramebuffer))
+                    Toggle("Basic display", isOn: Binding(
+                        get: { controller.config.display.basicFramebuffer },
+                        set: { on in
+                            do { try controller.updateConfig { $0.setBasicFramebuffer(on) } } catch { model.report(error) }
+                        }))
                     Text("For Windows without the virtio display driver, such as an imported VM: the screen works at a fixed resolution. Turn it off once the drivers from the driver disc (under Hard Disk) are installed in Windows.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let note = windows3DDriverRemovalNote(config: controller.config) {
+                        Text(note)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if controller.config.effectiveBackend == .qemu {
                     Picker("Scaling", selection: binding(\.features.pixelPerfectScaling)) {
@@ -375,8 +392,10 @@ private struct HardwarePane: View {
                     }
                 }
                 LabeledContent("Acceleration", value: controller.config.guestOS == .macOS
-                               ? "Paravirtualized Metal (Apple GPU)" : "virtio-gpu 2D (3D via QEMU backend — roadmap)")
+                               ? "Paravirtualized Metal (Apple GPU)"
+                               : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
             }
+            acceleration3DSection
         case .input:
             Section("Pointing") {
                 if controller.config.guestOS == .macOS {
@@ -500,6 +519,72 @@ private struct HardwarePane: View {
         do {
             try controller.updateConfig { $0.display.widthPixels = parts[0]; $0.display.heightPixels = parts[1] }
         } catch { model.report(error) }
+    }
+
+    @ViewBuilder private var acceleration3DSection: some View {
+        let state = acceleration3DToggleState(config: controller.config, locked: acceleration3DBlocked)
+        Section("3D") {
+            Toggle("3D acceleration", isOn: Binding(
+                get: { controller.config.display.acceleration3D || accel3D.isInstalling },
+                set: { on in setAcceleration3D(on) }))
+                .disabled(!state.enabled || accel3D.isInstalling)
+            if let progress = accel3D.progress {
+                ProgressView("Downloading the 3D runtime…", value: progress)
+            }
+            if let caption = state.caption {
+                Text(caption).font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = accel3D.errorMessage {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// Outside the 3D section and the pane's lock (see `body`), which apply while the VM runs:
+    /// installing needs it running.
+    @ViewBuilder private var windows3DDriverSection: some View {
+        let state = windows3DDriverButtonState(config: controller.config, state: controller.state, runsElsewhere: runsElsewhere)
+        if state.shown {
+            Section("3D Driver") {
+                Button("Install 3D Driver") {
+                    Task { @MainActor in
+                        await driver3D.install { try await Windows3DDriver.install(on: controller, progress: { _ in }) }
+                    }
+                }
+                .disabled(!state.enabled || driver3D.isInstalling)
+                if driver3D.isInstalling {
+                    // A few megabytes to download, then the copy and pnputil in the guest.
+                    ProgressView("Installing the 3D driver…").controlSize(.small)
+                }
+                Text(state.caption).font(.caption).foregroundStyle(.secondary)
+                if let message = driver3D.message {
+                    Text(message).font(.caption)
+                }
+                if let error = driver3D.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
+    /// Whether 3D can't be changed now (running anywhere, or with a saved state).
+    private var acceleration3DBlocked: Bool {
+        acceleration3DChangeBlocked(state: controller.state, hasSavedState: bundle.hasSavedState, runsElsewhere: runsElsewhere)
+    }
+
+    private func setAcceleration3D(_ on: Bool) {
+        accel3D.errorMessage = nil
+        if on {
+            Task { @MainActor in
+                await accel3D.turnOn(isBlocked: { [bundle, controller] in
+                    // Fresh, not the polled flag: any holder of the run lock counts, this process included.
+                    acceleration3DChangeBlocked(state: controller.state, hasSavedState: bundle.hasSavedState,
+                                                runsElsewhere: bundle.lockOwner() != nil)
+                }, apply: { try controller.updateConfig { $0.setAcceleration3D(true) } })
+            }
+        } else if !acceleration3DBlocked {
+            do { try controller.updateConfig { $0.setAcceleration3D(false, in: bundle) } } catch { model.report(error) }
+        }
     }
 
     func binding<T>(_ kp: WritableKeyPath<VMConfig, T>) -> Binding<T> {

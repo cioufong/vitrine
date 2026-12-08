@@ -13,6 +13,36 @@ extension VirtualMachineController {
         return Self.addingFullDiskHint(response, op: request.op, lacksFullDisk: agentLacksFullDiskAccess, name: bundle.name)
     }
 
+    /// Once the agent connects after 3D was turned off on Windows: removes viogpu3d so that Basic
+    /// display can go off (see `Windows3DDriver.removeIfPending`). Routed like the install: the
+    /// agent first, SSH when the agent can't take it (one that predates `exec`).
+    func removeWindows3DDriverIfPending() {
+        guard config.windows3DDriverRemovalPending == true, !removingWindows3DDriver else { return }
+        removingWindows3DDriver = true
+        let bundle = bundle
+        let guest = Windows3DDriver.GuestAccess.routed(bundle: bundle) { [weak self] request, _ in
+            guard let self else { throw VMControl.OwnerUnreachable(message: "\(bundle.name) is no longer open") }
+            return await self.handleRemote(request)
+        }
+        Task { @MainActor [weak self] in
+            defer { self?.removingWindows3DDriver = false }
+            guard let self else { return }
+            do {
+                let removed = try await Windows3DDriver.removeIfPending(self.config, exec: guest.exec,
+                                                                       updateConfig: { change in _ = try self.updateConfig(change) })
+                if removed { self.notice("removed the 3D driver; Basic display turns off once the VM is shut down (not suspended)") }
+            } catch {
+                self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
+            }
+        }
+    }
+
+    /// Logs `line` and passes it to `onNotice` (vitrinectl run prints it).
+    private func notice(_ line: String) {
+        log.write(line)
+        onNotice?(line)
+    }
+
     nonisolated static func fullDiskHint(name: String) -> String {
         "Vitrine Agent doesn't have Full Disk Access in this macOS guest, so protected folders (Desktop, Documents, "
             + "Downloads, external volumes) may wait for a prompt in the guest. Ask the person at the guest to allow it: "

@@ -63,7 +63,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// The running Virtualization.framework machine.
     private(set) var vz: VZBackend?
     /// Set instead of `vz` for VMs on the QEMU backend.
-    @Published public private(set) var qemu: QEMUMachine?
+    @Published public internal(set) var qemu: QEMUMachine?
     /// Whichever of the two is running.
     var backend: MachineBackend? { qemu ?? vz ?? backendOverride }
     /// Tests only: stands in for a running backend.
@@ -215,6 +215,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// shouldn't treat the brief stop as the end of the session).
     public var windowsSetup: WindowsSetup { restartingAfterSetup ? .restarting : WindowsSetup(config) }
     @Published private var restartingAfterSetup = false
+    /// `removeWindows3DDriverIfPending` is running (an agent reconnecting mustn't start a second one).
+    var removingWindows3DDriver = false
+    /// Things the owner did on its own that its user should hear about (the 3D driver's removal);
+    /// they also go to the VM's log.
+    public var onNotice: ((String) -> Void)?
 
     /// The agent only exists once Windows setup's first-logon script has installed it: remember
     /// that, so a setup whose own power-off was interrupted still gets its media ejected.
@@ -233,6 +238,16 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             ejected = c.ejectInstallMedia(in: bundle)
         }
         if !ejected.isEmpty { log.write("Windows setup had finished; ejected \(ejected.joined(separator: ", "))") }
+    }
+
+    /// At a stop after the 3D driver was removed: Basic display goes off for the next start, unless
+    /// the VM was suspended (its saved state expects Basic display's devices).
+    private func finishWindows3DDriverRemovalAtStop() {
+        guard config.windows3DDriverRemoved == true else { return }
+        let suspended = hasSavedState
+        var changed = false
+        _ = try? updateConfig(validating: false) { changed = $0.finishWindows3DDriverRemovalAtStop(hasSavedState: suspended) }
+        if changed { log.write("the 3D driver was removed; Basic display is off from the next start") }
     }
 
     private func finishWindowsSetup() {
@@ -423,7 +438,17 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             throw VitrineError.unsupported("a disposable VM can't be suspended (its changes are discarded when it stops); shut it down instead")
         }
         if let q = qemu, state == .running || state == .paused {
+            // A VM that can't be saved at all (3D, a mounted share) is refused before anything is
+            // unplugged: it keeps running as it is. 3D first: ejecting a drive wouldn't help it.
+            if let reason = suspendUnsupportedReason {
+                throw VitrineError.unsupported("this VM can't be suspended: \(reason)")
+            }
             try checkUSBAllowsSuspend()
+            if let reason = await q.suspendRefusal() {
+                throw VitrineError.unsupported("this VM can't be suspended: \(reason)")
+            }
+            // The VM may have stopped or been suspended while QEMU was asked.
+            guard qemu === q, state == .running || state == .paused else { return }
             let wasPaused = state == .paused
             state = .suspending
             let unplugged: [USBAttachment]
@@ -789,6 +814,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                     self.syncGuestClock(session)
                 }
                 self.noteWindowsSetupProgress()
+                self.removeWindows3DDriverIfPending()
             case .closed(let reason):
                 self.agentConnection = .disconnected(reason: reason)
                 if !handshook { self.qemu?.agentTransportFailed() }
@@ -1136,6 +1162,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             log.write("stopped")
             // A suspended VM keeps its devices (the saved state expects them).
             if !hasSavedState { ejectMediaIfSetupDone() }
+            finishWindows3DDriverRemovalAtStop()
         }
     }
 
@@ -1226,6 +1253,6 @@ extension VirtualMachineController {
 
 extension VirtualMachineController: QuitTarget {
     public var name: String { bundle.name }
-    public var shutsDownOnQuit: Bool { suspendBlocker != nil || config.features.disposable }
+    public var shutsDownOnQuit: Bool { suspendBlocker != nil || suspendUnsupportedReason != nil || config.features.disposable }
     public var isDisposable: Bool { config.features.disposable }
 }

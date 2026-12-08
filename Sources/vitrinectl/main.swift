@@ -39,8 +39,10 @@ VMs
              [--gdb PORT|off]            QEMU GDB stub on 127.0.0.1:PORT
              [--secure-boot on|off]      x86_64 QEMU: Secure Boot with Microsoft keys (resets UEFI variables)
              [--basic-display on|off]    QEMU Windows: plain framebuffer for guests without the virtio display driver
+             [--3d on|off]               3D acceleration (QEMU Arm guests; downloads the 3D runtime on first use)
   drivers <name> [--eject]               QEMU Windows: attach (or eject) a disc of virtio drivers for a guest
                                          without them, such as an imported one; run install.cmd from it
+  drivers <name> --3d                    QEMU Windows with 3D on: install the 3D driver (viogpu3d) in the running guest
   clone <name> <new-name>                Instant APFS clone with a fresh identity
   import <disk.qcow2|.vmdk|.vhdx|.vdi|.img> --name N [--os linux|windows] [--arch aarch64|x86_64] [--cpus N] [--memory 4G]
                                          New VM booting a converted copy of another tool's disk
@@ -52,7 +54,7 @@ VMs
                                          (--password-stdin reads it from stdin, out of sight of ps)
   disk add <name> <image> [--ro]         Attach a converted copy of a disk image (VM shut down)
   delete <name>                          Delete a stopped VM
-  ip <name>                              Guest IP address (NAT)
+  ip <name> [--ssh]                      Guest IP address (NAT); --ssh: "127.0.0.1 <port>" of a running QEMU user-net guest's SSH forward
   exec <name> [--] <command…>            Run a command in the guest over SSH
   push <name> <local-path> <guest-path>  Copy a file or folder into the guest (SSH)
   pull <name> <guest-path> <local-path>  Copy a file or folder out of the guest (SSH)
@@ -123,7 +125,9 @@ struct Args {
     var options: [String: String] = [:]
     var flags: Set<String> = []
 
-    init(_ argv: ArraySlice<String>, flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run"]) {
+    static let flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]
+
+    init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames) {
         var it = argv.makeIterator()
         while let a = it.next() {
             if a == "--" {
@@ -243,6 +247,32 @@ func parseMiB(_ s: String) -> UInt64 {
     return bytes < 1 << 20 ? bytes : bytes >> 20  // bare numbers are MiB
 }
 
+/// Makes sure the 3D runtime is installed, downloading it if not. Progress goes to stderr as a bar on a
+/// terminal, otherwise as plain "Downloading 3D runtime: N%" lines on stdout (once per whole percent).
+func ensure3DRuntime() throws {
+    if Runtime3D.locate() != nil { return }
+    let tty = isatty(STDERR_FILENO) != 0
+    let last = NSLock()
+    nonisolated(unsafe) var lastPercent = -1
+    let progress: @Sendable (Double) -> Void = { f in
+        let percent = Int((min(max(f, 0), 1) * 100).rounded(.down))
+        last.lock(); defer { last.unlock() }
+        guard percent != lastPercent else { return }
+        lastPercent = percent
+        if tty { progressBar(f, "3D runtime") } else { print("Downloading 3D runtime: \(percent)%") }
+    }
+    let done = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var outcome: Result<Void, Error> = .success(())
+    Task.detached {
+        do { _ = try await Runtime3DInstaller.ensureInstalled(progress: progress); outcome = .success(()) }
+        catch { outcome = .failure(error) }
+        done.signal()
+    }
+    done.wait()
+    if tty { FileHandle.standardError.write(Data("\n".utf8)) }
+    try outcome.get()
+}
+
 /// Runs async work from top-level code while keeping the main run loop alive.
 func runAsync(_ body: @escaping @MainActor () async throws -> Void) -> Never {
     Task { @MainActor in
@@ -299,7 +329,8 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let argv = CommandLine.arguments
 guard argv.count >= 2 else { print(usage); exit(0) }
 let command = argv[1]
-let args = Args(argv.dropFirst(2))
+// `--3d` is a flag for `drivers` only; `set --3d on|off` takes a value.
+let args = Args(argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames)
 
 do {
     switch command {
@@ -353,11 +384,19 @@ do {
             guard let bytes = UInt64(sizeString: $0) else { die("bad --disk, want e.g. 128G") }
             return bytes
         }
+        let accel3D = try args.options["3d"].map { try onOff($0, "--3d") }
+        if accel3D == true {
+            // Refuse before downloading anything; the locked edit below checks again.
+            if b.runningPID() != nil { throw VitrineError.invalidConfig("shut \(b.name) down before changing 3D acceleration") }
+            if b.hasSavedState { throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing 3D acceleration") }
+            if let reason = try b.loadConfig().acceleration3DUnavailableReason { throw VitrineError.invalidConfig(reason) }
+            try ensure3DRuntime()
+        }
         try b.withExclusiveLock {
             // Re-read only after locking: no start/snapshot/config transaction may race this edit.
             var c = try b.loadConfig()
             let changingHardware = growTo != nil || args.flags.contains("eject")
-                || ["cpus", "memory", "display", "nested", "network", "secure-boot", "basic-display"].contains(where: { args.options[$0] != nil })
+                || ["cpus", "memory", "display", "nested", "network", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
             if changingHardware, b.hasSavedState {
                 throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing hardware or ejecting media")
             }
@@ -400,7 +439,20 @@ do {
                 guard c.guestOS == .windows, c.effectiveBackend == .qemu else {
                     throw VitrineError.invalidConfig("--basic-display is for Windows guests on QEMU")
                 }
-                c.display.basicFramebuffer = try onOff(v, "--basic-display")
+                let on = try onOff(v, "--basic-display")
+                if !on, c.windows3DDriverRemovalPending == true {
+                    FileHandle.standardError.write(Data("warning: \(VMConfig.basicDisplayOffWhileRemovalPendingWarning)\n".utf8))
+                }
+                c.setBasicFramebuffer(on)
+            }
+            // The driver disc the off-path detaches: deleted only once the new config is saved.
+            var driverDiscToDelete: VMConfig?
+            if let on = accel3D {
+                let before = c
+                if c.setAcceleration3D(on, in: nil) != nil { driverDiscToDelete = before }
+                if c.windows3DDriverRemovalPending == true, !on {
+                    print("Basic display is on from the next start: the 3D driver shows nothing without 3D. Vitrine removes it when the guest agent next connects, then turns Basic display off again once the VM is shut down (not suspended).")
+                }
             }
             if let v = args.options["gdb"] { c.features.gdbPort = v.lowercased() == "off" ? nil : need(Int(v), "bad --gdb, want a port or off") }
             if let v = args.options["display"] {
@@ -431,6 +483,9 @@ do {
                 }
             }
             try b.saveConfig(c)
+            if var d = driverDiscToDelete, d.ejectDriverMedia(in: b) != nil {
+                print("ejected the driver disc: it may carry the 3D driver")
+            }
             if args.flags.contains("eject") {
                 let media = mediaToEject.ejectInstallMedia(in: b)
                 print("ejected \(media.joined(separator: ", "))")
@@ -457,6 +512,22 @@ do {
                 try b.saveConfig(c)
             }
         }
+        if args.flags.contains("3d") {
+            runAsync {
+                FileHandle.standardError.write(Data("fetching the 3D driver (viogpu3d \(Windows3DDriver.version))…\n".utf8))
+                let outcome = try await Windows3DDriver.install(in: b) { progressBar($0, "viogpu3d") }
+                FileHandle.standardError.write(Data("\n".utf8))
+                switch outcome {
+                case .installed(let needsRestart):
+                    print("installed the 3D driver in \(b.name)" + (needsRestart ? "; restart Windows to finish" : ""))
+                case .alreadyInstalled:
+                    print("\(b.name) already has the 3D driver")
+                case .addedToDriverDisc:
+                    print("Neither the guest agent nor SSH reached \(b.name), so the 3D driver was added to its driver disc.")
+                    print("Shut Windows down and start it again, open the VITRINE_DRIVERS disc and run install.cmd; then `vitrinectl drivers \(b.name) --eject`.")
+                }
+            }
+        }
         if args.flags.contains("eject") {
             var ejected: String?
             try whileShutDown { ejected = $0.ejectDriverMedia(in: b) }
@@ -475,6 +546,13 @@ do {
     case "ip":
         let b = try VMLibrary.find(args.arg(0, "name"))
         let c = try b.loadConfig()
+        if args.flags.contains("ssh") {
+            guard let port = QEMUMachine.sshPort(for: b) else {
+                die("\(b.name) is not running or has no SSH forward (a vmnet or bridged VM has its own address): use `vitrinectl ip \(b.name)` instead")
+            }
+            print("127.0.0.1 \(port)")
+            break
+        }
         if args.flags.contains("all") {
             for ip in GuestNetwork.candidates(mac: c.network.macAddress,
                                               hostname: c.dhcpHostname) {
@@ -902,6 +980,8 @@ do {
 
     case "display":
         // QEMU guests with a resizable display (virtio-gpu + driver): `vitrinectl display win 2560x1440`.
+        // VNC VMs are resized over a second VNC connection; 3D (SPICE) VMs by their owner, which
+        // needs spice-vdagent in the guest (see QEMUMachine.setDisplaySize).
         let b = try VMLibrary.find(args.arg(0, "name"))
         let wh = args.arg(1, "WIDTHxHEIGHT").split(separator: "x").compactMap { Int($0) }
         guard wh.count == 2 else { die("usage: vitrinectl display <name> 2560x1440") }

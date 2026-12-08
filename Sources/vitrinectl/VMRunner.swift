@@ -79,6 +79,7 @@ enum VMRunner {
 
     /// Exits once the VM is no longer running.
     static func watch(_ c: VirtualMachineController) {
+        c.onNotice = { print("\(c.bundle.name): \($0)") }
         Task { @MainActor in
             var lastAgent = ""
             while true {
@@ -116,8 +117,8 @@ enum VMRunner {
             v.capturesSystemKeys = true
             v.automaticallyReconfiguresDisplay = c.config.display.autoResize
             view = v
-        } else if let rfb = c.qemu?.rfb {
-            view = QEMUDisplayView(rfb: rfb)
+        } else if let display = c.qemu?.display {
+            view = QEMUDisplayView(display: display)
         } else {
             return
         }

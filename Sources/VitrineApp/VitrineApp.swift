@@ -96,7 +96,8 @@ struct VitrineCommands: Commands {
                 Button(running ? (c.state == .paused ? "Resume" : "Pause") : (c.state == .suspended ? "Resume" : "Start")) {
                     running ? model.togglePause(b) : model.start(b)
                 }.keyboardShortcut("p", modifiers: [.command, .control])
-                Button("Suspend") { model.suspend(b) }.disabled(!running)
+                Button("Suspend") { model.suspend(b) }.disabled(!running || c.suspendUnsupportedReason != nil)
+                    .help(c.suspendUnsupportedReason == nil ? "" : String(localized: "VMs with 3D acceleration can't be suspended. Shut the VM down instead."))
                 Button("Shut Down") { model.stop(b) }.disabled(!running)
                 Button("Restart") { model.restart(b) }.disabled(!running)
                 Button("Force Stop") { model.stop(b, force: true) }.disabled(!running && !c.hasLiveBackend)

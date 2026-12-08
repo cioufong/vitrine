@@ -77,8 +77,16 @@ extension VirtualMachineController {
             performLifecycleRequest(request.op)
             return VMControl.Response(ok: true)
         case .suspend:
+            // Refused at once rather than answered ok and failed later (vitrinectl would wait for a stop).
+            // 3D first: ejecting a drive wouldn't make it suspendable.
+            if let reason = suspendUnsupportedReason {
+                return VMControl.Response(ok: false, error: reason, refused: true)
+            }
             do { try checkUSBAllowsSuspend() } catch {
                 return VMControl.Response(ok: false, error: error.localizedDescription, refused: true)
+            }
+            if let q = qemu, state == .running || state == .paused, let reason = await q.suspendRefusal() {
+                return VMControl.Response(ok: false, error: reason, refused: true)
             }
             performLifecycleRequest(.suspend)
             return VMControl.Response(ok: true)
@@ -98,7 +106,7 @@ extension VirtualMachineController {
             } catch {
                 return .failure(error)
             }
-        case .screenshot, .keys, .pointer, .sample:
+        case .screenshot, .keys, .pointer, .sample, .displaySize:
             do {
                 return try await handleAutomation(request)
             } catch {
@@ -221,6 +229,13 @@ extension VirtualMachineController {
         try await backend?.detachUSB(item.attachment, id: id)
         usbAttachments.removeAll { $0.id == id }
         log.write("USB detached: \(id) \(item.attachment.label)")
+    }
+
+    /// Why this VM can't be suspended whatever is attached, or nil: QEMU's virgl (3D acceleration)
+    /// blocks saving the machine state. Keyed on the running machine's config: the saved toggle may
+    /// differ from the run.
+    public var suspendUnsupportedReason: String? {
+        (qemu?.config ?? config).display.acceleration3D ? QEMUMachine.suspendRefusal3D : nil
     }
 
     /// Why the VM can't be suspended right now (an attached drive), or nil.

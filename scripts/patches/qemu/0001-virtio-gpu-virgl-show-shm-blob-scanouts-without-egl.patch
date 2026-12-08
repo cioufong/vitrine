@@ -1,0 +1,172 @@
+From 5e5f6980447ca089cb137c06f6f1d35d6ddb8e81 Mon Sep 17 00:00:00 2001
+From: Vitrine <noreply@vitrine.invalid>
+Date: Wed, 2 Dec 2026 17:39:59 +0800
+Subject: [PATCH] virtio-gpu-virgl: show shared-memory blob scanouts without
+ EGL
+
+With gl=core (CGL, no EGL display) a guest that page-flips to a blob a
+Venus or Neptune context exported as shared memory, such as the X
+server flipping to a fullscreen Vulkan window, got no picture update:
+virgl_renderer_create_handle_for_scanout has no native handle for such
+a blob without EGL, and the dmabuf fallback is not displayed on macOS,
+so the display kept the last composited frame.
+
+When there is no EGL display, show the blob through the vrend texture
+virglrenderer typed it with, as set_scanout does.  virglrenderer copies
+the shared memory into that texture whenever the resource's info is
+asked for, which happens at every flip (set_scanout_blob); a flush of a
+blob that stays on screen asks again.  A flush right after the flip
+that refreshed it does not, so each frame is copied once.
+
+Nothing changes when there is an EGL display (gl=es): the new state
+stays VIRGL_BLOB_TEXTURE_NONE and the existing paths run as before.
+---
+ hw/display/virtio-gpu-virgl.c  | 73 ++++++++++++++++++++++++++++++++++
+ include/hw/virtio/virtio-gpu.h |  8 ++++
+ 2 files changed, 81 insertions(+)
+
+diff --git a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
+index 964ea43..b149358 100644
+--- a/hw/display/virtio-gpu-virgl.c
++++ b/hw/display/virtio-gpu-virgl.c
+@@ -613,6 +613,31 @@ static void virtio_gpu_rect_update(VirtIOGPU *g, int idx, int x, int y,
+     dpy_gl_update(g->parent_obj.scanout[idx].con, x, y, width, height);
+ }
+ 
++/*
++ * A blob scanned out through its vrend texture (virgl_scanout_blob_texture)
++ * may be a copy of shared memory that virglrenderer brings up to date when
++ * the resource's info is asked for.  set_scanout_blob just did that; a
++ * flush of a buffer the guest keeps showing has to do it again.
++ */
++static void virgl_refresh_blob_texture(VirtIOGPU *g, int scanout_id,
++                                       uint32_t resource_id)
++{
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
++    struct virgl_renderer_resource_info info;
++
++    switch (gl->blob_texture[scanout_id]) {
++    case VIRGL_BLOB_TEXTURE_NONE:
++        return;
++    case VIRGL_BLOB_TEXTURE_FRESH:
++        gl->blob_texture[scanout_id] = VIRGL_BLOB_TEXTURE_SHOWN;
++        return;
++    case VIRGL_BLOB_TEXTURE_SHOWN:
++        memset(&info, 0, sizeof(info));
++        virgl_renderer_resource_get_info(resource_id, &info);
++        return;
++    }
++}
++
+ static void virgl_cmd_resource_flush(VirtIOGPU *g,
+                                      struct virtio_gpu_ctrl_command *cmd)
+ {
+@@ -627,6 +652,7 @@ static void virgl_cmd_resource_flush(VirtIOGPU *g,
+         if (g->parent_obj.scanout[i].resource_id != rf.resource_id) {
+             continue;
+         }
++        virgl_refresh_blob_texture(g, i, rf.resource_id);
+         virtio_gpu_rect_update(g, i, rf.r.x, rf.r.y, rf.r.width, rf.r.height);
+     }
+ }
+@@ -648,6 +674,7 @@ static void virgl_cmd_set_scanout(VirtIOGPU *g,
+         return;
+     }
+ 
++    VIRTIO_GPU_GL(g)->blob_texture[ss.scanout_id] = VIRGL_BLOB_TEXTURE_NONE;
+     if (ss.resource_id && ss.r.width && ss.r.height) {
+         struct virgl_renderer_resource_info info;
+         ScanoutTextureNative native = NO_NATIVE_TEXTURE;
+@@ -1177,6 +1204,40 @@ static bool virgl_scanout_native_blob(VirtIOGPU *g,
+ }
+ #endif
+ 
++/*
++ * Scans a blob out through the vrend texture virglrenderer typed it with.
++ * For a blob that a Venus or Neptune context exported as shared memory,
++ * that texture is a copy which virgl_renderer_resource_get_info brings up
++ * to date, so the guest's flip to it shows the new frame.
++ */
++static bool virgl_scanout_blob_texture(VirtIOGPU *g,
++                                       struct virtio_gpu_set_scanout_blob *ss)
++{
++    VirtIOGPUGL *gl = VIRTIO_GPU_GL(g);
++    struct virtio_gpu_scanout *scanout = &g->parent_obj.scanout[ss->scanout_id];
++    struct virgl_renderer_resource_info info;
++
++    memset(&info, 0, sizeof(info));
++    if (virgl_renderer_resource_get_info(ss->resource_id, &info) ||
++        !info.tex_id ||
++        ss->r.x + ss->r.width > info.width ||
++        ss->r.y + ss->r.height > info.height) {
++        return false;
++    }
++
++    g->parent_obj.enable = 1;
++    qemu_console_resize(scanout->con, ss->r.width, ss->r.height);
++    virgl_renderer_force_ctx_0();
++    dpy_gl_scanout_texture(scanout->con, info.tex_id,
++                           info.flags & VIRTIO_GPU_RESOURCE_FLAG_Y_0_TOP,
++                           info.width, info.height,
++                           ss->r.x, ss->r.y, ss->r.width, ss->r.height,
++                           NO_NATIVE_TEXTURE, NULL);
++    scanout->resource_id = ss->resource_id;
++    gl->blob_texture[ss->scanout_id] = VIRGL_BLOB_TEXTURE_FRESH;
++    return true;
++}
++
+ static void virgl_cmd_set_scanout_blob(VirtIOGPU *g,
+                                        struct virtio_gpu_ctrl_command *cmd)
+ {
+@@ -1197,6 +1258,8 @@ static void virgl_cmd_set_scanout_blob(VirtIOGPU *g,
+         return;
+     }
+ 
++    VIRTIO_GPU_GL(g)->blob_texture[ss.scanout_id] = VIRGL_BLOB_TEXTURE_NONE;
++
+     if (ss.resource_id == 0) {
+         virtio_gpu_disable_scanout(g, ss.scanout_id);
+         return;
+@@ -1234,6 +1297,15 @@ static void virgl_cmd_set_scanout_blob(VirtIOGPU *g,
+         cmd->error = VIRTIO_GPU_RESP_ERR_INVALID_RESOURCE_ID;
+         return;
+     }
++
++    /*
++     * Without EGL (gl=core) virglrenderer has no native handle for a
++     * shared-memory blob, and the dmabuf path below is not displayed on
++     * macOS.  Show the blob's vrend texture instead, as set_scanout does.
++     */
++    if (!qemu_egl_display && virgl_scanout_blob_texture(g, &ss)) {
++        return;
++    }
+     if (res->base.dmabuf_fd < 0) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: resource not backed by dmabuf %d\n",
+                       __func__, ss.resource_id);
+@@ -1652,6 +1724,7 @@ void virtio_gpu_virgl_reset_scanout(VirtIOGPU *g)
+     int i;
+ 
+     for (i = 0; i < g->parent_obj.conf.max_outputs; i++) {
++        VIRTIO_GPU_GL(g)->blob_texture[i] = VIRGL_BLOB_TEXTURE_NONE;
+         dpy_gfx_replace_surface(g->parent_obj.scanout[i].con, NULL);
+         dpy_gl_scanout_disable(g->parent_obj.scanout[i].con);
+     }
+diff --git a/include/hw/virtio/virtio-gpu.h b/include/hw/virtio/virtio-gpu.h
+index 75dfba4..a3c245d 100644
+--- a/include/hw/virtio/virtio-gpu.h
++++ b/include/hw/virtio/virtio-gpu.h
+@@ -308,6 +308,14 @@ struct VirtIOGPUGL {
+     QSLIST_HEAD(, virtio_gpu_virgl_context_fence) async_fenceq;
+     /* fences retire via async_fence_bh; fence_poll is only a watchdog */
+     bool async_fence_enabled;
++    /* Per scanout: a blob shown through its vrend texture without EGL
++     * (see virgl_scanout_blob_texture) and whether that texture still
++     * holds what the last set_scanout_blob read. */
++    enum {
++        VIRGL_BLOB_TEXTURE_NONE,
++        VIRGL_BLOB_TEXTURE_FRESH,
++        VIRGL_BLOB_TEXTURE_SHOWN,
++    } blob_texture[VIRTIO_GPU_MAX_SCANOUTS];
+ };
+ 
+ struct VhostUserGPU {

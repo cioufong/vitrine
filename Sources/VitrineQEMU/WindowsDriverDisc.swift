@@ -27,13 +27,15 @@ public enum WindowsDriverDisc {
     pause
     """#
 
-    /// Builds the disc at `url` from a virtio-win ISO: `drivers\` for `arch` and `install.cmd`.
-    public static func make(at url: URL, virtioWinISO: URL, arch: VMConfig.Architecture) throws {
+    /// Builds the disc at `url` from a virtio-win ISO: `drivers\` for `arch` and `install.cmd`, with
+    /// the viogpu3d driver folder `viogpu3d` in place of viogpudo when given (see `addViogpu3d`).
+    public static func make(at url: URL, virtioWinISO: URL, arch: VMConfig.Architecture, viogpu3d: URL? = nil) throws {
         let fm = FileManager.default
         let dir = url.deletingLastPathComponent().appendingPathComponent(".windrivers-\(UUID().uuidString)")
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItemForcibly(at: dir) }
         try WindowsCreator.extractDrivers(iso: virtioWinISO, arch: arch, to: dir.appendingPathComponent("drivers"))
+        if let viogpu3d { try addViogpu3d(viogpu3d, to: dir.appendingPathComponent("drivers")) }
         try installScript.replacingOccurrences(of: "\n", with: "\r\n")
             .write(to: dir.appendingPathComponent("install.cmd"), atomically: true, encoding: .utf8)
         try? fm.removeItem(at: url)
@@ -42,6 +44,16 @@ public enum WindowsDriverDisc {
         p.arguments = ["makehybrid", "-quiet", "-iso", "-joliet", "-udf", "-default-volume-name", "VITRINE_DRIVERS", "-o", url.path, dir.path]
         try p.run(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw VitrineError.io("hdiutil could not build the driver disc") }
+    }
+
+    /// Copies the viogpu3d driver folder into `drivers` as `drivers/viogpu3d` and drops viogpudo:
+    /// both bind the same PCI ID, and install.cmd's `/subdirs` would stage both.
+    static func addViogpu3d(_ folder: URL, to drivers: URL) throws {
+        let fm = FileManager.default
+        try? fm.removeItemForcibly(at: drivers.appendingPathComponent("viogpudo"))
+        let dest = drivers.appendingPathComponent("viogpu3d")
+        try? fm.removeItemForcibly(at: dest)
+        try fm.copyItem(at: folder, to: dest)
     }
 
     /// Builds the disc inside `bundle` and attaches it to `config`. The caller holds the bundle's
