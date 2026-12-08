@@ -93,7 +93,8 @@ func displayModes() []mode {
 // mode for enumCurrentSettings.
 func enumDisplaySettings(i uintptr) (mode, bool) {
 	dm := devMode{Size: uint16(unsafe.Sizeof(devMode{}))}
-	if !boolCall(procEnumDisplaySettingsExW, 0, i, uintptr(unsafe.Pointer(&dm)), 0) {
+	// Called directly (not through boolCall) so //go:uintptrescapes on Call keeps dm alive on the heap.
+	if r, _, _ := procEnumDisplaySettingsExW.Call(0, i, uintptr(unsafe.Pointer(&dm)), 0); int32(r) == 0 {
 		return mode{}, false
 	}
 	return mode{W: int(dm.PelsWidth), H: int(dm.PelsHeight), Bits: int(dm.BitsPerPel), Freq: int(dm.DisplayFrequency)}, true

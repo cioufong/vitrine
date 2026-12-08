@@ -49,15 +49,12 @@ func closestMode(modes []mode, w, h int) (mode, bool) {
 	return best, found
 }
 
-// sameMode compares a chosen mode with the current one. The refresh rate only
-// counts when both report a real rate: the current settings may say 0 or 1
-// ("hardware default"), and treating that as a difference would re-apply the
-// mode on every host request.
+// sameMode compares a chosen mode with the current one by size and bit depth
+// only. The refresh rate is ignored: a virtual display driver may report its
+// own rate (or 0/1, "hardware default") whatever was set, and treating that as
+// a difference would re-apply the mode on every host request.
 func sameMode(a, b mode) bool {
-	if a.W != b.W || a.H != b.H || a.Bits != b.Bits {
-		return false
-	}
-	return a.Freq <= 1 || b.Freq <= 1 || a.Freq == b.Freq
+	return a.W == b.W && a.H == b.H && a.Bits == b.Bits
 }
 
 // planDisplayMode chooses the mode for a w×h request and whether to switch to

@@ -53,7 +53,7 @@ func TestPlanDisplayMode(t *testing.T) {
 		{"current frequency 0", mode{W: 1440, H: 900, Bits: 32}, 1600, 1000, m32(1440, 900), false},
 		{"different size", m32(1024, 768), 1600, 1000, m32(1440, 900), true},
 		{"different depth", mode{W: 1440, H: 900, Bits: 16, Freq: 60}, 1600, 1000, m32(1440, 900), true},
-		{"different frequency", mode{W: 1440, H: 900, Bits: 32, Freq: 30}, 1600, 1000, m32(1440, 900), true},
+		{"different frequency ignored", mode{W: 1440, H: 900, Bits: 32, Freq: 30}, 1600, 1000, m32(1440, 900), false},
 	}
 	for _, c := range cases {
 		got, apply, ok := planDisplayMode(modes, c.current, c.w, c.h)
