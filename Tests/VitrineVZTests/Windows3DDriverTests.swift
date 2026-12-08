@@ -64,6 +64,22 @@ final class Windows3DDriverTests: XCTestCase {
         XCTAssertTrue(guest.commands[0].contains(#"rmdir /s /q "C:\Windows\Temp\vitrine-viogpu3d""#), guest.commands[0])
     }
 
+    /// The driver goes into a running guest: a VM that isn't running is told to start, not handed
+    /// the driver disc (with a virtio-win download) and "shut Windows down and start it again".
+    func testInstallNeedsTheVMRunning() {
+        let c = windows3D()
+        XCTAssertNoThrow(try Windows3DDriver.checkCanInstall(c, running: true))
+        XCTAssertThrowsError(try Windows3DDriver.checkCanInstall(c, running: false)) {
+            XCTAssertEqual($0 as? VitrineError, .invalidConfig("start w first: the 3D driver is installed in the running guest"))
+        }
+        // Why it can't be installed at all comes first.
+        var off = c
+        off.display.acceleration3D = false
+        XCTAssertThrowsError(try Windows3DDriver.checkCanInstall(off, running: false)) {
+            XCTAssertEqual($0 as? VitrineError, .invalidConfig("turn 3D acceleration on first"))
+        }
+    }
+
     func testChecksumPinned() {
         XCTAssertEqual(Windows3DDriver.version, "0.6")
         XCTAssertEqual(Windows3DDriver.url.absoluteString,

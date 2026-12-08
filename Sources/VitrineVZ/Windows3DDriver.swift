@@ -52,7 +52,7 @@ public enum Windows3DDriver {
     @MainActor
     public static func install(on controller: VirtualMachineController,
                                progress: @escaping @Sendable (Double) -> Void) async throws -> InstallOutcome {
-        try checkCanInstall(controller.config)
+        try checkCanInstall(controller.config, running: controller.state == .running)
         let bundle = controller.bundle
         let driver = try await ensureDownloaded(progress: progress)
         let guest = GuestAccess.routed(bundle: bundle) { [weak controller] request, _ in
@@ -71,7 +71,7 @@ public enum Windows3DDriver {
     /// Installs viogpu3d in a Windows VM that has 3D acceleration on, from another process
     /// (vitrinectl): through the owner's control socket, else SSH, else the driver disc.
     public static func install(in bundle: VMBundle, progress: @escaping @Sendable (Double) -> Void) async throws -> InstallOutcome {
-        try checkCanInstall(try bundle.loadConfig())
+        try checkCanInstall(try bundle.loadConfig(), running: bundle.runningPID() != nil)
         let driver = try await ensureDownloaded(progress: progress)
         let guest = GuestAccess.routed(bundle: bundle) { request, timeout in
             try await Task.detached { try VMControl.send(request, to: bundle, timeout: timeout) }.value
@@ -85,12 +85,16 @@ public enum Windows3DDriver {
         }
     }
 
-    static func checkCanInstall(_ config: VMConfig) throws {
+    static func checkCanInstall(_ config: VMConfig, running: Bool) throws {
         guard config.guestOS == .windows, config.effectiveBackend == .qemu else {
             throw VitrineError.invalidConfig("the 3D driver is for Windows guests on QEMU")
         }
         guard config.display.acceleration3D else {
             throw VitrineError.invalidConfig("turn 3D acceleration on first")
+        }
+        // The driver disc is only for a guest that runs but can't be reached.
+        guard running else {
+            throw VitrineError.invalidConfig("start \(config.name) first: the 3D driver is installed in the running guest")
         }
     }
 
