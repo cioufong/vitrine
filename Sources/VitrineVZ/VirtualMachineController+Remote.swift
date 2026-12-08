@@ -30,7 +30,7 @@ extension VirtualMachineController {
                     return .init(exitCode: r.exitCode,
                                  output: String(decoding: r.stdout, as: UTF8.self) + String(decoding: r.stderr, as: UTF8.self))
                 }, updateConfig: { change in _ = try self.updateConfig(change) })
-                if removed { self.notice("removed the 3D driver; Basic display is off from the next start") }
+                if removed { self.notice("removed the 3D driver; Basic display turns off once the VM is shut down (not suspended)") }
             } catch {
                 self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
             }

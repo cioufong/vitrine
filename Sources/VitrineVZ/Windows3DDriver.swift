@@ -140,23 +140,34 @@ public enum Windows3DDriver {
     // MARK: Removal after turning 3D off
 
     /// When `config` asks for the driver to be removed (3D was turned off), runs `uninstallCommand`
-    /// through `exec` (the agent) and, once it succeeded, saves through `updateConfig` that the next
-    /// start may leave Basic display. Returns false when nothing was asked; throws, changing
-    /// nothing, when the guest couldn't be reached or the removal failed (the next agent
-    /// connection tries again).
+    /// through `exec` and, once it succeeded, saves through `updateConfig` that it was removed:
+    /// Basic display goes off at the next stop that leaves no saved state
+    /// (`VMConfig.finishWindows3DDriverRemovalAtStop`). Returns false when nothing was asked;
+    /// throws when the guest couldn't be reached or the removal failed, saving only the reason
+    /// (`windows3DDriverRemovalFailure`); the next agent connection tries again.
     public static func removeIfPending(_ config: VMConfig,
                                        exec: (String, TimeInterval) async throws -> CommandResult,
                                        updateConfig: ((inout VMConfig) throws -> Void) throws -> Void) async throws -> Bool {
         guard config.windows3DDriverRemovalPending == true, config.guestOS == .windows else { return false }
-        let r = try await exec(uninstallCommand, 300)
-        guard r.exitCode == 0 else {
-            throw VitrineError.backend("couldn't remove the 3D driver (exit code \(describe(r.exitCode)))")
+        do {
+            let r = try await exec(uninstallCommand, 300)
+            guard r.exitCode == 0 else {
+                throw VitrineError.backend("couldn't remove the 3D driver (exit code \(describe(r.exitCode)))")
+            }
+        } catch {
+            let reason = String(error.localizedDescription.prefix(400))
+            try? updateConfig { c in
+                guard c.windows3DDriverRemovalPending == true else { return }
+                c.windows3DDriverRemovalFailure = reason
+            }
+            throw error
         }
         try updateConfig { c in
             // Turned back on meanwhile: the driver is wanted again, and Basic display is the user's.
             guard c.windows3DDriverRemovalPending == true else { return }
             c.windows3DDriverRemovalPending = nil
-            c.display.basicFramebuffer = false
+            c.windows3DDriverRemovalFailure = nil
+            c.windows3DDriverRemoved = true
         }
         return true
     }

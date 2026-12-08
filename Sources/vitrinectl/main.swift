@@ -445,10 +445,13 @@ do {
                 }
                 c.setBasicFramebuffer(on)
             }
+            // The driver disc the off-path detaches: deleted only once the new config is saved.
+            var driverDiscToDelete: VMConfig?
             if let on = accel3D {
-                c.setAcceleration3D(on)
+                let before = c
+                if c.setAcceleration3D(on, in: nil) != nil { driverDiscToDelete = before }
                 if c.windows3DDriverRemovalPending == true, !on {
-                    print("Basic display is on from the next start: the 3D driver shows nothing without 3D. Vitrine removes it when the guest agent next connects, then turns Basic display off again.")
+                    print("Basic display is on from the next start: the 3D driver shows nothing without 3D. Vitrine removes it when the guest agent next connects, then turns Basic display off again once the VM is shut down (not suspended).")
                 }
             }
             if let v = args.options["gdb"] { c.features.gdbPort = v.lowercased() == "off" ? nil : need(Int(v), "bad --gdb, want a port or off") }
@@ -480,6 +483,9 @@ do {
                 }
             }
             try b.saveConfig(c)
+            if var d = driverDiscToDelete, d.ejectDriverMedia(in: b) != nil {
+                print("ejected the driver disc: it may carry the 3D driver")
+            }
             if args.flags.contains("eject") {
                 let media = mediaToEject.ejectInstallMedia(in: b)
                 print("ejected \(media.joined(separator: ", "))")

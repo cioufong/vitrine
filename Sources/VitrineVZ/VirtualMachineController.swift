@@ -240,6 +240,16 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         if !ejected.isEmpty { log.write("Windows setup had finished; ejected \(ejected.joined(separator: ", "))") }
     }
 
+    /// At a stop after the 3D driver was removed: Basic display goes off for the next start, unless
+    /// the VM was suspended (its saved state expects Basic display's devices).
+    private func finishWindows3DDriverRemovalAtStop() {
+        guard config.windows3DDriverRemoved == true else { return }
+        let suspended = hasSavedState
+        var changed = false
+        _ = try? updateConfig(validating: false) { changed = $0.finishWindows3DDriverRemovalAtStop(hasSavedState: suspended) }
+        if changed { log.write("the 3D driver was removed; Basic display is off from the next start") }
+    }
+
     private func finishWindowsSetup() {
         restartingAfterSetup = true
         var ejected: [String] = []
@@ -1152,6 +1162,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             log.write("stopped")
             // A suspended VM keeps its devices (the saved state expects them).
             if !hasSavedState { ejectMediaIfSetupDone() }
+            finishWindows3DDriverRemovalAtStop()
         }
     }
 

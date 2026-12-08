@@ -43,6 +43,13 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// the plain virtio-gpu device: the VM starts on Basic display until its owner has removed the
     /// driver through the agent (`Windows3DDriver.removeIfPending`), which also clears this.
     public var windows3DDriverRemovalPending: Bool?
+    /// The owner removed the 3D driver while the VM ran on Basic display. Basic display stays on
+    /// until a stop that leaves no saved state (a suspended VM keeps its devices); that stop turns
+    /// it off and clears this (`finishWindows3DDriverRemovalAtStop`).
+    public var windows3DDriverRemoved: Bool?
+    /// Why the last try at removing the 3D driver failed (English, short), for Configuration's note
+    /// while the removal is pending.
+    public var windows3DDriverRemovalFailure: String?
     /// Host name the guest announces to DHCP (Linux guests set up by cloud-init). Kept when the VM
     /// is cloned or renamed: the disk still announces it, and DUID-based DHCP clients such as
     /// systemd-networkd record no MAC address, so the lease can only be found by this name.
@@ -99,28 +106,70 @@ public struct VMConfig: Codable, Equatable, Sendable {
         if guestOS == .linux && effectiveBackend != .qemu { return .needsQEMU }
         if guestOS == .windows && !windows3D { return .windowsNotYet }
         if guestOS == .windows && installMedia != nil { return .windowsSetup }
-        if guestOS == .windows && display.basicFramebuffer { return .windowsBasicDisplay }
+        // Basic display Vitrine turned on for the 3D driver's removal isn't a reason: turning 3D on
+        // again turns it off (see `setAcceleration3D`).
+        if guestOS == .windows && display.basicFramebuffer && !basicFramebufferForDriverRemoval { return .windowsBasicDisplay }
         return nil
+    }
+
+    /// Basic display is on because 3D was turned off on Windows (the driver waits to be removed, or
+    /// was removed and Basic display goes off at the next shutdown), not because the user wants it.
+    public var basicFramebufferForDriverRemoval: Bool {
+        windows3DDriverRemovalPending == true || windows3DDriverRemoved == true
     }
 
     /// Turns 3D on or off. Turning it off on a Windows VM that had it on also starts the next boot
     /// on Basic display and asks for the 3D driver to be removed (see `windows3DDriverRemovalPending`);
-    /// turning it on again keeps the driver.
+    /// turning it on again keeps the driver (or uses Windows' plain one if it was already removed)
+    /// and turns off the Basic display the removal turned on.
     public mutating func setAcceleration3D(_ on: Bool) {
         if on {
-            windows3DDriverRemovalPending = nil
+            if basicFramebufferForDriverRemoval { display.basicFramebuffer = false }
+            clearWindows3DDriverRemoval()
         } else if display.acceleration3D, guestOS == .windows {
             display.basicFramebuffer = true
             windows3DDriverRemovalPending = true
+            windows3DDriverRemoved = nil
+            windows3DDriverRemovalFailure = nil
         }
         display.acceleration3D = on
+    }
+
+    /// `setAcceleration3D`, and turning 3D off on Windows also ejects the generated driver disc: a
+    /// disc built while 3D was on may carry the 3D driver, which its install.cmd would install
+    /// again. Only for a VM that is shut down (a saved state expects its devices); the caller saves
+    /// the config. Returns the disc ejected. With `bundle` nil the disc is only detached, for a
+    /// caller that deletes it (`ejectDriverMedia`) once the config is saved.
+    @discardableResult
+    public mutating func setAcceleration3D(_ on: Bool, in bundle: VMBundle?) -> String? {
+        setAcceleration3D(on)
+        guard !on, windows3DDriverRemovalPending == true, driverMedia == Self.driverDiscFileName else { return nil }
+        guard let bundle else { driverMedia = nil; return Self.driverDiscFileName }
+        return ejectDriverMedia(in: bundle)
     }
 
     /// Turns Basic display on or off. Off while the 3D driver waits to be removed means the user
     /// removed it by hand (as Configuration tells them to), so nothing is left to remove.
     public mutating func setBasicFramebuffer(_ on: Bool) {
-        if !on { windows3DDriverRemovalPending = nil }
+        if !on { clearWindows3DDriverRemoval() }
         display.basicFramebuffer = on
+    }
+
+    /// At a stop: once the 3D driver was removed, Basic display goes off for the next start, unless
+    /// the stop left a saved state (it was started with Basic display and must resume with it).
+    /// Returns whether anything changed; the caller saves the config.
+    @discardableResult
+    public mutating func finishWindows3DDriverRemovalAtStop(hasSavedState: Bool) -> Bool {
+        guard windows3DDriverRemoved == true, !hasSavedState else { return false }
+        display.basicFramebuffer = false
+        clearWindows3DDriverRemoval()
+        return true
+    }
+
+    private mutating func clearWindows3DDriverRemoval() {
+        windows3DDriverRemovalPending = nil
+        windows3DDriverRemoved = nil
+        windows3DDriverRemovalFailure = nil
     }
 
     /// Said before Basic display is turned off while the 3D driver waits to be removed.
@@ -637,6 +686,8 @@ extension VMConfig {
         windowsSetupOffline = try c.decodeIfPresent(Bool.self, forKey: .windowsSetupOffline)
         windowsSetupAgentSeen = try c.decodeIfPresent(Bool.self, forKey: .windowsSetupAgentSeen)
         windows3DDriverRemovalPending = try c.decodeIfPresent(Bool.self, forKey: .windows3DDriverRemovalPending)
+        windows3DDriverRemoved = try c.decodeIfPresent(Bool.self, forKey: .windows3DDriverRemoved)
+        windows3DDriverRemovalFailure = try c.decodeIfPresent(String.self, forKey: .windows3DDriverRemovalFailure)
         guestHostname = try c.decodeIfPresent(String.self, forKey: .guestHostname)
     }
 }

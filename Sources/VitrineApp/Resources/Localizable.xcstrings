@@ -580,24 +580,68 @@
         }
       }
     },
-    "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off for the following start. Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.": {
+    "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off once the VM is shut down (not suspended). Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "3D アクセラレーションがオフになり、その 3D ドライバはこのままでは何も表示しません。Vitrine は次にゲストエージェントが接続したときに 3D ドライバを削除し、その次の起動から基本ディスプレイをオフにします。エージェントがない場合は、デバイスマネージャで「Red Hat VirtIO GPU 3D controller」をアンインストールしてドライバを先に削除してから、基本ディスプレイをオフにしてください。ドライバを削除する前に基本ディスプレイをオフにすると、Windows の画面が真っ黒になります。"
+            "value": "3D アクセラレーションがオフになり、その 3D ドライバはこのままでは何も表示しません。Vitrine は次にゲストエージェントが接続したときに 3D ドライバを削除し、VM をシステム終了したとき（サスペンドではなく）に基本ディスプレイをオフにします。エージェントがない場合は、デバイスマネージャで「Red Hat VirtIO GPU 3D controller」をアンインストールしてドライバを先に削除してから、基本ディスプレイをオフにしてください。ドライバを削除する前に基本ディスプレイをオフにすると、Windows の画面が真っ黒になります。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "3D 加速已关闭，没有它时 3D 驱动程序不会显示任何画面。Vitrine 会在客户机代理程序下次连接时移除 3D 驱动程序，并从之后的启动起关闭基本显示。没有代理程序时，请在设备管理器中卸载“Red Hat VirtIO GPU 3D controller”并先删除其驱动程序，然后再关闭基本显示。在删除驱动程序之前关闭基本显示会导致 Windows 黑屏。"
+            "value": "3D 加速已关闭，没有它时 3D 驱动程序不会显示任何画面。Vitrine 会在客户机代理程序下次连接时移除 3D 驱动程序，并在虚拟机关机（而非挂起）时关闭基本显示。没有代理程序时，请在设备管理器中卸载“Red Hat VirtIO GPU 3D controller”并先删除其驱动程序，然后再关闭基本显示。在删除驱动程序之前关闭基本显示会导致 Windows 黑屏。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "3D 加速已關閉，沒有它時 3D 驅動程式不會顯示任何畫面。Vitrine 會在客體代理程式下次連接時移除 3D 驅動程式，並從之後的開機起關閉基本顯示。沒有代理程式時，請在裝置管理員中解除安裝「Red Hat VirtIO GPU 3D controller」並先刪除其驅動程式，然後再關閉基本顯示。在刪除驅動程式之前關閉基本顯示會讓 Windows 黑屏。"
+            "value": "3D 加速已關閉，沒有它時 3D 驅動程式不會顯示任何畫面。Vitrine 會在客體代理程式下次連接時移除 3D 驅動程式，並在虛擬機器關機（而非休眠）時關閉基本顯示。沒有代理程式時，請在裝置管理員中解除安裝「Red Hat VirtIO GPU 3D controller」並先刪除其驅動程式，然後再關閉基本顯示。在刪除驅動程式之前關閉基本顯示會讓 Windows 黑屏。"
+          }
+        }
+      }
+    },
+    "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine は 3D ドライバを削除しました。次に VM をシステム終了したとき（サスペンドではなく）に基本ディスプレイがオフになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 已移除 3D 驱动程序。下次虚拟机关机（而非挂起）时会关闭基本显示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 已移除 3D 驅動程式。下次虛擬機器關機（而非休眠）時會關閉基本顯示。"
+          }
+        }
+      }
+    },
+    "Vitrine couldn't remove it yet: %@. If the guest agent in Windows is old, update it (vitrinectl agent install %@), or remove the driver by hand as above.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine はまだ削除できていません：%@。Windows のゲストエージェントが古い場合は更新するか（vitrinectl agent install %@）、上記の手順で手動でドライバを削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 尚未能移除它：%@。如果 Windows 中的客户机代理程序较旧，请更新它（vitrinectl agent install %@），或按上述方法手动删除驱动程序。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 尚未能移除它：%@。如果 Windows 中的客體代理程式較舊，請更新它（vitrinectl agent install %@），或依上述方式手動刪除驅動程式。"
           }
         }
       }
@@ -7781,29 +7825,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新啟動"
-          }
-        }
-      }
-    },
-    "Restart the VM, then install the 3D driver": {
-      "extractionState": "stale",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VM を再起動してから、3D ドライバをインストールしてください"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新启动虚拟机，然后安装 3D 驱动程序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新啟動虛擬機器，然後安裝 3D 驅動程式"
           }
         }
       }

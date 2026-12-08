@@ -73,6 +73,9 @@ final class Acceleration3DSettingTests: XCTestCase {
             "For the display to follow the window size, install spice-vdagent in the guest.",
             "VMs with 3D acceleration can't be suspended. Shut the VM down instead.",
             "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.",
+            windows3DDriverPendingNote,
+            "Vitrine couldn't remove it yet: %@. If the guest agent in Windows is old, update it (vitrinectl agent install %@), or remove the driver by hand as above.",
+            "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).",
         ]
         for key in keys {
             let locs = try XCTUnwrap(strings[key]?["localizations"] as? [String: [String: [String: String]]], key)
@@ -82,6 +85,29 @@ final class Acceleration3DSettingTests: XCTestCase {
                 if l.hasPrefix("zh") { XCTAssertFalse(value.contains(",") || value.contains(";"), "\(l): \(value)") }
             }
         }
+    }
+
+    /// Under Basic display while it is on for the 3D driver's removal: what Vitrine will do, what it
+    /// did, and why it couldn't yet (with the agent hint).
+    func testWindows3DDriverRemovalNote() {
+        var c = windows()
+        XCTAssertNil(windows3DDriverRemovalNote(config: c))
+        c.display.acceleration3D = true
+        c.setAcceleration3D(false)
+        let pending = try? XCTUnwrap(windows3DDriverRemovalNote(config: c))
+        XCTAssertTrue(pending?.contains("once the VM is shut down (not suspended)") == true, pending ?? "nil")
+        XCTAssertFalse(pending?.contains("couldn't remove it yet") == true)
+
+        c.windows3DDriverRemovalFailure = "the guest agent is too old for this (no \"exec\")"
+        let failed = windows3DDriverRemovalNote(config: c) ?? ""
+        XCTAssertTrue(failed.contains("Vitrine couldn't remove it yet: the guest agent is too old for this (no \"exec\")."), failed)
+        XCTAssertTrue(failed.contains("vitrinectl agent install w"), failed)
+
+        c.windows3DDriverRemovalPending = nil
+        c.windows3DDriverRemovalFailure = nil
+        c.windows3DDriverRemoved = true
+        XCTAssertEqual(windows3DDriverRemovalNote(config: c),
+                       "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).")
     }
 
     func testWindowsCaptionMentionsD3D12() {

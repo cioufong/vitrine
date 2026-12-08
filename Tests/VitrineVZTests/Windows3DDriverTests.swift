@@ -138,9 +138,77 @@ final class Windows3DDriverTests: XCTestCase {
         let removed = try await Windows3DDriver.removeIfPending(c, exec: guest.access.exec) { change in try change(&saved.value) }
         XCTAssertTrue(removed)
         XCTAssertEqual(guest.commands, [Windows3DDriver.uninstallCommand])
-        XCTAssertFalse(saved.value.display.basicFramebuffer)
         XCTAssertNil(saved.value.windows3DDriverRemovalPending)
         XCTAssertFalse(saved.value.display.acceleration3D)
+        // The running VM was started with Basic display: it stays on until a stop that leaves no
+        // saved state (see the next test), and the removal is recorded as done.
+        XCTAssertTrue(saved.value.display.basicFramebuffer)
+        XCTAssertEqual(saved.value.windows3DDriverRemoved, true)
+    }
+
+    /// A suspended VM keeps its devices (the saved state expects Basic display's ramfb), so Basic
+    /// display only goes off at a stop that leaves no saved state, as ejecting media does.
+    func testBasicDisplayGoesOffOnlyAtAStopWithoutASavedState() async throws {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let saved = Box(c)
+        _ = try await Windows3DDriver.removeIfPending(c, exec: StubGuest().access.exec) { change in try change(&saved.value) }
+
+        var suspended = saved.value
+        XCTAssertFalse(suspended.finishWindows3DDriverRemovalAtStop(hasSavedState: true))
+        XCTAssertEqual(suspended, saved.value, "a stop with a saved state changes nothing")
+
+        var shutDown = saved.value
+        XCTAssertTrue(shutDown.finishWindows3DDriverRemovalAtStop(hasSavedState: false))
+        XCTAssertFalse(shutDown.display.basicFramebuffer)
+        XCTAssertNil(shutDown.windows3DDriverRemoved)
+        XCTAssertNil(shutDown.windows3DDriverRemovalPending)
+        // Nothing left for later stops, and nothing for a removal still pending.
+        XCTAssertFalse(shutDown.finishWindows3DDriverRemovalAtStop(hasSavedState: false))
+        var pending = c
+        XCTAssertFalse(pending.finishWindows3DDriverRemovalAtStop(hasSavedState: false))
+        XCTAssertEqual(pending, c)
+    }
+
+    func testRemovalStateSurvivesSavingTheConfig() throws {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        c.windows3DDriverRemoved = true
+        c.windows3DDriverRemovalFailure = "the guest agent is too old"
+        let back = try JSONDecoder().decode(VMConfig.self, from: JSONEncoder().encode(c))
+        XCTAssertEqual(back.windows3DDriverRemoved, true)
+        XCTAssertEqual(back.windows3DDriverRemovalFailure, "the guest agent is too old")
+        XCTAssertEqual(back, c)
+    }
+
+    /// Basic display that Vitrine turned on for the removal is not the user's: 3D can be turned on
+    /// again directly (the driver is still installed, or Windows' plain display driver works with 3D).
+    func testThreeDCanBeTurnedBackOnWhileBasicDisplayIsForcedForTheRemoval() async throws {
+        var pending = windows3D()
+        pending.setAcceleration3D(false)
+        XCTAssertNil(pending.acceleration3DUnavailability(windows3D: true))
+        pending.setAcceleration3D(true)
+        XCTAssertTrue(pending.display.acceleration3D)
+        XCTAssertFalse(pending.display.basicFramebuffer)
+        XCTAssertNil(pending.windows3DDriverRemovalPending)
+        XCTAssertNil(pending.acceleration3DUnavailability(windows3D: true))
+
+        var removed = windows3D()
+        removed.setAcceleration3D(false)
+        let saved = Box(removed)
+        _ = try await Windows3DDriver.removeIfPending(removed, exec: StubGuest().access.exec) { change in try change(&saved.value) }
+        removed = saved.value
+        XCTAssertNil(removed.acceleration3DUnavailability(windows3D: true))
+        removed.setAcceleration3D(true)
+        XCTAssertTrue(removed.display.acceleration3D)
+        XCTAssertFalse(removed.display.basicFramebuffer)
+        XCTAssertNil(removed.windows3DDriverRemoved)
+
+        // Basic display the user turned on still keeps 3D off.
+        var users = windows3D()
+        users.display.acceleration3D = false
+        users.setBasicFramebuffer(true)
+        XCTAssertEqual(users.acceleration3DUnavailability(windows3D: true), .windowsBasicDisplay)
     }
 
     func testFailedUninstallKeepsBasicDisplayAndTheFlag() async throws {
@@ -154,12 +222,24 @@ final class Windows3DDriverTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("exit code 1"), error.localizedDescription)
             XCTAssertFalse(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
         }
-        XCTAssertEqual(saved.value, c)
-        // Unreachable: nothing changes either; the next connection tries again.
+        // Only the reason is kept, for Configuration's note.
+        XCTAssertTrue(saved.value.windows3DDriverRemovalFailure?.contains("exit code 1") == true,
+                      saved.value.windows3DDriverRemovalFailure ?? "nil")
+        var expected = saved.value
+        expected.windows3DDriverRemovalFailure = nil
+        XCTAssertEqual(expected, c)
+        // Unreachable: the flag and Basic display stay too; the next connection tries again.
         let away = StubGuest()
         away.unavailable = true
         do { _ = try await Windows3DDriver.removeIfPending(c, exec: away.access.exec) { change in try change(&saved.value) } } catch {}
-        XCTAssertEqual(saved.value, c)
+        XCTAssertEqual(saved.value.windows3DDriverRemovalFailure, "the guest agent isn't connected")
+        expected = saved.value
+        expected.windows3DDriverRemovalFailure = nil
+        XCTAssertEqual(expected, c)
+        // A later success forgets the failure.
+        _ = try await Windows3DDriver.removeIfPending(saved.value, exec: StubGuest().access.exec) { change in try change(&saved.value) }
+        XCTAssertNil(saved.value.windows3DDriverRemovalFailure)
+        XCTAssertNil(saved.value.windows3DDriverRemovalPending)
     }
 
     func testNothingPlannedUnlessAWindowsVMHad3DOn() async throws {
@@ -186,6 +266,46 @@ final class Windows3DDriverTests: XCTestCase {
         again.display.basicFramebuffer = false
         again.setAcceleration3D(true)
         XCTAssertNil(again.windows3DDriverRemovalPending)
+    }
+
+    /// The driver disc may carry viogpu3d (the fallback when nothing reached the guest), and the
+    /// Basic display caption sends the user to its install.cmd: the off-path ejects it.
+    func testTurningThreeDOffEjectsTheGeneratedDriverDisc() throws {
+        let bundle = VMBundle(url: tmp.appendingPathComponent("w.vitrinevm"))
+        try FileManager.default.createDirectory(at: bundle.url, withIntermediateDirectories: true)
+        let disc = bundle.resolve(VMConfig.driverDiscFileName)
+        try Data("iso".utf8).write(to: disc)
+        var c = windows3D()
+        c.driverMedia = VMConfig.driverDiscFileName
+        XCTAssertEqual(c.setAcceleration3D(false, in: bundle), VMConfig.driverDiscFileName)
+        XCTAssertNil(c.driverMedia)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: disc.path))
+        XCTAssertEqual(c.windows3DDriverRemovalPending, true)
+
+        // Without a bundle (vitrinectl deletes the file once the config is saved): detached only.
+        try Data("iso".utf8).write(to: disc)
+        var detached = windows3D()
+        detached.driverMedia = VMConfig.driverDiscFileName
+        XCTAssertEqual(detached.setAcceleration3D(false, in: nil), VMConfig.driverDiscFileName)
+        XCTAssertNil(detached.driverMedia)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disc.path))
+
+        // Nothing else is touched: no off-path (3D wasn't on), or a disc that isn't Vitrine's.
+        var wasOff = windows3D()
+        wasOff.display.acceleration3D = false
+        wasOff.driverMedia = VMConfig.driverDiscFileName
+        XCTAssertNil(wasOff.setAcceleration3D(false, in: bundle))
+        XCTAssertEqual(wasOff.driverMedia, VMConfig.driverDiscFileName)
+        var on = windows3D()
+        on.display.acceleration3D = false
+        on.driverMedia = VMConfig.driverDiscFileName
+        XCTAssertNil(on.setAcceleration3D(true, in: bundle))
+        XCTAssertEqual(on.driverMedia, VMConfig.driverDiscFileName)
+        var own = windows3D()
+        own.driverMedia = "/Users/x/my-drivers.iso"
+        XCTAssertNil(own.setAcceleration3D(false, in: bundle))
+        XCTAssertEqual(own.driverMedia, "/Users/x/my-drivers.iso")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disc.path))
     }
 
     /// Turning Basic display off by hand while removal is pending means the user removed the

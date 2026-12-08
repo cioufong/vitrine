@@ -34,9 +34,21 @@ func windows3DDriverButtonState(config: VMConfig, state: VirtualMachineControlle
     return (true, true, String(localized: "Installs the viogpu3d driver in Windows through Vitrine's guest agent or SSH."))
 }
 
-/// Under Basic display while the 3D driver waits to be removed (3D was turned off on Windows).
-var windows3DDriverRemovalNote: String {
-    String(localized: "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off for the following start. Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.")
+/// Under Basic display while it is on for the 3D driver's removal (3D was turned off on Windows):
+/// what Vitrine will do, why it couldn't yet, or that it is done; nil otherwise.
+func windows3DDriverRemovalNote(config: VMConfig) -> String? {
+    if config.windows3DDriverRemoved == true {
+        return String(localized: "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).")
+    }
+    guard config.windows3DDriverRemovalPending == true else { return nil }
+    guard let failure = config.windows3DDriverRemovalFailure else { return windows3DDriverPendingNote }
+    // The reason is English, like other errors from the guest.
+    return windows3DDriverPendingNote + " "
+        + String(localized: "Vitrine couldn't remove it yet: \(failure). If the guest agent in Windows is old, update it (vitrinectl agent install \(config.name)), or remove the driver by hand as above.")
+}
+
+var windows3DDriverPendingNote: String {
+    String(localized: "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off once the VM is shut down (not suspended). Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.")
 }
 
 /// Downloads viogpu3d and installs it in the running guest (see `Windows3DDriver`), then says what happened.

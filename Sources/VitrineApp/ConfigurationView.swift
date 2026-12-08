@@ -380,8 +380,8 @@ private struct HardwarePane: View {
                         }))
                     Text("For Windows without the virtio display driver, such as an imported VM: the screen works at a fixed resolution. Turn it off once the drivers from the driver disc (under Hard Disk) are installed in Windows.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if controller.config.windows3DDriverRemovalPending == true {
-                        Text(windows3DDriverRemovalNote)
+                    if let note = windows3DDriverRemovalNote(config: controller.config) {
+                        Text(note)
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -583,7 +583,7 @@ private struct HardwarePane: View {
                 }, apply: { try controller.updateConfig { $0.setAcceleration3D(true) } })
             }
         } else if !acceleration3DBlocked {
-            do { try controller.updateConfig { $0.setAcceleration3D(false) } } catch { model.report(error) }
+            do { try controller.updateConfig { $0.setAcceleration3D(false, in: bundle) } } catch { model.report(error) }
         }
     }
 
