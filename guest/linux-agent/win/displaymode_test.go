@@ -47,7 +47,9 @@ func TestClosestMode(t *testing.T) {
 		want mode
 	}{
 		// Aspect-fitted, 2048×1152 shows 2905×1634; the larger 1920×1440 only 2179×1634.
+		{"full-screen request: a small mode with a better aspect loses", 3024, 1774, m32(2048, 1152)},
 		{"wide window: most shown area", 3024, 1634, m32(2048, 1152)},
+		{"higher resolution within the fill tolerance wins", 2000, 1250, m32(1920, 1200)},
 		{"16:10 request", 1600, 1000, m32(1440, 900)},
 		{"exact match beats a near-equal 1360x768", 1920, 1080, m32(1920, 1080)},
 		{"4:3 request", 1600, 1200, m32(1600, 1200)},
