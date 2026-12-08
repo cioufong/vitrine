@@ -111,7 +111,7 @@ extension VirtualMachineController {
             let routed = agentRoutedDisplay.map { $0 === display } ?? false
             size = try await QEMUOwnerDisplay.resize(display, width: width, height: height,
                                                      guestOS: qemu?.config.guestOS ?? config.guestOS,
-                                                     routedThroughAgent: routed)
+                                                     routedThroughAgent: routed, vmName: bundle.name)
         }
         return size
     }
@@ -238,10 +238,12 @@ enum QEMUOwnerDisplay {
     /// pending one, which an agent starting later would otherwise apply.
     /// `routedThroughAgent`: a Windows guest's Vitrine agent takes the request (SetDisplayMode) and
     /// switches to its closest mode, rarely the size asked for, so a size that changed from the
-    /// start and held for `agentModeSettleTime` is the answer. `guestOS` picks the fix the error names.
+    /// start and held for `agentModeSettleTime` is the answer; one that never changed kept its
+    /// closest mode (the route exists only with the agent's capability), so that size is the answer
+    /// too. `guestOS` (and `vmName`) pick the fix the error names.
     static func resize(_ display: GuestDisplayConnection, width: Int, height: Int,
                        timeout: TimeInterval = resizeTimeout, guestOS: VMConfig.GuestOS = .linux,
-                       routedThroughAgent: Bool = false) async throws -> (Int, Int) {
+                       routedThroughAgent: Bool = false, vmName: String? = nil) async throws -> (Int, Int) {
         guard width > 0, height > 0 else { throw VitrineError.invalidConfig("\(width)x\(height) isn't a display size") }
         let start = (display.width, display.height)
         guard display.supportsResize else { throw VitrineError.unsupported("this VM's display can't be resized") }
@@ -268,13 +270,14 @@ enum QEMUOwnerDisplay {
         let now = (display.width, display.height)
         if now != start, now.0 > 0, now.1 > 0 { return now }
         withdraw(display, keeping: start)
-        throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): " + resizeFix(guestOS: guestOS))
+        if routedThroughAgent, start.0 > 0, start.1 > 0 { return start }
+        throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): " + resizeFix(guestOS: guestOS, vmName: vmName))
     }
 
     /// What a guest needs for its 3D display to follow a resize.
-    nonisolated static func resizeFix(guestOS: VMConfig.GuestOS) -> String {
+    nonisolated static func resizeFix(guestOS: VMConfig.GuestOS, vmName: String? = nil) -> String {
         guestOS == .windows
-            ? "resizing a 3D VM needs the Vitrine agent 0.5 or later in Windows (update it with `vitrinectl agent install <vm>`)"
+            ? "resizing a 3D VM needs the Vitrine agent 0.5 or later in Windows (update it with `vitrinectl agent install \(vmName ?? "<vm>")`)"
             : "resizing a 3D VM needs spice-vdagent running in the guest"
     }
 

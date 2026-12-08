@@ -117,21 +117,32 @@ final class QEMU3DAutomationTests: XCTestCase {
         XCTAssertEqual(QEMUOwnerDisplay.resizeTimeout, 10)
     }
 
-    /// A Windows guest's display follows through the Vitrine agent (SetDisplayMode), not spice-vdagent.
+    /// A Windows 3D display that isn't routed (agent missing or too old): the error names the agent
+    /// update, with the VM's name when known.
     func testOwnerResizeOfAWindowsGuestNamesTheAgentUpdate() async throws {
         let d = StubDisplay()
         d.size = (1280, 800)
-        for routed in [false, true] {
+        for (name, shown) in [("Win 11", "Win 11"), (nil, "<vm>")] as [(String?, String)] {
             do {
                 _ = try await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 0.2,
-                                                      guestOS: .windows, routedThroughAgent: routed)
+                                                      guestOS: .windows, vmName: name)
                 XCTFail("expected an error")
             } catch {
                 let m = error.localizedDescription
-                XCTAssertTrue(m.contains("needs the Vitrine agent 0.5 or later in Windows (update it with `vitrinectl agent install <vm>`)"), m)
+                XCTAssertTrue(m.contains("needs the Vitrine agent 0.5 or later in Windows (update it with `vitrinectl agent install \(shown)`)"), m)
                 XCTAssertFalse(m.contains("spice-vdagent"), m)
             }
         }
+    }
+
+    /// Routed, the agent is there (the route needs its capability): a display that kept its size
+    /// kept its closest mode, which is the answer, not an error.
+    func testOwnerResizeThroughTheAgentThatKeepsItsSizeReturnsIt() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        let size = try await QEMUOwnerDisplay.resize(d, width: 1290, height: 805, timeout: 0.3,
+                                                     guestOS: .windows, routedThroughAgent: true, vmName: "Win 11")
+        XCTAssertEqual([size.0, size.1], [1280, 800])
     }
 
     /// Through the agent the guest takes its closest mode, rarely the size asked for: a size that
