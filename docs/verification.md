@@ -52,7 +52,7 @@ viogpu3d 0.6. No `VITRINE_3D_WINDOWS` from 845a624 on (the gate is removed in 38
 
 | Check | Result |
 |---|---|
-| Mode list and dynamic change (probe before the host wiring) | PASS: viogpu3d offers 22 modes, all 32-bit (640×480 to 5120×2160); `ChangeDisplaySettingsEx` from the signed-in user's session changes the mode live without admin rights. The agent route for window-follow is used |
+| Mode list and dynamic change (probe before the host wiring) | PASS: viogpu3d offers 22 modes, all 32-bit (640×480 to 5120×2160); `ChangeDisplaySettingsEx` from the signed-in user's session changes the mode live. The agent route for window-follow is used |
 | Window follows, `vitrinectl display`, at c58d199 | PASS: at agent connect 1024×768 → 1920×1080 ("display: asking Windows for 1920x1080 (agent connected)"); `vitrinectl display w3d 1600x1000` → 1440×900 in 0.6 s; 1280x720 → 1280×720 |
 | Window follows in the app, at f3a8fae | PASS: full screen asks 3024×1774 → Windows picks 2048×1152; out of full screen, a 1100×760 pt window asks 2200×1396 → 1920×1200; 800×560 pt asks 1600×996 → 1440×900; back to full screen → 2048×1152 (the guest's "display mode … (asked …)" log lines and `vitrinectl screenshot` sizes agree). Two earlier choosers were replaced after this run: "largest that fits" (845a624) took 4:3 1920×1440 for a 3024×1634 view, and "most of the view filled" (1b5f00a) took 1280×768 for 3024×1774 |
 | Install 3D Driver button in the app (Configuration → Hardware → Graphics), at 845a624 | PASS: note "3D 驅動程式已安裝。"; the log re-sends the size "(3D driver installed)" and Windows changes mode right after |
