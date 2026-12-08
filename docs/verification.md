@@ -8,6 +8,21 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## 0.4.0 round (2026-12-08)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, 3D runtime 0.1.1. Run on main after
+#43 (242b143) with the version bump on top. The features themselves were tested on their pull
+requests before they were merged: #40 (agent exec and file copy), #41 (Setup language), #42 (3D on
+Linux) and #43 (Windows 3D), see the sections below.
+
+| Check | Result |
+|---|---|
+| `swift test` | 740 tests, 0 failures |
+| `go vet` and `go test` (Linux/Windows agent) | all packages ok |
+| `scripts/build-app.sh debug` | builds `Vitrine.app` 0.4.0 with the Windows agent (arm64 and amd64) bundled |
+| Linux 3D after #40 and #43 merged: `scripts/smoke-3d.sh`, a fresh import of the spike desktop image (Debian 13 XFCE, 4 vCPU, 4 GB, 2560×1600) on QEMU with 3D on, guest commands over SSH | PASS: OpenGL `virgl (Apple M1 Max)`, Vulkan `Virtio-GPU Venus (Apple M1 Max)`, glmark2 (es2-drm subset) 520; the script's stop shut the VM down cleanly. Left idle past the guest's 600 s blank and DPMS timeouts afterwards ("Monitor is Off" at 17 min), the VM stayed up |
+| QEMU abort on a 3D VM | **observed once, not reproduced**: on the first boot of the import (its NIC had a new MAC, so the image's MAC-bound network config left it without a network and the smoke test could not reach it) QEMU aborted with `qemu_memfd_alloc(): failed to allocate shared memory: No such file or directory` (status 6), about when the failed smoke test stopped the VM, 10 min after the start. On macOS that path creates a temporary file in `TMPDIR` (QEMU has no memfd there) to back a new display surface and aborts if it fails; `ENOENT` is what `mkstemp` returns when the folder is missing, yet `TMPDIR` (`/var/folders/…/T/`) was not recreated. The Mac's free space swung between about 26 and 63 GB that afternoon (other work), and the free space at the moment of the abort is unknown. Not reproduced by: the same no-network run with the failed smoke test and its stop (free space never below 54 GB), three more boot-and-stop cycles, forcing DPMS off and on, activating the screen saver, locking the screen, and idling past the guest's 600 s blank and DPMS timeouts |
+
 ## 3D acceleration round (2026-12-02)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, runtime 0.1.0, and 0.1.1 where a row says so (UTM-fork QEMU 10.0.12,
