@@ -178,7 +178,7 @@ final class GuestAgent {
         case .remoteCancel(let c):
             remote?.cancel(c.id)
         case .pong, .windowList, .frame, .displayInfo, .log, .mountShares, .appIcon, .appCatalog, .timeSync, .guestNetwork, .guestStats,
-             .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus,
+             .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus, .setDisplayMode,
              .execResult, .fileHeader, .fileResult:
             break
         }

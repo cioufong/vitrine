@@ -38,6 +38,10 @@ type Backend struct {
 	shareMu     sync.Mutex
 	shareServer string                // SMB server of the last MountShares (file drops come from its transfer share)
 	lastMount   *protocol.MountShares // last MountShares, with Shares cut to what is actually mapped (nil: unknown)
+
+	modeMu      sync.Mutex
+	modeLogf    func(format string, args ...any) // the agent's Logf, for display mode lines
+	modesLogged sync.Once
 }
 
 // Open makes the process per-monitor DPI aware (so every coordinate is in
@@ -94,7 +98,7 @@ func (b *Backend) OS() string {
 
 // Capabilities implements agent.Backend.
 func (b *Backend) Capabilities() []string {
-	caps := []string{"coherence", "input", "shares", "files", "apps"}
+	caps := []string{"coherence", "input", "shares", "files", "apps", "displayMode"}
 	if b.clip != nil {
 		caps = append(caps, "clipboard")
 	}

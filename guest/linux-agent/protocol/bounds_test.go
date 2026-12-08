@@ -47,3 +47,32 @@ func TestFrameBoundsAndOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestSetDisplayModeBounds(t *testing.T) {
+	if TypeSetDisplayMode != 0x37 {
+		t.Fatalf("TypeSetDisplayMode = %#x, want 0x37", TypeSetDisplayMode)
+	}
+	bad := []string{
+		`{"height":1080,"width":0}`,
+		`{"height":0,"width":1920}`,
+		`{"height":1080,"width":8193}`,
+		`{"height":8193,"width":1920}`,
+		`{"height":1080}`,
+		`{"width":1920}`,
+	}
+	for _, p := range bad {
+		if _, err := Decode(uint8(TypeSetDisplayMode), []byte(p)); !errors.As(err, new(MalformedError)) {
+			t.Errorf("%s: want MalformedError, got %v", p, err)
+		}
+	}
+	for _, m := range []SetDisplayMode{{Width: 1, Height: 1}, {Width: MaxSurfaceDimension, Height: MaxSurfaceDimension}} {
+		b, err := Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Decode(b[4], b[5:])
+		if err != nil || got != m {
+			t.Errorf("%+v: got %+v, %v", m, got, err)
+		}
+	}
+}

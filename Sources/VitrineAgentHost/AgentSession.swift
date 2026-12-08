@@ -273,7 +273,7 @@ public final class AgentSession {
             onBluetoothStatus?(status)
         case .bluetoothHCI(let packet):
             onBluetoothHCI?(packet)
-        case .pointer, .key, .windowAction, .setCoherence, .fileDrop, .mountShares, .appIconRequest, .appCatalogRequest, .launchApp, .timeSync,
+        case .pointer, .key, .windowAction, .setCoherence, .setDisplayMode, .fileDrop, .mountShares, .appIconRequest, .appCatalogRequest, .launchApp, .timeSync,
              .cameraStart, .cameraFrame, .cameraStop, .bluetoothStart, .bluetoothStop, .requestPermissions,
              .execRequest, .filePush, .filePull, .remoteCancel:
             break // host-to-guest only

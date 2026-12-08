@@ -17,6 +17,19 @@ public extension VMBundle {
         }
     }
 
+    /// `discardSavedState`, then what a stop without a saved state does once the 3D driver was
+    /// removed (`VMConfig.finishWindows3DDriverRemovalAtStop`): the next start boots from disk, so
+    /// Basic display goes off for it, unless a state file survived the delete. Returns whether the
+    /// config changed.
+    @discardableResult
+    func discardSavedStateFinishingWindows3DDriverRemoval() throws -> Bool {
+        discardSavedState()
+        let suspended = hasSavedState
+        var changed = false
+        try updateConfig { changed = $0.finishWindows3DDriverRemovalAtStop(hasSavedState: suspended) }
+        return changed
+    }
+
     private func withConfigLock<T>(_ body: () throws -> T) throws -> T {
         let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { return try body() } // loadConfig reports what is wrong with the bundle

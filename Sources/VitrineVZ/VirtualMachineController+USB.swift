@@ -11,6 +11,7 @@ extension VirtualMachineController {
     /// was attached when the VM was suspended.
     func didStartCommon() {
         extendGuestPartitionIfNeeded()
+        armWindows3DDriverRemovalWithoutAgent()
         pruneTransfers()
         // QEMU's user networking forwards ports itself (hostfwd).
         if config.network.isConnected, !config.network.portForwards.isEmpty, qemu == nil || networkLink?.qemuNetdev != nil {

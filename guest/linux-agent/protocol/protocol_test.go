@@ -31,6 +31,7 @@ func sampleMessages() []Message {
 		WindowAction{WindowID: 42, Action: ActionResize, Frame: &Rect{X: 1, Y: 2, Width: 3, Height: 4}},
 		WindowAction{WindowID: 42, Action: ActionClose},
 		SetCoherence{Enabled: true, MaxFPS: 60},
+		SetDisplayMode{Width: 1920, Height: 1080},
 		Clipboard{Items: []ClipboardItem{{Type: UTIPlainText, Data: []byte("hello")}, {Type: UTIPNG, Data: []byte{0x89, 'P', 'N', 'G'}}}},
 		Ping(0xdeadbeefcafef00d),
 		Pong(1),
@@ -90,7 +91,7 @@ func TestRoundTripAllTypes(t *testing.T) {
 	}
 	for _, typ := range []MessageType{TypeHello, TypeWindowList, TypeFrame, TypeDisplayInfo, TypePointer, TypeKey,
 		TypeWindowAction, TypeSetCoherence, TypeClipboard, TypePing, TypePong, TypeLog, TypeFileDrop, TypeMountShares,
-		TypeAppIconReq, TypeAppIcon, TypeAppCatReq, TypeAppCatalog, TypeLaunchApp, TypeTimeSync, TypeGuestNetwork, TypeGuestStats, TypeCameraStart, TypeCameraFrame, TypeCameraStop, TypeCameraStatus} {
+		TypeAppIconReq, TypeAppIcon, TypeAppCatReq, TypeAppCatalog, TypeLaunchApp, TypeTimeSync, TypeGuestNetwork, TypeGuestStats, TypeCameraStart, TypeCameraFrame, TypeCameraStop, TypeCameraStatus, TypeSetDisplayMode} {
 		if !seen[typ] {
 			t.Errorf("type 0x%02x not covered", typ)
 		}
@@ -192,6 +193,7 @@ func TestGoldenJSON(t *testing.T) {
 			`{"items":[{"data":"aGk=","type":"public.utf8-plain-text"}]}`},
 		{Clipboard{Items: []ClipboardItem{{Type: UTIPlainText}}}, `{"items":[{"data":"","type":"public.utf8-plain-text"}]}`},
 		{SetCoherence{Enabled: true, MaxFPS: 30}, `{"enabled":true,"maxFPS":30}`},
+		{SetDisplayMode{Width: 1600, Height: 1000}, `{"height":1000,"width":1600}`},
 		{WindowAction{WindowID: 3, Action: ActionMove, Frame: &Rect{X: 1, Y: 2, Width: 3, Height: 4}},
 			`{"action":"move","frame":{"height":4,"width":3,"x":1,"y":2},"windowID":3}`},
 		{MountShares{Server: "10.0.2.4", Username: "alice", Password: "pw", Shares: []MountShare{

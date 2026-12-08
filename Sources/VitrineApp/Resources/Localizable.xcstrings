@@ -580,28 +580,6 @@
         }
       }
     },
-    "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off once the VM is shut down (not suspended). Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3D アクセラレーションがオフになり、その 3D ドライバはこのままでは何も表示しません。Vitrine は次にゲストエージェントが接続したときに 3D ドライバを削除し、VM をシステム終了したとき（サスペンドではなく）に基本ディスプレイをオフにします。エージェントがない場合は、デバイスマネージャで「Red Hat VirtIO GPU 3D controller」をアンインストールしてドライバを先に削除してから、基本ディスプレイをオフにしてください。ドライバを削除する前に基本ディスプレイをオフにすると、Windows の画面が真っ黒になります。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3D 加速已关闭，没有它时 3D 驱动程序不会显示任何画面。Vitrine 会在客户机代理程序下次连接时移除 3D 驱动程序，并在虚拟机关机（而非挂起）时关闭基本显示。没有代理程序时，请在设备管理器中卸载“Red Hat VirtIO GPU 3D controller”并先删除其驱动程序，然后再关闭基本显示。在删除驱动程序之前关闭基本显示会导致 Windows 黑屏。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3D 加速已關閉，沒有它時 3D 驅動程式不會顯示任何畫面。Vitrine 會在客體代理程式下次連接時移除 3D 驅動程式，並在虛擬機器關機（而非休眠）時關閉基本顯示。沒有代理程式時，請在裝置管理員中解除安裝「Red Hat VirtIO GPU 3D controller」並先刪除其驅動程式，然後再關閉基本顯示。在刪除驅動程式之前關閉基本顯示會讓 Windows 黑屏。"
-          }
-        }
-      }
-    },
     "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).": {
       "localizations": {
         "ja": {
@@ -4137,24 +4115,24 @@
         }
       }
     },
-    "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.": {
+    "Experimental. Direct3D 11; Direct3D 12 games won't run.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試験的機能です。Direct3D 11 と Vulkan に対応し、Direct3D 12 のゲームは動作しません。"
+            "value": "試験的機能です。Direct3D 11 に対応し、Direct3D 12 のゲームは動作しません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实验性功能。支持 Direct3D 11 和 Vulkan；Direct3D 12 游戏无法运行。"
+            "value": "实验性功能。支持 Direct3D 11；Direct3D 12 游戏无法运行。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "實驗性功能。支援 Direct3D 11 和 Vulkan；Direct3D 12 遊戲無法執行。"
+            "value": "實驗性功能。支援 Direct3D 11；Direct3D 12 遊戲無法執行。"
           }
         }
       }
@@ -11654,28 +11632,6 @@
         }
       }
     },
-    "Windows 3D acceleration arrives with the 3D driver installer.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows の 3D アクセラレーションは、3D ドライバのインストーラとともに提供される予定です。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows 的 3D 加速将随 3D 驱动程序安装程序一起推出。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Windows 的 3D 加速將隨 3D 驅動程式安裝程式一起推出。"
-          }
-        }
-      }
-    },
     "Windows installs unattended with this local account, skips the out-of-box setup and signs in automatically.": {
       "localizations": {
         "ja": {
@@ -12017,6 +11973,50 @@
     },
     "→": {
       "shouldTranslate": false
+    },
+    "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver once the running guest is reachable (through its guest agent, or over SSH), then turns Basic display off once the VM is shut down (not suspended). If Vitrine can't reach it: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションがオフになり、その 3D ドライバはこのままでは何も表示しません。Vitrine は実行中のゲストに（ゲストエージェント経由、または SSH で）接続できたときに 3D ドライバを削除し、VM をシステム終了したとき（サスペンドではなく）に基本ディスプレイをオフにします。Vitrine が接続できない場合は、デバイスマネージャで「Red Hat VirtIO GPU 3D controller」をアンインストールしてドライバを先に削除してから、基本ディスプレイをオフにしてください。ドライバを削除する前に基本ディスプレイをオフにすると、Windows の画面が真っ黒になります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速已关闭，没有它时 3D 驱动程序不会显示任何画面。Vitrine 会在能连接到运行中的客户机时（通过客户机代理程序或 SSH）移除 3D 驱动程序，并在虚拟机关机（而非挂起）时关闭基本显示。Vitrine 无法连接时，请在设备管理器中卸载“Red Hat VirtIO GPU 3D controller”并先删除其驱动程序，然后再关闭基本显示。在删除驱动程序之前关闭基本显示会导致 Windows 黑屏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速已關閉，沒有它時 3D 驅動程式不會顯示任何畫面。Vitrine 會在能連接到執行中的客體系統時（透過客體代理程式或 SSH）移除 3D 驅動程式，並在虛擬機器關機（而非休眠）時關閉基本顯示。Vitrine 無法連接時，請在裝置管理員中解除安裝「Red Hat VirtIO GPU 3D controller」並先刪除其驅動程式，然後再關閉基本顯示。在刪除驅動程式之前關閉基本顯示會讓 Windows 黑屏。"
+          }
+        }
+      }
+    },
+    "The display follows the window size (the closest mode the 3D driver offers) only with the Vitrine agent 0.5 or later.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面がウインドウのサイズに合わせて変わる（3D ドライバが提供するモードのうち最も近いもの）のは、Vitrine Agent 0.5 以降の場合だけです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅在使用 Vitrine Agent 0.5 或更高版本时，画面才会跟随窗口大小（采用 3D 驱动程序提供的最接近的模式）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅在使用 Vitrine Agent 0.5 或更新版本時，畫面才會跟隨視窗大小（採用 3D 驅動程式提供的最接近的模式）。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

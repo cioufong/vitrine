@@ -22,6 +22,7 @@ public enum Windows3DDriver {
     /// would otherwise let it end in exit 0 with the driver still installed.
     public static let uninstallScript = #"""
         $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
         Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf' | % { pnputil /delete-driver $_.Driver /uninstall /force }
         if (Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf') { exit 1 }
         """#
@@ -148,7 +149,8 @@ public enum Windows3DDriver {
     /// Basic display goes off at the next stop that leaves no saved state
     /// (`VMConfig.finishWindows3DDriverRemovalAtStop`). Returns false when nothing was asked;
     /// throws when the guest couldn't be reached or the removal failed, saving only the reason
-    /// (`windows3DDriverRemovalFailure`); the next agent connection tries again.
+    /// (`windows3DDriverRemovalFailure`); the next agent connection tries again, as does the
+    /// attempt `removalWithoutAgentDelay` after the next start (over SSH when the agent can't take it).
     public static func removeIfPending(_ config: VMConfig,
                                        exec: (String, TimeInterval) async throws -> CommandResult,
                                        updateConfig: ((inout VMConfig) throws -> Void) throws -> Void) async throws -> Bool {
@@ -174,6 +176,18 @@ public enum Windows3DDriver {
             c.windows3DDriverRemoved = true
         }
         return true
+    }
+
+    /// How long after a start the owner waits for the guest agent before trying the removal
+    /// anyway, for a guest reachable only by SSH (`triesRemovalWithoutAgent`).
+    public static let removalWithoutAgentDelay: TimeInterval = 120
+
+    /// `removalWithoutAgentDelay` after a start: whether to try the removal without waiting for
+    /// the agent any longer (routed agent → SSH). Not once a later run started, the VM stopped, or
+    /// an agent reached `.ready` in this run (its connection tried already).
+    static func triesRemovalWithoutAgent(_ config: VMConfig, sameRun: Bool, running: Bool, agentReadyThisRun: Bool) -> Bool {
+        sameRun && running && !agentReadyThisRun
+            && config.guestOS == .windows && config.windows3DDriverRemovalPending == true
     }
 
     // MARK: Guest access
@@ -245,18 +259,23 @@ public enum Windows3DDriver {
 
         /// `command` for the guest's cmd.exe over SSH, printing its exit code on a last line: ssh's
         /// own status keeps only the low 8 bits (pnputil's 3010 would read 194, 259 would read 3).
-        /// Delayed expansion (`/v:on`, `!errorlevel!`) reads the code after the command has run.
+        /// Delayed expansion (`/v:on`, `!errorlevel!`) reads the code after the command has run; it
+        /// is kept in a variable while `echo.` starts a new line, since output that ends without
+        /// one (powershell's progress records on stderr, merged by ssh) would run into the marker.
+        /// So this only suits a command without `!` or `^` (delayed expansion eats them), with
+        /// balanced parentheses and an even number of `"`: otherwise the marker is missed or
+        /// garbled and the result reads as a failure.
         static func sshCommand(_ command: String) -> String {
-            #"cmd /v:on /c "(\#(command)) & echo \#(exitMarker)!errorlevel!""#
+            #"cmd /v:on /c "(\#(command)) & set "VITRINE_RC=!errorlevel!" & echo.& echo \#(exitMarker)!VITRINE_RC!""#
         }
 
-        /// The result of an `sshCommand`: the printed exit code, whatever ssh's status says. Without
-        /// it, 255 is ssh's own failure (nothing reached the guest) and anything else a failure
-        /// with no code, never a success.
+        /// The result of an `sshCommand`: the printed exit code, whatever ssh's status says. The
+        /// last marker counts wherever it starts, as long as only whitespace follows its number.
+        /// Without it, 255 is ssh's own failure (nothing reached the guest) and anything else a
+        /// failure with no code, never a success.
         static func sshResult(status: Int32, output: String) throws -> CommandResult {
             if let marker = output.range(of: exitMarker, options: .backwards),
-               marker.lowerBound == output.startIndex || output[output.index(before: marker.lowerBound)].isNewline,
-               let code = Int(output[marker.upperBound...].prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)) {
+               let code = Int(output[marker.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)) {
                 return CommandResult(exitCode: code, output: String(output[..<marker.lowerBound]))
             }
             if status == 255 { throw AgentInstaller.SSHError.unreachable("ssh failed (255): \(output.suffix(400))") }

@@ -18,7 +18,7 @@ import (
 )
 
 // Version is reported in Hello.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 // Polling intervals.
 var (
@@ -55,6 +55,13 @@ type Agent struct {
 	jobMu   sync.Mutex
 	jobs    []job
 	jobWake chan struct{}
+
+	// Display mode requests (see requestDisplayMode). Per agent, not per
+	// session: the mode is global and a new session's request may arrive
+	// while the old one's is still applying.
+	modeMu   sync.Mutex
+	modeBusy bool
+	modeNext *protocol.SetDisplayMode
 }
 
 // session is the state tied to one host connection. Its Serve goroutine is
@@ -119,6 +126,9 @@ func newAppRequests() appRequests {
 // New creates an agent for backend.
 func New(backend Backend, verbose bool) *Agent {
 	a := &Agent{backend: backend, verbose: verbose}
+	if l, ok := backend.(DisplayModeLogger); ok {
+		l.SetDisplayModeLogf(a.Logf)
+	}
 	backend.OnClipboardChange(func(c protocol.Clipboard) {
 		if s := a.current(); s != nil {
 			s.conn.Send(c)
@@ -321,6 +331,10 @@ func (s *session) handle(m protocol.Message) {
 		s.conn.Send(protocol.Pong(v))
 	case protocol.SetCoherence:
 		s.setCoherence(v.Enabled, v.MaxFPS)
+	case protocol.SetDisplayMode:
+		if d, ok := a.backend.(DisplayModeSetter); ok {
+			a.requestDisplayMode(d, v)
+		}
 	case protocol.Pointer:
 		err = a.backend.Pointer(v)
 	case protocol.Key:
@@ -562,6 +576,37 @@ func (k streamSink) SendFrame(f protocol.Frame) bool { return k.s.conn.SendCance
 func (k streamSink) Pending() int64                  { return k.s.conn.Pending() }
 func (k streamSink) DisplayChanged()                 { k.s.publishDisplay(false, k.cancel) }
 func (k streamSink) Logf(format string, args ...any) { k.s.logf(format, args...) }
+
+// requestDisplayMode applies req on its own goroutine, off the read loop (a
+// mode change can take a while). Requests arriving while one is applying are
+// coalesced: only the newest is applied afterwards.
+func (a *Agent) requestDisplayMode(d DisplayModeSetter, req protocol.SetDisplayMode) {
+	a.modeMu.Lock()
+	if a.modeBusy {
+		a.modeNext = &req
+		a.modeMu.Unlock()
+		return
+	}
+	a.modeBusy = true
+	a.modeMu.Unlock()
+	go func() {
+		for {
+			if err := d.SetDisplayMode(int(req.Width), int(req.Height)); err != nil {
+				a.Logf("display mode %dx%d: %v", req.Width, req.Height, err)
+			}
+			a.modeMu.Lock()
+			next := a.modeNext
+			a.modeNext = nil
+			if next == nil {
+				a.modeBusy = false
+				a.modeMu.Unlock()
+				return
+			}
+			a.modeMu.Unlock()
+			req = *next
+		}
+	}()
+}
 
 // requestCatalog builds and sends the app catalog on one goroutine per
 // session at a time. Requests that arrive meanwhile are coalesced: the newest

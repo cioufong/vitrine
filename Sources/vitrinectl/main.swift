@@ -440,7 +440,7 @@ do {
                     throw VitrineError.invalidConfig("--basic-display is for Windows guests on QEMU")
                 }
                 let on = try onOff(v, "--basic-display")
-                if !on, c.windows3DDriverRemovalPending == true {
+                if !on, c.warnsTurningBasicDisplayOff(turning3DOn: accel3D == true) {
                     FileHandle.standardError.write(Data("warning: \(VMConfig.basicDisplayOffWhileRemovalPendingWarning)\n".utf8))
                 }
                 c.setBasicFramebuffer(on)
@@ -451,7 +451,7 @@ do {
                 let before = c
                 if c.setAcceleration3D(on, in: nil) != nil { driverDiscToDelete = before }
                 if c.windows3DDriverRemovalPending == true, !on {
-                    print("Basic display is on from the next start: the 3D driver shows nothing without 3D. Vitrine removes it when the guest agent next connects, then turns Basic display off again once the VM is shut down (not suspended).")
+                    print("Basic display is on from the next start: the 3D driver shows nothing without 3D. Vitrine removes it once the running guest is reachable (through the guest agent, or over SSH), then turns Basic display off again once the VM is shut down (not suspended).")
                 }
             }
             if let v = args.options["gdb"] { c.features.gdbPort = v.lowercased() == "off" ? nil : need(Int(v), "bad --gdb, want a port or off") }
@@ -993,8 +993,15 @@ do {
     case "discard-state":
         // Drops a suspended VM's saved memory so the next start boots from disk.
         let b = try VMLibrary.find(args.arg(0, "name"))
-        try b.withExclusiveLock { b.discardSavedState() }
+        let finished: Bool = try b.withExclusiveLock {
+            // The state is gone either way; a config that can't be updated only keeps Basic display on.
+            do { return try b.discardSavedStateFinishingWindows3DDriverRemoval() } catch {
+                FileHandle.standardError.write(Data("warning: couldn't update the config: \(error.localizedDescription)\n".utf8))
+                return false
+            }
+        }
         print("discarded the saved state of \(b.name)")
+        if finished { print("the 3D driver was removed; Basic display is off from the next start") }
 
     case "push":
         let b = try VMLibrary.find(args.arg(0, "name"))

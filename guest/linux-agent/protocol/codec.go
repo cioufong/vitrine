@@ -54,7 +54,7 @@ func Encode(m Message) ([]byte, error) {
 func EncodeParts(m Message) (head, body []byte, err error) {
 	var payload []byte
 	switch v := normalize(m).(type) {
-	case Hello, WindowList, DisplayInfo, WindowAction, SetCoherence, Clipboard, FileDrop, MountShares,
+	case Hello, WindowList, DisplayInfo, WindowAction, SetCoherence, SetDisplayMode, Clipboard, FileDrop, MountShares,
 		AppIconRequest, AppIcon, AppCatalogRequest, AppCatalog, LaunchApp, TimeSync, GuestNetwork, GuestStats,
 		CameraStart, CameraStatus, BluetoothStatus,
 		ExecRequest, ExecResult, FilePush, FilePull, FileHeader, FileAck, FileResult, RemoteCancel:
@@ -206,6 +206,16 @@ func Decode(t uint8, payload []byte) (Message, error) {
 		return decodeJSON[WindowAction](payload)
 	case TypeSetCoherence:
 		return decodeJSON[SetCoherence](payload)
+	case TypeSetDisplayMode:
+		m, err := decodeJSON[SetDisplayMode](payload)
+		if err != nil {
+			return nil, err
+		}
+		d := m.(SetDisplayMode)
+		if d.Width < 1 || d.Width > MaxSurfaceDimension || d.Height < 1 || d.Height > MaxSurfaceDimension {
+			return nil, MalformedError("display mode size")
+		}
+		return d, nil
 	case TypeClipboard:
 		return decodeJSON[Clipboard](payload)
 	case TypeFileDrop:

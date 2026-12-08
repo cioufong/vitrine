@@ -36,40 +36,30 @@ final class Acceleration3DConfigTests: XCTestCase {
                        "3D acceleration needs an Arm (aarch64) guest")
         XCTAssertEqual(config(.linux, backend: .vz).acceleration3DUnavailableReason,
                        "3D needs the QEMU backend; create the VM on QEMU")
-        XCTAssertEqual(config(.windows, backend: .qemu, media: "win.iso").acceleration3DUnavailability(windows3D: true),
+        XCTAssertEqual(config(.windows, backend: .qemu, media: "win.iso").acceleration3DUnavailability,
                        .windowsSetup)
         XCTAssertEqual(VMConfig.Acceleration3DUnavailability.windowsSetup.message, "turn 3D on after Windows setup has finished")
         XCTAssertNil(config(.linux, backend: .qemu, arch: .aarch64).acceleration3DUnavailableReason)
-        XCTAssertNil(config(.windows, backend: .qemu, arch: .aarch64).acceleration3DUnavailability(windows3D: true))
+        XCTAssertNil(config(.windows, backend: .qemu, arch: .aarch64).acceleration3DUnavailability)
     }
 
-    /// Windows 3D waits for the driver installer (Task 12); VITRINE_3D_WINDOWS=1 is the developer override.
-    func testWindowsUnavailableWithoutOverride() throws {
-        unsetenv("VITRINE_3D_WINDOWS")
+    /// Windows on QEMU arm64 may have 3D like Linux, still after setup and without Basic display.
+    func testWindowsOnQEMUArmIsEligible() throws {
         let w = config(.windows, backend: .qemu, arch: .aarch64)
-        XCTAssertFalse(VMConfig.windows3DEnabled)
-        XCTAssertEqual(w.acceleration3DUnavailability, .windowsNotYet)
-        XCTAssertEqual(w.acceleration3DUnavailableReason, "Windows 3D acceleration arrives with the 3D driver installer.")
-        XCTAssertEqual(config(.windows, backend: .qemu, media: "win.iso").acceleration3DUnavailability, .windowsNotYet)
+        XCTAssertNil(w.acceleration3DUnavailability)
+        XCTAssertNil(w.acceleration3DUnavailableReason)
+        XCTAssertEqual(config(.windows, backend: .qemu, media: "win.iso").acceleration3DUnavailability, .windowsSetup)
         // Architecture still comes first.
         XCTAssertEqual(config(.windows, backend: .qemu, arch: .x86_64).acceleration3DUnavailability, .x86Guest)
         var on = w
         on.display.acceleration3D = true
-        XCTAssertThrowsError(try on.validate()) {
-            XCTAssertEqual($0 as? VitrineError, .invalidConfig("Windows 3D acceleration arrives with the 3D driver installer."))
-        }
-
-        setenv("VITRINE_3D_WINDOWS", "1", 1)
-        defer { unsetenv("VITRINE_3D_WINDOWS") }
-        XCTAssertTrue(VMConfig.windows3DEnabled)
-        XCTAssertNil(w.acceleration3DUnavailability)
         XCTAssertNoThrow(try on.validate())
     }
 
     func testBasicDisplayWindowsRejects3D() throws {
         var c = config(.windows, backend: .qemu, arch: .aarch64)
         c.display.basicFramebuffer = true
-        XCTAssertEqual(c.acceleration3DUnavailability(windows3D: true), .windowsBasicDisplay)
+        XCTAssertEqual(c.acceleration3DUnavailability, .windowsBasicDisplay)
         XCTAssertEqual(VMConfig.Acceleration3DUnavailability.windowsBasicDisplay.message,
                        "turn off Basic display after installing the virtio drivers")
         // Linux has no such driver issue.

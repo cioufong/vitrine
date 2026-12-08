@@ -10,30 +10,70 @@ extension VirtualMachineController {
             return VMControl.Response(ok: false, error: "\(bundle.name) isn't running", agentUnavailable: true)
         }
         let response = await AgentRemoteControl.handle(request, ops: remoteOps)
+        // The new driver starts at 1024x768, and a headless run has no view to ask again. Its mode
+        // list can still change after pnputil returns, so the size goes again once it has settled.
+        if Self.isSuccessfulWindows3DDriverInstall(request, response) {
+            resendDisplayMode(reason: "3D driver installed")
+            resendDisplayModeOnceSettled(reason: "3D driver installed, again")
+        }
         return Self.addingFullDiskHint(response, op: request.op, lacksFullDisk: agentLacksFullDiskAccess, name: bundle.name)
     }
 
-    /// Once the agent connects after 3D was turned off on Windows: removes viogpu3d so that Basic
-    /// display can go off (see `Windows3DDriver.removeIfPending`). Routed like the install: the
-    /// agent first, SSH when the agent can't take it (one that predates `exec`).
+    /// Once the agent connects after 3D was turned off on Windows (or `removalWithoutAgentDelay`
+    /// after a start without one): removes viogpu3d so that Basic display can go off (see
+    /// `Windows3DDriver.removeIfPending`). Routed like the install: the agent first, SSH when the
+    /// agent can't take it (none, or one that predates `exec`). One attempt at a time; a trigger
+    /// that comes meanwhile gets its turn only if that attempt fails.
     func removeWindows3DDriverIfPending() {
-        guard config.windows3DDriverRemovalPending == true, !removingWindows3DDriver else { return }
+        guard config.windows3DDriverRemovalPending == true else { return }
+        guard !removingWindows3DDriver else { windows3DDriverRemovalSkipped = true; return }
         removingWindows3DDriver = true
+        windows3DDriverRemovalSkipped = false
         let bundle = bundle
         let guest = Windows3DDriver.GuestAccess.routed(bundle: bundle) { [weak self] request, _ in
             guard let self else { throw VMControl.OwnerUnreachable(message: "\(bundle.name) is no longer open") }
             return await self.handleRemote(request)
         }
         Task { @MainActor [weak self] in
-            defer { self?.removingWindows3DDriver = false }
             guard let self else { return }
+            var failed = false
             do {
                 let removed = try await Windows3DDriver.removeIfPending(self.config, exec: guest.exec,
                                                                        updateConfig: { change in _ = try self.updateConfig(change) })
-                if removed { self.notice("removed the 3D driver; Basic display turns off once the VM is shut down (not suspended)") }
+                if removed {
+                    self.notice("removed the 3D driver; Basic display turns off once the VM is shut down (not suspended)")
+                    // The stop that would have turned it off already ran.
+                    if Self.finishesWindows3DDriverRemovalNow(state: self.state) { self.finishWindows3DDriverRemovalAtStop() }
+                }
             } catch {
-                self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
+                failed = true
+                self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and Vitrine tries again once the running guest is reachable (through the agent, or over SSH)")
             }
+            self.removingWindows3DDriver = false
+            if failed, self.windows3DDriverRemovalSkipped, self.state == .running { self.removeWindows3DDriverIfPending() }
+        }
+    }
+
+    /// Whether a removal that succeeded in `state` finishes at once: the VM stopped (or failed)
+    /// before it ended. A VM still live, or suspended, finishes at its own stop.
+    nonisolated static func finishesWindows3DDriverRemovalNow(state: RunState) -> Bool {
+        state == .stopped || state == .error
+    }
+
+    /// For a guest reachable only by SSH: `removalWithoutAgentDelay` after the start, tries the
+    /// removal if no agent has reached `.ready` in this run (see `triesRemovalWithoutAgent`).
+    func armWindows3DDriverRemovalWithoutAgent() {
+        guard config.guestOS == .windows, config.windows3DDriverRemovalPending == true else { return }
+        let generation = runGeneration
+        let delay = Windows3DDriver.removalWithoutAgentDelay
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self,
+                  Windows3DDriver.triesRemovalWithoutAgent(self.config, sameRun: self.runGeneration == generation,
+                                                           running: self.state == .running,
+                                                           agentReadyThisRun: self.agentReadyGeneration == generation) else { return }
+            self.log.write("no guest agent \(Int(delay)) s after the start: trying to remove the 3D driver anyway (over SSH if the agent can't take it)")
+            self.removeWindows3DDriverIfPending()
         }
     }
 

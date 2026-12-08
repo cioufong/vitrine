@@ -49,6 +49,9 @@ public enum MessageType: UInt8, Sendable {
     /// typing need (macOS: Screen Recording, Accessibility). Only sent to agents that offer the
     /// "permissions" capability; older agents drop the connection on unknown types.
     case requestPermissions = 0x36
+    /// host → guest: switch the guest display to the closest mode to a size (`DisplayModeRequest`).
+    /// Only sent to agents that offer the "displayMode" capability (Windows agent 0.5+).
+    case setDisplayMode = 0x37
     case log = 0x40
     // Exec and file copy (capabilities "exec" and "fileCopy"; only over vsock or virtio-serial).
     case execRequest = 0x50
@@ -287,6 +290,20 @@ public struct CoherenceRequest: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var maxFPS: Int
     public init(enabled: Bool, maxFPS: Int = 60) { self.enabled = enabled; self.maxFPS = maxFPS }
+}
+
+/// Asks the guest to switch its display to the closest mode its driver offers to `width`×`height`
+/// pixels (host → guest, capability "displayMode"). Both edges are 1…`AgentProtocol.maxSurfaceDimension`.
+public struct DisplayModeRequest: Codable, Equatable, Sendable {
+    public var width: UInt32
+    public var height: UInt32
+    public init(width: UInt32, height: UInt32) { self.width = width; self.height = height }
+
+    /// What the agent accepts; anything else is a malformed message, which drops the connection.
+    public var isValid: Bool {
+        let range = UInt32(1)...UInt32(AgentProtocol.maxSurfaceDimension)
+        return range.contains(width) && range.contains(height)
+    }
 }
 
 public struct ClipboardContent: Codable, Equatable, Sendable {
@@ -655,6 +672,7 @@ public enum AgentMessage: Equatable, Sendable {
     case key(KeyEvent)
     case windowAction(WindowAction)
     case setCoherence(CoherenceRequest)
+    case setDisplayMode(DisplayModeRequest)
     case clipboard(ClipboardContent)
     case fileDrop(FileDrop)
     case mountShares(MountShares)
@@ -698,6 +716,7 @@ public enum AgentMessage: Equatable, Sendable {
         case .key: return .key
         case .windowAction: return .windowAction
         case .setCoherence: return .setCoherence
+        case .setDisplayMode: return .setDisplayMode
         case .clipboard: return .clipboard
         case .fileDrop: return .fileDrop
         case .mountShares: return .mountShares
@@ -775,6 +794,7 @@ public enum AgentCodec {
         case .displayInfo(let v): payload = try encoder.encode(v)
         case .windowAction(let v): payload = try encoder.encode(v)
         case .setCoherence(let v): payload = try encoder.encode(v)
+        case .setDisplayMode(let v): payload = try encoder.encode(v)
         case .clipboard(let v): payload = try encoder.encode(v)
         case .fileDrop(let v): payload = try encoder.encode(v)
         case .mountShares(let v): payload = try encoder.encode(v)
@@ -850,6 +870,10 @@ public enum AgentCodec {
         case .displayInfo: return .displayInfo(try decoder.decode(DisplayInfo.self, from: payload))
         case .windowAction: return .windowAction(try decoder.decode(WindowAction.self, from: payload))
         case .setCoherence: return .setCoherence(try decoder.decode(CoherenceRequest.self, from: payload))
+        case .setDisplayMode:
+            let v = try decoder.decode(DisplayModeRequest.self, from: payload)
+            guard v.isValid else { throw AgentProtocolError.malformed("display mode size") }
+            return .setDisplayMode(v)
         case .clipboard: return .clipboard(try decoder.decode(ClipboardContent.self, from: payload))
         case .fileDrop: return .fileDrop(try decoder.decode(FileDrop.self, from: payload))
         case .mountShares: return .mountShares(try decoder.decode(MountShares.self, from: payload))

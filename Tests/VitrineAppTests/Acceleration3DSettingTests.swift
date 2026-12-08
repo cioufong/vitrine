@@ -49,11 +49,9 @@ final class Acceleration3DSettingTests: XCTestCase {
         XCTAssertFalse(acceleration3DToggleState(config: c, locked: true).enabled)
     }
 
-    func testWindowsShowsComingWithoutOverride() {
-        unsetenv("VITRINE_3D_WINDOWS")
-        let s = acceleration3DToggleState(config: windows())
-        XCTAssertFalse(s.enabled)
-        XCTAssertEqual(s.caption, "Windows 3D acceleration arrives with the 3D driver installer.")
+    /// Windows on QEMU arm64 can turn 3D on, with no developer override.
+    func testWindowsIsEligible() {
+        XCTAssertTrue(acceleration3DToggleState(config: windows()).enabled)
     }
 
     /// Every reason has a sentence of its own in the app (translated in Localizable.xcstrings).
@@ -74,6 +72,8 @@ final class Acceleration3DSettingTests: XCTestCase {
             "VMs with 3D acceleration can't be suspended. Shut the VM down instead.",
             "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.",
             windows3DDriverPendingNote,
+            windows3DWindowFollowNote,
+            "Experimental. Direct3D 11; Direct3D 12 games won't run.",
             "Vitrine couldn't remove it yet: %@. If the guest agent in Windows is old, update it (vitrinectl agent install %@), or remove the driver by hand as above.",
             "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).",
         ]
@@ -97,6 +97,9 @@ final class Acceleration3DSettingTests: XCTestCase {
         let pending = try? XCTUnwrap(windows3DDriverRemovalNote(config: c))
         XCTAssertTrue(pending?.contains("once the VM is shut down (not suspended)") == true, pending ?? "nil")
         XCTAssertFalse(pending?.contains("couldn't remove it yet") == true)
+        // Not only through the agent: a guest reachable by SSH alone is tried too.
+        XCTAssertTrue(pending?.contains("once the running guest is reachable (through its guest agent, or over SSH)") == true, pending ?? "nil")
+        XCTAssertFalse(pending?.contains("next connects") == true, pending ?? "nil")
 
         c.windows3DDriverRemovalFailure = "the guest agent is too old for this (no \"exec\")"
         let failed = windows3DDriverRemovalNote(config: c) ?? ""
@@ -110,13 +113,13 @@ final class Acceleration3DSettingTests: XCTestCase {
                        "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).")
     }
 
-    func testWindowsCaptionMentionsD3D12() {
-        setenv("VITRINE_3D_WINDOWS", "1", 1)
-        defer { unsetenv("VITRINE_3D_WINDOWS") }
+    func testWindowsCaptionMentionsD3D12AndAgent() {
         var c = windows()
         let off = acceleration3DToggleState(config: c)
         XCTAssertTrue(off.enabled)
-        XCTAssertEqual(off.caption, "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.")
+        XCTAssertEqual(off.caption, "Experimental. Direct3D 11; Direct3D 12 games won't run. "
+            + windows3DWindowFollowNote)
+        XCTAssertTrue(windows3DWindowFollowNote.contains("Vitrine agent 0.5 or later"), windows3DWindowFollowNote)
         c.display.acceleration3D = true
         let on = acceleration3DToggleState(config: c)
         XCTAssertEqual(on.caption, off.caption, "the driver has its own button now")
@@ -213,8 +216,6 @@ final class Acceleration3DSettingTests: XCTestCase {
     // MARK: only while the VM is shut down
 
     func testToggleDisabledWithShutDownCaptionWhenLocked() {
-        setenv("VITRINE_3D_WINDOWS", "1", 1) // Windows counts as eligible only with the developer override
-        defer { unsetenv("VITRINE_3D_WINDOWS") }
         for config in [linux(qemu: true), windows()] {
             let s = acceleration3DToggleState(config: config, locked: true)
             XCTAssertFalse(s.enabled)

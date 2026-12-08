@@ -217,6 +217,10 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     @Published private var restartingAfterSetup = false
     /// `removeWindows3DDriverIfPending` is running (an agent reconnecting mustn't start a second one).
     var removingWindows3DDriver = false
+    /// A trigger came while `removingWindows3DDriver`: it gets its turn if that attempt fails.
+    var windows3DDriverRemovalSkipped = false
+    /// The `runGeneration` in which an agent last reached `.ready`.
+    var agentReadyGeneration: Int?
     /// Things the owner did on its own that its user should hear about (the 3D driver's removal);
     /// they also go to the VM's log.
     public var onNotice: ((String) -> Void)?
@@ -242,7 +246,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// At a stop after the 3D driver was removed: Basic display goes off for the next start, unless
     /// the VM was suspended (its saved state expects Basic display's devices).
-    private func finishWindows3DDriverRemovalAtStop() {
+    func finishWindows3DDriverRemovalAtStop() {
         guard config.windows3DDriverRemoved == true else { return }
         let suspended = hasSavedState
         var changed = false
@@ -567,6 +571,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         guard state == .suspended else { return }
         bundle.discardSavedState()
         state = .stopped
+        // The next start boots from disk, as after a shutdown.
+        finishWindows3DDriverRemovalAtStop()
     }
 
     /// Adds a line to the VM log (for app-level events such as Dock clicks).
@@ -805,6 +811,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             case .ready(let hello):
                 handshook = true
                 self.agentConnection = .connected(os: hello.os, agentVersion: hello.agentVersion)
+                self.agentReadyGeneration = self.runGeneration
                 self.log.write("agent connected: \(hello.os) agent \(hello.agentVersion)")
                 // Windows installs its agent during Setup, not over SSH: note it once it answers.
                 if self.config.account != nil, self.config.account?.agentInstalled != true { self.recordAgentInstalled() }
@@ -812,6 +819,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 if let session {
                     self.sendShares(to: session)
                     self.syncGuestClock(session)
+                    self.routeDisplayResizes(to: session)
                 }
                 self.noteWindowsSetupProgress()
                 self.removeWindows3DDriverIfPending()
@@ -820,6 +828,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 if !handshook { self.qemu?.agentTransportFailed() }
                 if self.agent === session {
                     self.agent = nil
+                    self.stopRoutingDisplayResizes()
                     self.guestStats = nil
                     self.camera.stop(tellGuest: false)
                     self.bluetooth.stop(tellGuest: false)
@@ -1176,6 +1185,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         bundle.releaseRunLock()
         // A VM whose start failed but still has its saved memory stays resumable (or discardable).
         state = hasSavedState ? .suspended : .error
+        finishWindows3DDriverRemovalAtStop()
     }
 }
 

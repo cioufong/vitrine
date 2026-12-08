@@ -583,7 +583,15 @@ private struct HardwarePane: View {
                 }, apply: { try controller.updateConfig { $0.setAcceleration3D(true) } })
             }
         } else if !acceleration3DBlocked {
-            do { try controller.updateConfig { $0.setAcceleration3D(false, in: bundle) } } catch { model.report(error) }
+            // The driver disc the off-path detaches: deleted only once the new config is saved.
+            var detached: VMConfig?
+            do {
+                try controller.updateConfig { c in
+                    let before = c
+                    if c.setAcceleration3D(false, in: nil) != nil { detached = before }
+                }
+                if var d = detached { d.ejectDriverMedia(in: bundle) }
+            } catch { model.report(error) }
         }
     }
 

@@ -22,6 +22,18 @@ public final class SPICEClient: @unchecked Sendable {
     /// A surface ID was read from a scanout pipe (main queue), for the owner to keep for clients
     /// that attach later (see `init(socketPath:timeout:initialSurfaceID:)`).
     public var onSurfaceID: ((UInt32) -> Void)?
+    /// Every valid `requestDesktopSize`, on the caller's thread, after the monitors config is
+    /// queued: for a guest whose display ignores monitors config (Windows with viogpu3d), the
+    /// owner passes the size on through its own agent.
+    public var onDesktopSizeRequest: (@Sendable (Int, Int) -> Void)? {
+        get { state.lock(); defer { state.unlock() }; return _onDesktopSizeRequest }
+        set { state.lock(); _onDesktopSizeRequest = newValue; state.unlock() }
+    }
+    /// The latest valid `requestDesktopSize`, kept (unlike the pending monitors config, which is
+    /// cleared once spice-vdagent has it).
+    public var lastRequestedSize: (width: Int, height: Int)? {
+        state.lock(); defer { state.unlock() }; return _lastRequestedSize
+    }
 
     static let relinkInterval: TimeInterval = 0.5, relinkWindow: TimeInterval = 10
     /// How long a scanout's pipe may take to deliver the surface ID.
@@ -37,6 +49,8 @@ public final class SPICEClient: @unchecked Sendable {
     private var _surface: IOSurface?
     private var _closed = false, running = false
     private var session: Session?
+    private var _onDesktopSizeRequest: (@Sendable (Int, Int) -> Void)?
+    private var _lastRequestedSize: (width: Int, height: Int)?
 
     // Display reader only (sessions run one at a time), then the supervisor's final cleanup.
     private var lastSurfaceID: UInt32?
@@ -257,7 +271,7 @@ public final class SPICEClient: @unchecked Sendable {
     }
 
     /// Sends a client monitors config through the guest agent; waits for the agent (and for agent
-    /// tokens) if needed, keeping only the latest size.
+    /// tokens) if needed, keeping only the latest size. Then tells `onDesktopSizeRequest`.
     public func requestDesktopSize(width: Int, height: Int) {
         guard width > 0, height > 0 else { return }
         let main = currentSession?.main
@@ -265,6 +279,11 @@ public final class SPICEClient: @unchecked Sendable {
         agent.pendingSize = (UInt32(clamping: width), UInt32(clamping: height))
         if let main { flushResizeLocked(on: main) }
         agentLock.unlock()
+        state.lock()
+        _lastRequestedSize = (width, height)
+        let hook = _onDesktopSizeRequest
+        state.unlock()
+        hook?(width, height)
     }
 
     // MARK: Display channel

@@ -104,10 +104,14 @@ extension VirtualMachineController {
     }
 
     /// One resize at a time, queued with the display input: each waits for the guest's answer.
+    /// Whether it goes through the agent is decided at its turn (the agent may have come or gone).
     private func resizeQEMU3DDisplay(_ display: GuestDisplayConnection, width: Int, height: Int, deadline: Date) async throws -> (Int, Int) {
         var size = (0, 0)
-        try await automationInput.run(until: deadline) {
-            size = try await QEMUOwnerDisplay.resize(display, width: width, height: height)
+        try await automationInput.run(until: deadline) { [self] in
+            let routed = agentRoutedDisplay.map { $0 === display } ?? false
+            size = try await QEMUOwnerDisplay.resize(display, width: width, height: height,
+                                                     guestOS: qemu?.config.guestOS ?? config.guestOS,
+                                                     routedThroughAgent: routed, vmName: bundle.name)
         }
         return size
     }
@@ -211,6 +215,8 @@ extension VirtualMachineController {
 enum QEMUOwnerDisplay {
     /// How long a resize waits for the guest to change its display.
     nonisolated static let resizeTimeout: TimeInterval = 10
+    /// Through the agent: how long a changed size must hold to be the guest's answer.
+    nonisolated static let agentModeSettleTime: TimeInterval = 0.5
 
     /// Writes the display as PNG; a display that has just started gets a moment for its first frame.
     static func screenshot(_ display: GuestDisplayConnection, to url: URL, attempts: Int = 30,
@@ -226,22 +232,36 @@ enum QEMUOwnerDisplay {
     /// Asks the guest for `width`×`height` and waits up to `timeout` for its display to take that
     /// size (what `onResize` reports; polled, as the window's view owns that callback). A guest that
     /// settles on another size instead: that size, if it changed by the deadline (never 0x0).
-    /// SPICE passes the request on through the guest agent only (spice-vdagent; Windows guests have
-    /// none yet) and keeps it until one connects. So a request that times out is withdrawn by asking
-    /// for the size the display kept, and so is a request for the current size sent, not skipped:
-    /// either replaces an earlier pending one, which an agent starting later would otherwise apply.
+    /// SPICE passes the request on through the guest agent only (spice-vdagent) and keeps it until
+    /// one connects. So a request that times out is withdrawn by asking for the size the display
+    /// kept, and so is a request for the current size sent, not skipped: either replaces an earlier
+    /// pending one, which an agent starting later would otherwise apply.
+    /// `routedThroughAgent`: a Windows guest's Vitrine agent takes the request (SetDisplayMode) and
+    /// switches to its closest mode, rarely the size asked for, so a size that changed from the
+    /// start and held for `agentModeSettleTime` is the answer; one that never changed kept its
+    /// closest mode (the route exists only with the agent's capability), so that size is the answer
+    /// too. `guestOS` (and `vmName`) pick the fix the error names.
     static func resize(_ display: GuestDisplayConnection, width: Int, height: Int,
-                       timeout: TimeInterval = resizeTimeout) async throws -> (Int, Int) {
+                       timeout: TimeInterval = resizeTimeout, guestOS: VMConfig.GuestOS = .linux,
+                       routedThroughAgent: Bool = false, vmName: String? = nil) async throws -> (Int, Int) {
         guard width > 0, height > 0 else { throw VitrineError.invalidConfig("\(width)x\(height) isn't a display size") }
         let start = (display.width, display.height)
         guard display.supportsResize else { throw VitrineError.unsupported("this VM's display can't be resized") }
         display.requestDesktopSize(width: width, height: height)
         if start == (width, height) { return start }
         let deadline = Date().addingTimeInterval(timeout)
+        var seen = start, seenSince = Date()
         do {
             while Date() < deadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
-                if (display.width, display.height) == (width, height) { return (width, height) }
+                let now = (display.width, display.height)
+                if now == (width, height) { return (width, height) }
+                guard routedThroughAgent else { continue }
+                if now != seen {
+                    seen = now; seenSince = Date()
+                } else if now != start, now.0 > 0, now.1 > 0, Date().timeIntervalSince(seenSince) >= agentModeSettleTime {
+                    return now
+                }
             }
         } catch {
             withdraw(display, keeping: start)
@@ -250,7 +270,15 @@ enum QEMUOwnerDisplay {
         let now = (display.width, display.height)
         if now != start, now.0 > 0, now.1 > 0 { return now }
         withdraw(display, keeping: start)
-        throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): resizing a 3D VM needs spice-vdagent running in a Linux guest (Windows guests: not yet supported)")
+        if routedThroughAgent, start.0 > 0, start.1 > 0 { return start }
+        throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): " + resizeFix(guestOS: guestOS, vmName: vmName))
+    }
+
+    /// What a guest needs for its 3D display to follow a resize.
+    nonisolated static func resizeFix(guestOS: VMConfig.GuestOS, vmName: String? = nil) -> String {
+        guestOS == .windows
+            ? "resizing a 3D VM needs the Vitrine agent 0.5 or later in Windows (update it with `vitrinectl agent install \(vmName ?? "<vm>")`)"
+            : "resizing a 3D VM needs spice-vdagent running in the guest"
     }
 
     /// Replaces a request still pending in the client with the size the display has (a 0x0 display

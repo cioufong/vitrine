@@ -357,6 +357,31 @@ final class SPICEClientTests: XCTestCase {
         XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData])
     }
 
+    /// Every valid request reaches `onDesktopSizeRequest` (a Windows guest's agent takes it there)
+    /// and is kept in `lastRequestedSize`, after the monitors config logic, agent or not.
+    func testDesktopSizeRequestHookAndLastRequestedSize() throws {
+        let c = try connect()
+        XCTAssertNil(c.lastRequestedSize)
+        let lock = NSLock()
+        var seen: [[Int]] = []
+        c.onDesktopSizeRequest = { w, h in lock.lock(); seen.append([w, h]); lock.unlock() }
+        c.requestDesktopSize(width: 800, height: 600)
+        c.requestDesktopSize(width: 0, height: 600)     // not a size: ignored everywhere
+        c.requestDesktopSize(width: 1280, height: -1)
+        c.requestDesktopSize(width: 1920, height: 1080)
+        lock.lock(); XCTAssertEqual(seen, [[800, 600], [1920, 1080]]); lock.unlock()
+        XCTAssertEqual(c.lastRequestedSize.map { [$0.width, $0.height] }, [1920, 1080])
+
+        // Kept once the monitors config went out (unlike the pending size), and without a hook.
+        var tokens = Data(); tokens.le(UInt32(10))
+        server.send(.main, type: SPICEProtocol.mainAgentConnectedTokens, payload: tokens)
+        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData).map(\.payload), [monitorsPayload(1920, 1080)])
+        c.onDesktopSizeRequest = nil
+        c.requestDesktopSize(width: 1024, height: 768)
+        XCTAssertEqual(c.lastRequestedSize.map { [$0.width, $0.height] }, [1024, 768])
+        lock.lock(); XCTAssertEqual(seen.count, 2); lock.unlock()
+    }
+
     func testAgentTokensAreRespected() throws {
         server.agentConnected = true
         server.agentTokens = 1
