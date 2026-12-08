@@ -36,8 +36,12 @@ final class QEMUMachine3DTests: XCTestCase {
         // libepoxy and friends load through @rpath (Task 2): no working directory needed.
         XCTAssertNil(plan.workingDirectory)
 
-        let win = try QEMUMachine.launchPlan(config: config(.windows, threeD: true), env: env, runtime: runtime, base: base)
+        let folder = URL(fileURLWithPath: "/VMs/vm.vitrinevm", isDirectory: true)
+        let win = try QEMUMachine.launchPlan(config: config(.windows, threeD: true), env: env, runtime: runtime, base: base,
+                                             logDirectory: folder)
         XCTAssertEqual(win.environment["NPT_BACKEND"], "dxmt")
+        XCTAssertEqual(win.environment["DXMT_LOG_PATH"], folder.path)
+        XCTAssertEqual(win.environment, runtime.processEnvironment(guest: .windows, base: base, logDirectory: folder))
     }
 
     func testPlanWith3DButNoRuntimeThrowsTheFix() {

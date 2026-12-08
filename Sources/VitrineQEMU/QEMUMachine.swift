@@ -76,8 +76,9 @@ public final class QEMUMachine: @unchecked Sendable {
         public var workingDirectory: URL?
     }
 
+    /// `logDirectory`: the VM's folder, for the 3D runtime's own logs.
     public static func launchPlan(config: VMConfig, env: QEMUEnvironment, runtime: Runtime3D?,
-                                  base: [String: String]) throws -> LaunchPlan {
+                                  base: [String: String], logDirectory: URL? = nil) throws -> LaunchPlan {
         guard config.display.acceleration3D else {
             return LaunchPlan(executable: env.system(config.effectiveArchitecture), environment: base, workingDirectory: nil)
         }
@@ -86,7 +87,8 @@ public final class QEMUMachine: @unchecked Sendable {
             // turning it off and on, or `set --3d on` (which installs even when 3D is on), downloads it.
             throw VitrineError.unsupported("the 3D runtime \(Runtime3D.version) isn't installed — turn 3D acceleration off and on again in Configuration ▸ Graphics, or run `vitrinectl set \"\(config.name)\" --3d on`, to download it (or set VITRINE_QEMU3D_PREFIX)")
         }
-        return LaunchPlan(executable: runtime.qemu, environment: runtime.processEnvironment(guest: config.guestOS, base: base),
+        return LaunchPlan(executable: runtime.qemu,
+                          environment: runtime.processEnvironment(guest: config.guestOS, base: base, logDirectory: logDirectory),
                           workingDirectory: nil)
     }
 
@@ -121,7 +123,8 @@ public final class QEMUMachine: @unchecked Sendable {
         let fm = FileManager.default
         // Before anything is started: a 3D VM without its runtime fails here, with the fix.
         let runtime = config.display.acceleration3D ? Runtime3D.locate() : nil
-        let plan = try Self.launchPlan(config: config, env: env, runtime: runtime, base: ProcessInfo.processInfo.environment)
+        let plan = try Self.launchPlan(config: config, env: env, runtime: runtime, base: ProcessInfo.processInfo.environment,
+                                       logDirectory: bundle.url)
         try fm.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
         let startup = Self.startupSockets(config: config, sockets: sockets)
         for s in startup.stale { try? fm.removeItem(at: s) }

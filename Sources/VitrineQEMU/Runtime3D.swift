@@ -52,7 +52,10 @@ public struct Runtime3D: Sendable, Equatable {
     }
 
     /// `base` plus what the runtime needs; the NPT (DXMT) variables only for Windows guests.
-    public func processEnvironment(guest: VMConfig.GuestOS, base: [String: String]) -> [String: String] {
+    /// `logDirectory`: where DXMT writes its log (`_dxmt.log`); nil turns it off. Unset, DXMT would
+    /// write it into the working directory.
+    public func processEnvironment(guest: VMConfig.GuestOS, base: [String: String],
+                                   logDirectory: URL? = nil) -> [String: String] {
         var env = base
         env["ANGLE_DEFAULT_PLATFORM"] = "metal"
         env["VK_DRIVER_FILES"] = moltenVKICD.path
@@ -63,6 +66,7 @@ public struct Runtime3D: Sendable, Equatable {
             for k in ["NPT_D3D11_LIBRARY_PATH", "NPT_D3D12_LIBRARY_PATH", "NPT_DXGI_LIBRARY_PATH"] {
                 env[k] = dxmtNative.path
             }
+            env["DXMT_LOG_PATH"] = logDirectory?.path ?? "none"
         }
         return env
     }

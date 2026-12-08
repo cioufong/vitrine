@@ -95,6 +95,17 @@ final class Runtime3DTests: XCTestCase {
         XCTAssertEqual(env["ANGLE_DEFAULT_PLATFORM"], "metal")
     }
 
+    /// DXMT writes `<exe>_dxmt.log` into DXMT_LOG_PATH, else into the working directory (wherever
+    /// `vitrinectl run` was typed): Windows guests point it at the VM's folder, or turn it off.
+    func testWindowsDXMTLogGoesToTheVMFolder() {
+        let vm = URL(fileURLWithPath: "/VMs/w.vitrinevm", isDirectory: true)
+        XCTAssertEqual(rt.processEnvironment(guest: .windows, base: [:], logDirectory: vm)["DXMT_LOG_PATH"], "/VMs/w.vitrinevm")
+        XCTAssertEqual(rt.processEnvironment(guest: .windows, base: [:], logDirectory: nil)["DXMT_LOG_PATH"], "none")
+        XCTAssertEqual(rt.processEnvironment(guest: .windows, base: ["DXMT_LOG_PATH": "/elsewhere"], logDirectory: vm)["DXMT_LOG_PATH"],
+                       "/VMs/w.vitrinevm")
+        XCTAssertNil(rt.processEnvironment(guest: .linux, base: [:], logDirectory: vm)["DXMT_LOG_PATH"])
+    }
+
     func testEnvironmentKeepsBase() {
         let env = rt.processEnvironment(guest: .linux, base: ["PATH": "/usr/bin", "HOME": "/h"])
         XCTAssertEqual(env["PATH"], "/usr/bin")
