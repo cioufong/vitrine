@@ -69,6 +69,27 @@ final class ProtocolTests: XCTestCase {
         try roundTrip(.bluetoothStop)
         try roundTrip(.bluetoothStatus(BluetoothStatus(ready: true, device: "hci0")))
         try roundTrip(.requestPermissions)
+        try roundTrip(.setDisplayMode(DisplayModeRequest(width: 1920, height: 1080)))
+    }
+
+    /// guest/linux-agent/protocol: SetDisplayMode is type 0x37, JSON {"height","width"} (u32),
+    /// each edge 1…MaxSurfaceDimension; anything else is malformed.
+    func testSetDisplayModeWireFormatMatchesGoAgent() throws {
+        XCTAssertEqual(MessageType.setDisplayMode.rawValue, 0x37)
+        let wire = try AgentCodec.encode(.setDisplayMode(DisplayModeRequest(width: 1600, height: 1000)))
+        let json = #"{"height":1000,"width":1600}"#
+        XCTAssertEqual(wire[4], 0x37)
+        XCTAssertEqual(String(decoding: wire.dropFirst(5), as: UTF8.self), json)
+        for size in [(1, 1), (8192, 8192)] {
+            try roundTrip(.setDisplayMode(DisplayModeRequest(width: UInt32(size.0), height: UInt32(size.1))))
+        }
+        for bad in [#"{"height":1080,"width":0}"#, #"{"height":0,"width":1920}"#, #"{"height":1080,"width":8193}"#,
+                    #"{"height":8193,"width":1920}"#, #"{"height":1080}"#, #"{"width":1920}"#] {
+            XCTAssertThrowsError(try AgentCodec.decode(type: 0x37, payload: Data(bad.utf8)), bad)
+        }
+        XCTAssertTrue(DisplayModeRequest(width: 1, height: 8192).isValid)
+        XCTAssertFalse(DisplayModeRequest(width: 0, height: 600).isValid)
+        XCTAssertFalse(DisplayModeRequest(width: 800, height: 8193).isValid)
     }
 
     func testCameraWireFormatMatchesGoAgent() throws {
