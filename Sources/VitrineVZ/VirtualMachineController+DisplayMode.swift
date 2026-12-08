@@ -44,6 +44,16 @@ extension VirtualMachineController {
         return code == 0 || code == 259
     }
 
+    /// How long after a 3D driver install the size goes a second time: the display has settled on
+    /// the new driver's mode list by then (the first send can meet a list that isn't final yet).
+    nonisolated static let settledDisplayModeDelay: TimeInterval = 3
+
+    /// Whether the delayed send still goes: the same agent session, the VM still running, and the
+    /// session still offers "displayMode". A send the guest already has costs nothing (the agent skips it).
+    nonisolated static func resendsSettledDisplayMode(sameSession: Bool, running: Bool, capabilities: [String]?) -> Bool {
+        sameSession && running && capabilities?.contains(displayModeCapability) == true
+    }
+
     /// This run's SPICE client, when its resizes go to the connected agent.
     var agentRoutedDisplay: SPICEClient? {
         guard let qemu, let spice = qemu.display as? SPICEClient,
@@ -80,6 +90,18 @@ extension VirtualMachineController {
         let size = Self.displayModeSize(lastRequested: spice.lastRequestedSize, configured: config.display)
         log.write("display: asking Windows for \(size.width)x\(size.height) (\(reason))")
         sendDisplayMode(width: size.width, height: size.height, to: session)
+    }
+
+    /// `resendDisplayMode` once more after `delay`, if `resendsSettledDisplayMode` still holds then.
+    func resendDisplayModeOnceSettled(reason: String, after delay: TimeInterval = settledDisplayModeDelay) {
+        guard let session = agent else { return }
+        Task { @MainActor [weak self, weak session] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, let session,
+                  Self.resendsSettledDisplayMode(sameSession: self.agent === session, running: self.state == .running,
+                                                 capabilities: session.guestHello?.capabilities) else { return }
+            self.resendDisplayMode(reason: reason)
+        }
     }
 
     private func sendDisplayMode(width: Int, height: Int, to session: AgentSession) {

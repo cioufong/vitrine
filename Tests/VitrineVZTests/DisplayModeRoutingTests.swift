@@ -61,4 +61,21 @@ final class DisplayModeRoutingTests: XCTestCase {
         let push = VMControl.Request(op: .pushFile, localPath: "/tmp/x", guestPath: Windows3DDriver.guestFolder)
         XCTAssertFalse(VirtualMachineController.isSuccessfulWindows3DDriverInstall(push, response(0)))
     }
+
+    /// A few seconds after the install the size goes again, for the same session of a running VM
+    /// that still offers "displayMode" only.
+    func testSettledResendNeedsTheSameRunningSessionWithTheCapability() {
+        XCTAssertEqual(VirtualMachineController.settledDisplayModeDelay, 3)
+        let caps = ["input", "displayMode"]
+        for sameSession in [false, true] {
+            for running in [false, true] {
+                for capabilities in [nil, ["input"], caps] as [[String]?] {
+                    let sends = VirtualMachineController.resendsSettledDisplayMode(sameSession: sameSession, running: running,
+                                                                                   capabilities: capabilities)
+                    XCTAssertEqual(sends, sameSession && running && capabilities == caps,
+                                   "same=\(sameSession) running=\(running) \(String(describing: capabilities))")
+                }
+            }
+        }
+    }
 }
