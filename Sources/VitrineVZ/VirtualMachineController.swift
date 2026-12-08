@@ -819,6 +819,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 if let session {
                     self.sendShares(to: session)
                     self.syncGuestClock(session)
+                    self.routeDisplayResizes(to: session)
                 }
                 self.noteWindowsSetupProgress()
                 self.removeWindows3DDriverIfPending()
@@ -827,6 +828,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 if !handshook { self.qemu?.agentTransportFailed() }
                 if self.agent === session {
                     self.agent = nil
+                    self.stopRoutingDisplayResizes()
                     self.guestStats = nil
                     self.camera.stop(tellGuest: false)
                     self.bluetooth.stop(tellGuest: false)

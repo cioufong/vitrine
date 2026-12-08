@@ -110,12 +110,59 @@ final class QEMU3DAutomationTests: XCTestCase {
             XCTFail("expected an error")
         } catch {
             let m = error.localizedDescription
-            XCTAssertTrue(m.contains("spice-vdagent"), m)
-            XCTAssertTrue(m.contains("Linux"), m)
-            XCTAssertTrue(m.contains("Windows"), m)
+            XCTAssertTrue(m.contains("1280x800"), m)
+            XCTAssertTrue(m.contains("needs spice-vdagent running in the guest"), m)
         }
         XCTAssertLessThan(Date().timeIntervalSince(start), 3)
         XCTAssertEqual(QEMUOwnerDisplay.resizeTimeout, 10)
+    }
+
+    /// A Windows guest's display follows through the Vitrine agent (SetDisplayMode), not spice-vdagent.
+    func testOwnerResizeOfAWindowsGuestNamesTheAgentUpdate() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        for routed in [false, true] {
+            do {
+                _ = try await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 0.2,
+                                                      guestOS: .windows, routedThroughAgent: routed)
+                XCTFail("expected an error")
+            } catch {
+                let m = error.localizedDescription
+                XCTAssertTrue(m.contains("needs the Vitrine agent 0.5 or later in Windows (update it with `vitrinectl agent install <vm>`)"), m)
+                XCTAssertFalse(m.contains("spice-vdagent"), m)
+            }
+        }
+    }
+
+    /// Through the agent the guest takes its closest mode, rarely the size asked for: a size that
+    /// changed from the start and then held for 0.5 s is the answer.
+    func testOwnerResizeThroughTheAgentReturnsTheSettledClosestMode() async throws {
+        let d = StubDisplay()
+        d.size = (1024, 768)
+        d.applyResize = { d, _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { d.size = (1280, 720) }   // passing through
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { d.size = (1920, 1200) }  // the closest mode
+        }
+        let start = Date()
+        let size = try await QEMUOwnerDisplay.resize(d, width: 1910, height: 1190, timeout: 5,
+                                                     guestOS: .windows, routedThroughAgent: true)
+        let took = Date().timeIntervalSince(start)
+        XCTAssertEqual([size.0, size.1], [1920, 1200])
+        XCTAssertGreaterThanOrEqual(took, 0.75)  // 0.3 s to get there, then held 0.5 s
+        XCTAssertLessThan(took, 3)
+        XCTAssertEqual(d.requested.map { [$0.0, $0.1] }, [[1910, 1190]])  // nothing withdrawn
+    }
+
+    /// Not routed (spice-vdagent): an intermediate size that holds is still not the answer before
+    /// the deadline, as before.
+    func testOwnerResizeNotThroughTheAgentDoesNotSettleEarly() async throws {
+        let d = StubDisplay()
+        d.size = (1024, 768)
+        d.applyResize = { d, _, _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { d.size = (1920, 1200) } }
+        let start = Date()
+        let size = try await QEMUOwnerDisplay.resize(d, width: 1910, height: 1190, timeout: 1.2, guestOS: .linux)
+        XCTAssertEqual([size.0, size.1], [1920, 1200])
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 1.1)
     }
 
     /// A timed-out request must not stay pending in the client, to be applied whenever an agent

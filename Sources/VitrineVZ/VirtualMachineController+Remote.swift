@@ -10,6 +10,8 @@ extension VirtualMachineController {
             return VMControl.Response(ok: false, error: "\(bundle.name) isn't running", agentUnavailable: true)
         }
         let response = await AgentRemoteControl.handle(request, ops: remoteOps)
+        // The new driver starts at 1024x768, and a headless run has no view to ask again.
+        if Self.isSuccessfulWindows3DDriverInstall(request, response) { resendDisplayMode(reason: "3D driver installed") }
         return Self.addingFullDiskHint(response, op: request.op, lacksFullDisk: agentLacksFullDiskAccess, name: bundle.name)
     }
 
