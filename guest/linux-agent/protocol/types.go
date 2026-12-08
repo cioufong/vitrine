@@ -60,7 +60,9 @@ const (
 	// TypeRequestPermissions asks a macOS agent to prompt for its permissions; this agent never
 	// gets it (it doesn't offer the "permissions" capability).
 	TypeRequestPermissions MessageType = 0x36
-	TypeLog                MessageType = 0x40
+	// TypeSetDisplayMode asks the guest for a display size (capability "displayMode", Windows).
+	TypeSetDisplayMode MessageType = 0x37
+	TypeLog            MessageType = 0x40
 
 	// Exec and file copy (capabilities "exec" and "fileCopy"; only over vsock or virtio-serial).
 	TypeExecRequest  MessageType = 0x50
@@ -296,6 +298,14 @@ type SetCoherence struct {
 	MaxFPS  int  `json:"maxFPS"`
 }
 
+// SetDisplayMode asks the guest to switch its display to the closest mode the
+// driver offers to Width×Height pixels (host → guest, capability "displayMode").
+// Both edges are 1…MaxSurfaceDimension.
+type SetDisplayMode struct {
+	Height uint32 `json:"height"`
+	Width  uint32 `json:"width"`
+}
+
 // Clipboard item UTIs this agent understands.
 const (
 	UTIPlainText = "public.utf8-plain-text"
@@ -479,6 +489,7 @@ func (Pointer) Type() MessageType           { return TypePointer }
 func (Key) Type() MessageType               { return TypeKey }
 func (WindowAction) Type() MessageType      { return TypeWindowAction }
 func (SetCoherence) Type() MessageType      { return TypeSetCoherence }
+func (SetDisplayMode) Type() MessageType    { return TypeSetDisplayMode }
 func (Clipboard) Type() MessageType         { return TypeClipboard }
 func (FileDrop) Type() MessageType          { return TypeFileDrop }
 func (MountShares) Type() MessageType       { return TypeMountShares }
