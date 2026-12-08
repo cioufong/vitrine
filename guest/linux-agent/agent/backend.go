@@ -63,6 +63,22 @@ type ClockSetter interface {
 	SetTimeZone(iana, windows string) error
 }
 
+// DisplayModeSetter is implemented by backends that switch the guest display
+// to the mode closest to a host view size (Windows, whose 3D driver has a fixed
+// mode list and ignores the SPICE monitors config). Called from its own
+// goroutine, one call at a time; requests arriving meanwhile are coalesced to
+// the newest. A successful change shows up through DisplayInfo polling.
+type DisplayModeSetter interface {
+	SetDisplayMode(w, h int) error
+}
+
+// DisplayModeLogger is implemented by DisplayModeSetter backends that log the
+// modes they offer and apply: New hands them the agent's Logf, so those lines
+// reach the host too.
+type DisplayModeLogger interface {
+	SetDisplayModeLogf(fn func(format string, args ...any))
+}
+
 // Stream is a running frame capture.
 type Stream interface{ Stop() }
 

@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"errors"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -338,4 +340,90 @@ func TestTokenGuardsReplacement(t *testing.T) {
 		t.Fatal("new session not serving")
 	}
 	h2.conn.Close()
+}
+
+// displayBackend applies display modes one at a time, each blocked until the
+// test releases it.
+type displayBackend struct {
+	fakeBackend
+	calls   chan [2]int
+	release chan error
+	logf    func(string, ...any)
+}
+
+func (d *displayBackend) SetDisplayMode(w, h int) error {
+	d.calls <- [2]int{w, h}
+	return <-d.release
+}
+
+func (d *displayBackend) SetDisplayModeLogf(fn func(string, ...any)) { d.logf = fn }
+
+func TestSetDisplayModeCoalesces(t *testing.T) {
+	db := &displayBackend{calls: make(chan [2]int, 8), release: make(chan error)}
+	a := New(db, false)
+	if db.logf == nil {
+		t.Fatal("backend not given the agent's logger")
+	}
+	h, _ := newHost(t, a)
+	expect[protocol.Hello](h)
+	expect[protocol.DisplayInfo](h)
+
+	h.send(protocol.SetDisplayMode{Width: 1024, Height: 768})
+	h.send(protocol.SetDisplayMode{Width: 1280, Height: 800})
+	h.send(protocol.SetDisplayMode{Width: 1920, Height: 1080})
+	h.send(protocol.Ping(5))
+	// The first change is still applying: messages keep being handled.
+	if p := expect[protocol.Pong](h); p != 5 {
+		t.Fatalf("pong %d", p)
+	}
+	next := func() [2]int {
+		t.Helper()
+		select {
+		case c := <-db.calls:
+			return c
+		case <-time.After(2 * time.Second):
+			t.Fatal("no SetDisplayMode call")
+		}
+		return [2]int{}
+	}
+	if c := next(); c != [2]int{1024, 768} {
+		t.Fatalf("first call %v", c)
+	}
+	db.release <- nil
+	// Only the newest pending request follows; 1280×800 is dropped.
+	if c := next(); c != [2]int{1920, 1080} {
+		t.Fatalf("second call %v", c)
+	}
+	db.release <- errors.New("DISP_CHANGE_BADMODE")
+	for {
+		l := expect[protocol.Log](h)
+		if strings.Contains(string(l), "DISP_CHANGE_BADMODE") {
+			break
+		}
+	}
+	select {
+	case c := <-db.calls:
+		t.Fatalf("unexpected call %v", c)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Idle again: the next request is applied right away.
+	h.send(protocol.SetDisplayMode{Width: 800, Height: 600})
+	if c := next(); c != [2]int{800, 600} {
+		t.Fatalf("third call %v", c)
+	}
+	db.release <- nil
+	h.conn.Close()
+}
+
+func TestSetDisplayModeIgnoredWithoutSupport(t *testing.T) {
+	h, _ := newHost(t, New(&fakeBackend{}, false))
+	expect[protocol.Hello](h)
+	expect[protocol.DisplayInfo](h)
+	h.send(protocol.SetDisplayMode{Width: 1024, Height: 768})
+	h.send(protocol.Ping(6))
+	if p := expect[protocol.Pong](h); p != 6 {
+		t.Fatalf("pong %d", p)
+	}
+	h.conn.Close()
 }
