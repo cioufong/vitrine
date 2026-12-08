@@ -149,7 +149,8 @@ public enum Windows3DDriver {
     /// Basic display goes off at the next stop that leaves no saved state
     /// (`VMConfig.finishWindows3DDriverRemovalAtStop`). Returns false when nothing was asked;
     /// throws when the guest couldn't be reached or the removal failed, saving only the reason
-    /// (`windows3DDriverRemovalFailure`); the next agent connection tries again.
+    /// (`windows3DDriverRemovalFailure`); the next agent connection tries again, as does the
+    /// attempt `removalWithoutAgentDelay` after the next start (over SSH when the agent can't take it).
     public static func removeIfPending(_ config: VMConfig,
                                        exec: (String, TimeInterval) async throws -> CommandResult,
                                        updateConfig: ((inout VMConfig) throws -> Void) throws -> Void) async throws -> Bool {
