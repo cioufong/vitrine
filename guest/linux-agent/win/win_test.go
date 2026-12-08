@@ -234,6 +234,13 @@ func TestStructLayouts(t *testing.T) {
 		{"sizeof(WNDCLASSEXW)", unsafe.Sizeof(wndClassEx{}), 80},
 		{"offsetof(WNDCLASSEXW.lpszClassName)", unsafe.Offsetof(wndClassEx{}.ClassName), 64},
 		{"sizeof(BITMAPINFOHEADER)", unsafe.Sizeof(bitmapInfoHeader{}), 40},
+		{"sizeof(DEVMODEW)", unsafe.Sizeof(devMode{}), 220},
+		{"offsetof(DEVMODEW.dmSize)", unsafe.Offsetof(devMode{}.Size), 68},
+		{"offsetof(DEVMODEW.dmFields)", unsafe.Offsetof(devMode{}.Fields), 72},
+		{"offsetof(DEVMODEW.dmBitsPerPel)", unsafe.Offsetof(devMode{}.BitsPerPel), 168},
+		{"offsetof(DEVMODEW.dmPelsWidth)", unsafe.Offsetof(devMode{}.PelsWidth), 172},
+		{"offsetof(DEVMODEW.dmPelsHeight)", unsafe.Offsetof(devMode{}.PelsHeight), 176},
+		{"offsetof(DEVMODEW.dmDisplayFrequency)", unsafe.Offsetof(devMode{}.DisplayFrequency), 184},
 	}
 	for _, c := range checks {
 		if c.got != c.want {

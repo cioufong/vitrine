@@ -51,6 +51,8 @@ var (
 	procGetMessageW                   = user32.NewProc("GetMessageW")
 	procTranslateMessage              = user32.NewProc("TranslateMessage")
 	procDispatchMessageW              = user32.NewProc("DispatchMessageW")
+	procEnumDisplaySettingsExW        = user32.NewProc("EnumDisplaySettingsExW")
+	procChangeDisplaySettingsExW      = user32.NewProc("ChangeDisplaySettingsExW")
 
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
@@ -121,6 +123,12 @@ const (
 	captureBlt         = 0x40000000
 	dibRGBColors       = 0
 	attachThreadInputs = 1
+
+	enumCurrentSettings = ^uintptr(0) // (DWORD)-1
+	dmBitsPerPel        = 0x00040000
+	dmPelsWidth         = 0x00080000
+	dmPelsHeight        = 0x00100000
+	dmDisplayFrequency  = 0x00400000
 )
 
 func getSystemMetrics(i int) int {

@@ -90,3 +90,37 @@ type bitmapInfoHeader struct {
 	ClrUsed       uint32
 	ClrImportant  uint32
 }
+
+// devMode is DEVMODEW with the display members of its unions (dmPosition,
+// dmDisplayOrientation, dmDisplayFixedOutput; dmDisplayFlags).
+type devMode struct {
+	DeviceName         [32]uint16
+	SpecVersion        uint16
+	DriverVersion      uint16
+	Size               uint16
+	DriverExtra        uint16
+	Fields             uint32
+	Position           point
+	DisplayOrientation uint32
+	DisplayFixedOutput uint32
+	Color              int16
+	Duplex             int16
+	YResolution        int16
+	TTOption           int16
+	Collate            int16
+	FormName           [32]uint16
+	LogPixels          uint16
+	BitsPerPel         uint32
+	PelsWidth          uint32
+	PelsHeight         uint32
+	DisplayFlags       uint32
+	DisplayFrequency   uint32
+	ICMMethod          uint32
+	ICMIntent          uint32
+	MediaType          uint32
+	DitherType         uint32
+	Reserved1          uint32
+	Reserved2          uint32
+	PanningWidth       uint32
+	PanningHeight      uint32
+}
