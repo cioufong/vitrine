@@ -40,7 +40,7 @@ final class QEMUMachine3DTests: XCTestCase {
         let win = try QEMUMachine.launchPlan(config: config(.windows, threeD: true), env: env, runtime: runtime, base: base,
                                              logDirectory: folder)
         XCTAssertEqual(win.environment["NPT_BACKEND"], "dxmt")
-        XCTAssertEqual(win.environment["DXMT_LOG_PATH"], folder.path)
+        XCTAssertEqual(win.environment["DXMT_LOG_PATH"], folder.path + "/")
         XCTAssertEqual(win.environment, runtime.processEnvironment(guest: .windows, base: base, logDirectory: folder))
     }
 

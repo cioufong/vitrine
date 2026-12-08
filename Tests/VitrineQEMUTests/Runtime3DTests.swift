@@ -99,10 +99,10 @@ final class Runtime3DTests: XCTestCase {
     /// `vitrinectl run` was typed): Windows guests point it at the VM's folder, or turn it off.
     func testWindowsDXMTLogGoesToTheVMFolder() {
         let vm = URL(fileURLWithPath: "/VMs/w.vitrinevm", isDirectory: true)
-        XCTAssertEqual(rt.processEnvironment(guest: .windows, base: [:], logDirectory: vm)["DXMT_LOG_PATH"], "/VMs/w.vitrinevm")
+        XCTAssertEqual(rt.processEnvironment(guest: .windows, base: [:], logDirectory: vm)["DXMT_LOG_PATH"], "/VMs/w.vitrinevm/")
         XCTAssertEqual(rt.processEnvironment(guest: .windows, base: [:], logDirectory: nil)["DXMT_LOG_PATH"], "none")
         XCTAssertEqual(rt.processEnvironment(guest: .windows, base: ["DXMT_LOG_PATH": "/elsewhere"], logDirectory: vm)["DXMT_LOG_PATH"],
-                       "/VMs/w.vitrinevm")
+                       "/VMs/w.vitrinevm/")
         XCTAssertNil(rt.processEnvironment(guest: .linux, base: [:], logDirectory: vm)["DXMT_LOG_PATH"])
     }
 

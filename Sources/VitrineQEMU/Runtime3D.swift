@@ -66,7 +66,8 @@ public struct Runtime3D: Sendable, Equatable {
             for k in ["NPT_D3D11_LIBRARY_PATH", "NPT_D3D12_LIBRARY_PATH", "NPT_DXGI_LIBRARY_PATH"] {
                 env[k] = dxmtNative.path
             }
-            env["DXMT_LOG_PATH"] = logDirectory?.path ?? "none"
+            // A folder, with the slash: DXMT appends `<exe>_dxmt.log` to it.
+            env["DXMT_LOG_PATH"] = logDirectory.map { $0.path.hasSuffix("/") ? $0.path : $0.path + "/" } ?? "none"
         }
         return env
     }
