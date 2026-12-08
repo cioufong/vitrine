@@ -18,8 +18,10 @@ public enum Windows3DDriver {
     public static let guestFolder = #"C:\Windows\Temp\vitrine-viogpu3d"#
     public static let installCommand = #"pnputil /add-driver \#(guestFolder)\viogpu3d.inf /install"#
     /// Removes viogpu3d (as verified on a guest: pnputil wants the published oemN.inf name, so it is
-    /// looked up) and fails unless it is gone.
+    /// looked up) and fails unless it is gone. Any error stops it (exit 1): a non-terminating one
+    /// would otherwise let it end in exit 0 with the driver still installed.
     public static let uninstallScript = #"""
+        $ErrorActionPreference = 'Stop'
         Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf' | % { pnputil /delete-driver $_.Driver /uninstall /force }
         if (Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf') { exit 1 }
         """#

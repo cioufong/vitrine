@@ -215,9 +215,11 @@ final class Windows3DDriverTests: XCTestCase {
     }
 
     /// The verified removal (pnputil needs the published oemN.inf name, so it is looked up), sent
-    /// encoded so cmd.exe's quoting can't touch it.
+    /// encoded so cmd.exe's quoting can't touch it. Any error stops it with a non-zero exit: a
+    /// non-terminating one would otherwise end in exit 0 with the driver still there.
     func testUninstallCommandRunsTheVerifiedScript() throws {
         XCTAssertEqual(Windows3DDriver.uninstallScript, #"""
+            $ErrorActionPreference = 'Stop'
             Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf' | % { pnputil /delete-driver $_.Driver /uninstall /force }
             if (Get-WindowsDriver -Online | ? OriginalFileName -like '*\viogpu3d.inf') { exit 1 }
             """#)
