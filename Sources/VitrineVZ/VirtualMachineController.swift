@@ -217,6 +217,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     @Published private var restartingAfterSetup = false
     /// `removeWindows3DDriverIfPending` is running (an agent reconnecting mustn't start a second one).
     var removingWindows3DDriver = false
+    /// Things the owner did on its own that its user should hear about (the 3D driver's removal);
+    /// they also go to the VM's log.
+    public var onNotice: ((String) -> Void)?
 
     /// The agent only exists once Windows setup's first-logon script has installed it: remember
     /// that, so a setup whose own power-off was interrupted still gets its media ejected.

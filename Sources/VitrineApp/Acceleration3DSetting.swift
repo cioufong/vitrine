@@ -36,7 +36,7 @@ func windows3DDriverButtonState(config: VMConfig, state: VirtualMachineControlle
 
 /// Under Basic display while the 3D driver waits to be removed (3D was turned off on Windows).
 var windows3DDriverRemovalNote: String {
-    String(localized: "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off for the following start. Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver, then turn Basic display off.")
+    String(localized: "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off for the following start. Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.")
 }
 
 /// Downloads viogpu3d and installs it in the running guest (see `Windows3DDriver`), then says what happened.
@@ -68,6 +68,8 @@ final class Windows3DDriverButton: ObservableObject {
             String(localized: "The 3D driver is installed.")
         case .installed(needsRestart: true):
             String(localized: "The 3D driver is installed. Restart Windows to finish.")
+        case .alreadyInstalled:
+            String(localized: "The 3D driver is already installed.")
         case .addedToDriverDisc:
             String(localized: "Vitrine couldn't reach Windows (no guest agent or SSH), so the 3D driver was added to the driver disc. Shut Windows down and start it again, then open the VITRINE_DRIVERS disc and run install.cmd.")
         }

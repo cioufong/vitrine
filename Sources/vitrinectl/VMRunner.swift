@@ -79,6 +79,7 @@ enum VMRunner {
 
     /// Exits once the VM is no longer running.
     static func watch(_ c: VirtualMachineController) {
+        c.onNotice = { print("\(c.bundle.name): \($0)") }
         Task { @MainActor in
             var lastAgent = ""
             while true {

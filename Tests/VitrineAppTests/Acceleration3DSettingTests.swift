@@ -119,6 +119,8 @@ final class Acceleration3DSettingTests: XCTestCase {
         await button.install { .installed(needsRestart: true) }
         XCTAssertEqual(button.message, "The 3D driver is installed. Restart Windows to finish.")
         XCTAssertNil(button.errorMessage)
+        await button.install { .alreadyInstalled }
+        XCTAssertEqual(button.message, "The 3D driver is already installed.")
         await button.install { .addedToDriverDisc }
         XCTAssertTrue(button.message?.contains("install.cmd") == true)
         await button.install { throw VitrineError.backend("pnputil said no") }

@@ -373,7 +373,11 @@ private struct HardwarePane: View {
                 }
                 Toggle("Resize guest display with window", isOn: binding(\.display.autoResize))
                 if controller.config.guestOS == .windows && controller.config.effectiveBackend == .qemu {
-                    Toggle("Basic display", isOn: binding(\.display.basicFramebuffer))
+                    Toggle("Basic display", isOn: Binding(
+                        get: { controller.config.display.basicFramebuffer },
+                        set: { on in
+                            do { try controller.updateConfig { $0.setBasicFramebuffer(on) } } catch { model.report(error) }
+                        }))
                     Text("For Windows without the virtio display driver, such as an imported VM: the screen works at a fixed resolution. Turn it off once the drivers from the driver disc (under Hard Disk) are installed in Windows.")
                         .font(.caption).foregroundStyle(.secondary)
                     if controller.config.windows3DDriverRemovalPending == true {

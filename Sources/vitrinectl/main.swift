@@ -439,7 +439,11 @@ do {
                 guard c.guestOS == .windows, c.effectiveBackend == .qemu else {
                     throw VitrineError.invalidConfig("--basic-display is for Windows guests on QEMU")
                 }
-                c.display.basicFramebuffer = try onOff(v, "--basic-display")
+                let on = try onOff(v, "--basic-display")
+                if !on, c.windows3DDriverRemovalPending == true {
+                    FileHandle.standardError.write(Data("warning: \(VMConfig.basicDisplayOffWhileRemovalPendingWarning)\n".utf8))
+                }
+                c.setBasicFramebuffer(on)
             }
             if let on = accel3D {
                 c.setAcceleration3D(on)
@@ -510,6 +514,8 @@ do {
                 switch outcome {
                 case .installed(let needsRestart):
                     print("installed the 3D driver in \(b.name)" + (needsRestart ? "; restart Windows to finish" : ""))
+                case .alreadyInstalled:
+                    print("\(b.name) already has the 3D driver")
                 case .addedToDriverDisc:
                     print("Neither the guest agent nor SSH reached \(b.name), so the 3D driver was added to its driver disc.")
                     print("Shut Windows down and start it again, open the VITRINE_DRIVERS disc and run install.cmd; then `vitrinectl drivers \(b.name) --eject`.")

@@ -87,13 +87,28 @@ final class Windows3DDriverTests: XCTestCase {
         XCTAssertEqual(outcome, .installed(needsRestart: true))
     }
 
-    func testOtherExitCodeFailsWithOutput() async throws {
+    /// pnputil's output is in the guest's console code page (CP950 on zh-TW Windows arrives as
+    /// mojibake), so messages carry only the exit code.
+    func testOtherExitCodeFailsWithTheCodeOnly() async throws {
         do {
             _ = try await install(StubGuest(exitCodes: [0, 5]))
             XCTFail("expected an error")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("5"), error.localizedDescription)
-            XCTAssertTrue(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("exit code 5"), error.localizedDescription)
+            XCTAssertFalse(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
+        }
+    }
+
+    /// pnputil exit codes: 0 installed, 3010 installed but wants a restart, 259 ("no devices
+    /// updated") when the guest already has this driver, anything else an error.
+    func testInstallExitCodeMapping() async throws {
+        let expected: [(Int, Windows3DDriver.InstallOutcome?)] = [
+            (0, .installed(needsRestart: false)), (3010, .installed(needsRestart: true)), (259, .alreadyInstalled),
+            (1, nil), (5, nil),
+        ]
+        for (code, outcome) in expected {
+            let got = try? await install(StubGuest(exitCodes: [0, code]))
+            XCTAssertEqual(got, outcome, "exit code \(code)")
         }
     }
 
@@ -136,7 +151,8 @@ final class Windows3DDriverTests: XCTestCase {
             _ = try await Windows3DDriver.removeIfPending(c, exec: StubGuest(exitCodes: [1]).access.exec) { change in try change(&saved.value) }
             XCTFail("expected an error")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("exit code 1"), error.localizedDescription)
+            XCTAssertFalse(error.localizedDescription.contains("pnputil said so"), error.localizedDescription)
         }
         XCTAssertEqual(saved.value, c)
         // Unreachable: nothing changes either; the next connection tries again.
@@ -170,6 +186,32 @@ final class Windows3DDriverTests: XCTestCase {
         again.display.basicFramebuffer = false
         again.setAcceleration3D(true)
         XCTAssertNil(again.windows3DDriverRemovalPending)
+    }
+
+    /// Turning Basic display off by hand while removal is pending means the user removed the
+    /// driver themselves (as Configuration tells them to): the flag goes with it.
+    func testTurningBasicDisplayOffByHandClearsThePendingRemoval() {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        c.setBasicFramebuffer(false)
+        XCTAssertFalse(c.display.basicFramebuffer)
+        XCTAssertNil(c.windows3DDriverRemovalPending)
+    }
+
+    func testTurningBasicDisplayOnLeavesThePendingRemoval() {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        c.setBasicFramebuffer(true)
+        XCTAssertTrue(c.display.basicFramebuffer)
+        XCTAssertEqual(c.windows3DDriverRemovalPending, true)
+        // And without a pending removal, the switch is just the switch.
+        var plain = windows3D()
+        plain.display.acceleration3D = false
+        plain.setBasicFramebuffer(true)
+        XCTAssertTrue(plain.display.basicFramebuffer)
+        XCTAssertNil(plain.windows3DDriverRemovalPending)
+        plain.setBasicFramebuffer(false)
+        XCTAssertFalse(plain.display.basicFramebuffer)
     }
 
     /// The verified removal (pnputil needs the published oemN.inf name, so it is looked up), sent

@@ -116,6 +116,18 @@ public struct VMConfig: Codable, Equatable, Sendable {
         display.acceleration3D = on
     }
 
+    /// Turns Basic display on or off. Off while the 3D driver waits to be removed means the user
+    /// removed it by hand (as Configuration tells them to), so nothing is left to remove.
+    public mutating func setBasicFramebuffer(_ on: Bool) {
+        if !on { windows3DDriverRemovalPending = nil }
+        display.basicFramebuffer = on
+    }
+
+    /// Said before Basic display is turned off while the 3D driver waits to be removed.
+    public static let basicDisplayOffWhileRemovalPendingWarning =
+        "the 3D driver hasn't been removed by Vitrine yet: unless you removed it yourself (Device Manager: uninstall "
+        + "\u{201C}Red Hat VirtIO GPU 3D controller\u{201D} and delete its driver), Windows will show a black screen"
+
     /// `acceleration3DUnavailability` in English, or nil when 3D may be on.
     public var acceleration3DUnavailableReason: String? { acceleration3DUnavailability?.message }
 

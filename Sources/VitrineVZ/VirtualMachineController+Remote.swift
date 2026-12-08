@@ -30,11 +30,17 @@ extension VirtualMachineController {
                     return .init(exitCode: r.exitCode,
                                  output: String(decoding: r.stdout, as: UTF8.self) + String(decoding: r.stderr, as: UTF8.self))
                 }, updateConfig: { change in _ = try self.updateConfig(change) })
-                if removed { self.log.write("removed the 3D driver; Basic display is off from the next start") }
+                if removed { self.notice("removed the 3D driver; Basic display is off from the next start") }
             } catch {
-                self.log.write("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
+                self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
             }
         }
+    }
+
+    /// Logs `line` and passes it to `onNotice` (vitrinectl run prints it).
+    private func notice(_ line: String) {
+        log.write(line)
+        onNotice?(line)
     }
 
     nonisolated static func fullDiskHint(name: String) -> String {

@@ -33,6 +33,8 @@ public enum Windows3DDriver {
     public enum InstallOutcome: Equatable, Sendable {
         /// pnputil installed it; `needsRestart` when it said so (exit code 3010).
         case installed(needsRestart: Bool)
+        /// pnputil updated no device (exit code 259): the guest already has this driver.
+        case alreadyInstalled
         /// Nothing reached the guest: the driver is on the driver disc for the next start.
         case addedToDriverDisc
     }
@@ -98,7 +100,7 @@ public enum Windows3DDriver {
         do {
             let cleared = try await guest.exec(clearCommand, 60)
             guard cleared.exitCode == 0 else {
-                throw VitrineError.backend("couldn't clear \(guestFolder) in the guest (exit code \(describe(cleared.exitCode))): \(cleared.output)")
+                throw VitrineError.backend("couldn't clear \(guestFolder) in the guest (exit code \(describe(cleared.exitCode)))")
             }
             try await guest.push(driver, guestFolder)
             result = try await guest.exec(installCommand, 600)
@@ -109,8 +111,11 @@ public enum Windows3DDriver {
         switch result.exitCode {
         case 0: return .installed(needsRestart: false)
         case 3010: return .installed(needsRestart: true) // ERROR_SUCCESS_REBOOT_REQUIRED
+        case 259: return .alreadyInstalled // ERROR_NO_MORE_ITEMS: no device needed updating
         default:
-            throw VitrineError.backend("pnputil couldn't install the 3D driver (exit code \(describe(result.exitCode))): \(result.output)")
+            // Not pnputil's output: it is in the guest's console code page (CP950 on zh-TW
+            // Windows), which doesn't survive being read as UTF-8.
+            throw VitrineError.backend("pnputil couldn't install the 3D driver (exit code \(describe(result.exitCode)))")
         }
     }
 
@@ -143,7 +148,7 @@ public enum Windows3DDriver {
         guard config.windows3DDriverRemovalPending == true, config.guestOS == .windows else { return false }
         let r = try await exec(uninstallCommand, 300)
         guard r.exitCode == 0 else {
-            throw VitrineError.backend("couldn't remove the 3D driver (exit code \(describe(r.exitCode))): \(r.output)")
+            throw VitrineError.backend("couldn't remove the 3D driver (exit code \(describe(r.exitCode)))")
         }
         try updateConfig { c in
             // Turned back on meanwhile: the driver is wanted again, and Basic display is the user's.
