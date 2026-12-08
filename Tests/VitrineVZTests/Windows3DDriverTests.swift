@@ -322,6 +322,112 @@ final class Windows3DDriverTests: XCTestCase {
         XCTAssertNil(own.setAcceleration3D(false, in: bundle))
         XCTAssertEqual(own.driverMedia, "/Users/x/my-drivers.iso")
         XCTAssertTrue(FileManager.default.fileExists(atPath: disc.path))
+
+        // Turning 3D off again while the removal is still pending doesn't start the off-path: a
+        // driver disc attached since (built without 3D) stays.
+        var again = windows3D()
+        again.setAcceleration3D(false)
+        again.driverMedia = VMConfig.driverDiscFileName
+        XCTAssertNil(again.setAcceleration3D(false, in: bundle))
+        XCTAssertEqual(again.driverMedia, VMConfig.driverDiscFileName)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disc.path))
+        XCTAssertNil(again.setAcceleration3D(false, in: nil))
+        XCTAssertEqual(again.driverMedia, VMConfig.driverDiscFileName)
+        XCTAssertEqual(again.windows3DDriverRemovalPending, true)
+    }
+
+    /// `vitrinectl set --basic-display off` warns of a black screen while the removal is pending,
+    /// but not when the same command turns 3D on again (the driver is wanted then).
+    func testBasicDisplayOffWarningSkippedWhenThreeDGoesOn() {
+        var c = windows3D()
+        XCTAssertFalse(c.warnsTurningBasicDisplayOff(turning3DOn: false))
+        c.setAcceleration3D(false)
+        XCTAssertTrue(c.warnsTurningBasicDisplayOff(turning3DOn: false))
+        XCTAssertFalse(c.warnsTurningBasicDisplayOff(turning3DOn: true))
+    }
+
+    /// Basic display the user turns on after the driver was removed is theirs: the next shutdown
+    /// leaves it on. A removal still pending (or failed) is kept: viogpu3d is still installed.
+    func testTurningBasicDisplayOnAfterTheRemovalKeepsItAtTheNextShutdown() async throws {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let saved = Box(c)
+        _ = try await Windows3DDriver.removeIfPending(c, exec: StubGuest().access.exec) { change in try change(&saved.value) }
+        var removed = saved.value
+        XCTAssertEqual(removed.windows3DDriverRemoved, true)
+        removed.setBasicFramebuffer(true)
+        XCTAssertNil(removed.windows3DDriverRemoved)
+        let before = removed
+        XCTAssertFalse(removed.finishWindows3DDriverRemovalAtStop(hasSavedState: false))
+        XCTAssertEqual(removed, before)
+        XCTAssertTrue(removed.display.basicFramebuffer)
+
+        var failed = windows3D()
+        failed.setAcceleration3D(false)
+        failed.windows3DDriverRemovalFailure = "the guest agent isn't connected"
+        failed.setBasicFramebuffer(true)
+        XCTAssertEqual(failed.windows3DDriverRemovalPending, true)
+        XCTAssertEqual(failed.windows3DDriverRemovalFailure, "the guest agent isn't connected")
+        XCTAssertTrue(failed.display.basicFramebuffer)
+    }
+
+    /// Discarding the saved state means the next start boots from disk: a finished removal turns
+    /// Basic display off as a shutdown would (`vitrinectl discard-state`).
+    func testDiscardingTheSavedStateFinishesTheRemoval() async throws {
+        let bundle = VMBundle(url: tmp.appendingPathComponent("d.vitrinevm"))
+        try FileManager.default.createDirectory(at: bundle.url, withIntermediateDirectories: true)
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let saved = Box(c)
+        _ = try await Windows3DDriver.removeIfPending(c, exec: StubGuest().access.exec) { change in try change(&saved.value) }
+        try bundle.saveConfig(saved.value)
+        try Data("ram".utf8).write(to: bundle.qemuStateURL)
+        XCTAssertTrue(bundle.hasSavedState)
+
+        XCTAssertTrue(try bundle.discardSavedStateFinishingWindows3DDriverRemoval())
+        XCTAssertFalse(bundle.hasSavedState)
+        let after = try bundle.loadConfig()
+        XCTAssertFalse(after.display.basicFramebuffer)
+        XCTAssertNil(after.windows3DDriverRemoved)
+        // A removal still pending stays (the driver is still there).
+        var pending = windows3D()
+        pending.setAcceleration3D(false)
+        try bundle.saveConfig(pending)
+        try Data("ram".utf8).write(to: bundle.qemuStateURL)
+        XCTAssertFalse(try bundle.discardSavedStateFinishingWindows3DDriverRemoval())
+        XCTAssertFalse(bundle.hasSavedState)
+        XCTAssertEqual(try bundle.loadConfig().windows3DDriverRemovalPending, true)
+        XCTAssertTrue(try bundle.loadConfig().display.basicFramebuffer)
+    }
+
+    /// A guest reachable only by SSH never gets an agent: 120 s after a start without one, the
+    /// owner tries the removal anyway (routed agent → SSH), once, in the same run only.
+    func testRemovalWithoutAnAgentIsTriedLateInTheSameRun() {
+        XCTAssertEqual(Windows3DDriver.removalWithoutAgentDelay, 120)
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let tries = { (config: VMConfig, sameRun: Bool, running: Bool, agent: Bool) in
+            Windows3DDriver.triesRemovalWithoutAgent(config, sameRun: sameRun, running: running, agentReadyThisRun: agent)
+        }
+        XCTAssertTrue(tries(c, true, true, false))
+        XCTAssertFalse(tries(c, true, true, true), "the agent's own connection already tried")
+        XCTAssertFalse(tries(c, false, true, false), "a later run arms its own")
+        XCTAssertFalse(tries(c, true, false, false), "not running any more")
+        XCTAssertFalse(tries(windows3D(), true, true, false), "nothing pending")
+        var linux = c
+        linux.guestOS = .linux
+        XCTAssertFalse(tries(linux, true, true, false))
+    }
+
+    /// A removal that succeeds after the VM stopped finishes at once (the stop already ran);
+    /// anything still live finishes at its own stop.
+    func testLateRemovalFinishesOnlyOnceStopped() {
+        typealias S = VirtualMachineController.RunState
+        XCTAssertTrue(VirtualMachineController.finishesWindows3DDriverRemovalNow(state: S.stopped))
+        XCTAssertTrue(VirtualMachineController.finishesWindows3DDriverRemovalNow(state: S.error))
+        for live in [S.starting, .running, .paused, .suspending, .stopping, .suspended] {
+            XCTAssertFalse(VirtualMachineController.finishesWindows3DDriverRemovalNow(state: live), live.rawValue)
+        }
     }
 
     /// Turning Basic display off by hand while removal is pending means the user removed the
@@ -428,6 +534,22 @@ final class Windows3DDriverTests: XCTestCase {
                        #"cmd /v:on /c "(if exist "C:\Windows\Temp\vitrine-viogpu3d" rmdir /s /q "C:\Windows\Temp\vitrine-viogpu3d") & echo VITRINE_EXIT=!errorlevel!""#)
         XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.uninstallCommand),
                        #"cmd /v:on /c "("# + Windows3DDriver.uninstallCommand + #") & echo VITRINE_EXIT=!errorlevel!""#)
+    }
+
+    /// The `cmd /v:on` wrapper only suits commands without `!` or `^`, with balanced parentheses
+    /// and an even number of `"` (see `sshCommand`).
+    func testFixedCommandsSuitTheSSHWrapper() {
+        for command in [Windows3DDriver.installCommand, Windows3DDriver.clearCommand, Windows3DDriver.uninstallCommand] {
+            XCTAssertFalse(command.contains("!"), command)
+            XCTAssertFalse(command.contains("^"), command)
+            XCTAssertEqual(command.filter { $0 == "\"" }.count % 2, 0, command)
+            var depth = 0
+            for ch in command {
+                if ch == "(" { depth += 1 }
+                if ch == ")" { depth -= 1; XCTAssertGreaterThanOrEqual(depth, 0, command) }
+            }
+            XCTAssertEqual(depth, 0, command)
+        }
     }
 
     func testRoutedFallsBackToSSHAndReadsThePrintedExitCode() async throws {

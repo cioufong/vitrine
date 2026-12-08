@@ -176,6 +176,18 @@ public enum Windows3DDriver {
         return true
     }
 
+    /// How long after a start the owner waits for the guest agent before trying the removal
+    /// anyway, for a guest reachable only by SSH (`triesRemovalWithoutAgent`).
+    public static let removalWithoutAgentDelay: TimeInterval = 120
+
+    /// `removalWithoutAgentDelay` after a start: whether to try the removal without waiting for
+    /// the agent any longer (routed agent → SSH). Not once a later run started, the VM stopped, or
+    /// an agent reached `.ready` in this run (its connection tried already).
+    static func triesRemovalWithoutAgent(_ config: VMConfig, sameRun: Bool, running: Bool, agentReadyThisRun: Bool) -> Bool {
+        sameRun && running && !agentReadyThisRun
+            && config.guestOS == .windows && config.windows3DDriverRemovalPending == true
+    }
+
     // MARK: Guest access
 
     public struct CommandResult: Sendable, Equatable {
@@ -246,6 +258,9 @@ public enum Windows3DDriver {
         /// `command` for the guest's cmd.exe over SSH, printing its exit code on a last line: ssh's
         /// own status keeps only the low 8 bits (pnputil's 3010 would read 194, 259 would read 3).
         /// Delayed expansion (`/v:on`, `!errorlevel!`) reads the code after the command has run.
+        /// So this only suits a command without `!` or `^` (delayed expansion eats them), with
+        /// balanced parentheses and an even number of `"`, and whose output ends in a newline:
+        /// otherwise the marker is missed or garbled and the result reads as a failure.
         static func sshCommand(_ command: String) -> String {
             #"cmd /v:on /c "(\#(command)) & echo \#(exitMarker)!errorlevel!""#
         }

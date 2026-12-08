@@ -440,7 +440,7 @@ do {
                     throw VitrineError.invalidConfig("--basic-display is for Windows guests on QEMU")
                 }
                 let on = try onOff(v, "--basic-display")
-                if !on, c.windows3DDriverRemovalPending == true {
+                if !on, c.warnsTurningBasicDisplayOff(turning3DOn: accel3D == true) {
                     FileHandle.standardError.write(Data("warning: \(VMConfig.basicDisplayOffWhileRemovalPendingWarning)\n".utf8))
                 }
                 c.setBasicFramebuffer(on)
@@ -993,8 +993,9 @@ do {
     case "discard-state":
         // Drops a suspended VM's saved memory so the next start boots from disk.
         let b = try VMLibrary.find(args.arg(0, "name"))
-        try b.withExclusiveLock { b.discardSavedState() }
+        let finished = try b.withExclusiveLock { try b.discardSavedStateFinishingWindows3DDriverRemoval() }
         print("discarded the saved state of \(b.name)")
+        if finished { print("the 3D driver was removed; Basic display is off from the next start") }
 
     case "push":
         let b = try VMLibrary.find(args.arg(0, "name"))

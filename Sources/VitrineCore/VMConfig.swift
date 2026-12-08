@@ -142,17 +142,28 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// caller that deletes it (`ejectDriverMedia`) once the config is saved.
     @discardableResult
     public mutating func setAcceleration3D(_ on: Bool, in bundle: VMBundle?) -> String? {
+        // Only the call that starts the off-path: a disc attached while the removal was already
+        // pending was built without 3D.
+        let startsOffPath = !on && display.acceleration3D
         setAcceleration3D(on)
-        guard !on, windows3DDriverRemovalPending == true, driverMedia == Self.driverDiscFileName else { return nil }
+        guard startsOffPath, windows3DDriverRemovalPending == true, driverMedia == Self.driverDiscFileName else { return nil }
         guard let bundle else { driverMedia = nil; return Self.driverDiscFileName }
         return ejectDriverMedia(in: bundle)
     }
 
     /// Turns Basic display on or off. Off while the 3D driver waits to be removed means the user
-    /// removed it by hand (as Configuration tells them to), so nothing is left to remove.
+    /// removed it by hand (as Configuration tells them to), so nothing is left to remove. On once
+    /// the driver was removed makes Basic display the user's: the next shutdown leaves it on. On
+    /// keeps a removal still pending (and its failure): viogpu3d is still installed.
     public mutating func setBasicFramebuffer(_ on: Bool) {
-        if !on { clearWindows3DDriverRemoval() }
+        if on { windows3DDriverRemoved = nil } else { clearWindows3DDriverRemoval() }
         display.basicFramebuffer = on
+    }
+
+    /// Whether turning Basic display off should say `basicDisplayOffWhileRemovalPendingWarning`:
+    /// not when the same change turns 3D on again (the driver is wanted then).
+    public func warnsTurningBasicDisplayOff(turning3DOn: Bool) -> Bool {
+        windows3DDriverRemovalPending == true && !turning3DOn
     }
 
     /// At a stop: once the 3D driver was removed, Basic display goes off for the next start, unless
