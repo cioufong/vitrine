@@ -400,6 +400,28 @@ final class Windows3DDriverTests: XCTestCase {
         XCTAssertTrue(try bundle.loadConfig().display.basicFramebuffer)
     }
 
+    /// A state file that survives the delete still expects Basic display's devices: the finished
+    /// removal waits, as it does at a suspend.
+    func testDiscardingKeepsBasicDisplayWhenTheStateSurvives() async throws {
+        let bundle = VMBundle(url: tmp.appendingPathComponent("s.vitrinevm"))
+        try FileManager.default.createDirectory(at: bundle.url, withIntermediateDirectories: true)
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let saved = Box(c)
+        _ = try await Windows3DDriver.removeIfPending(c, exec: StubGuest().access.exec) { change in try change(&saved.value) }
+        try bundle.saveConfig(saved.value)
+        try Data("ram".utf8).write(to: bundle.qemuStateURL)
+        // An immutable file can't be deleted.
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: bundle.qemuStateURL.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: bundle.qemuStateURL.path) }
+
+        XCTAssertFalse(try bundle.discardSavedStateFinishingWindows3DDriverRemoval())
+        XCTAssertTrue(bundle.hasSavedState)
+        let after = try bundle.loadConfig()
+        XCTAssertTrue(after.display.basicFramebuffer)
+        XCTAssertEqual(after.windows3DDriverRemoved, true)
+    }
+
     /// A guest reachable only by SSH never gets an agent: 120 s after a start without one, the
     /// owner tries the removal anyway (routed agent → SSH), once, in the same run only.
     func testRemovalWithoutAnAgentIsTriedLateInTheSameRun() {
