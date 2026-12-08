@@ -33,6 +33,34 @@ func TestClosestMode(t *testing.T) {
 			t.Errorf("%s: closestMode = %+v, %v; want %+v", c.name, got, ok, c.want)
 		}
 	}
+	// The mode list viogpu3d offers on Windows 11 Arm.
+	var real []mode
+	for _, s := range [][2]int{{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 768}, {1280, 960},
+		{1280, 1024}, {1360, 768}, {1400, 1050}, {1440, 900}, {1600, 1200}, {1680, 1050}, {1792, 1344},
+		{1856, 1392}, {1920, 1080}, {1920, 1200}, {1920, 1440}, {2048, 1152}, {2560, 1080}, {3840, 2160},
+		{4096, 2160}, {5120, 2160}} {
+		real = append(real, m32(s[0], s[1]))
+	}
+	realCases := []struct {
+		name string
+		w, h int
+		want mode
+	}{
+		// Aspect-fitted, 2048×1152 shows 2905×1634; the larger 1920×1440 only 2179×1634.
+		{"wide window: most shown area", 3024, 1634, m32(2048, 1152)},
+		{"16:10 request", 1600, 1000, m32(1440, 900)},
+		{"exact match beats a near-equal 1360x768", 1920, 1080, m32(1920, 1080)},
+		{"4:3 request", 1600, 1200, m32(1600, 1200)},
+	}
+	for _, c := range realCases {
+		if got, ok := closestMode(real, c.w, c.h); !ok || got != c.want {
+			t.Errorf("%s: closestMode(%dx%d) = %+v, %v; want %+v", c.name, c.w, c.h, got, ok, c.want)
+		}
+	}
+	// Same aspect, both fill the request: the larger mode wins the tie.
+	if got, _ := closestMode([]mode{m32(1920, 1080), m32(2048, 1152)}, 2560, 1440); got != m32(2048, 1152) {
+		t.Errorf("16:9 tie: got %+v, want 2048x1152", got)
+	}
 	if _, ok := closestMode(nil, 1024, 768); ok {
 		t.Error("empty list: want false")
 	}

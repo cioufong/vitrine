@@ -11,9 +11,12 @@ import (
 type mode struct{ W, H, Bits, Freq int }
 
 // closestMode picks the mode to show a w×h host view with, among modes at the
-// highest bit depth offered: the largest that fits inside w×h, else the
-// smallest. Equal areas go to the aspect ratio closest to w/h, then to the
-// higher refresh rate. False when there are no modes.
+// highest bit depth offered. The host aspect-fits the guest screen into its
+// view, so among the modes that fit inside w×h it takes the one that, scaled
+// to fit, covers the most of the view; modes within 1% of that go to the
+// larger mode, then the aspect ratio closest to w/h, then the higher refresh
+// rate. When none fits it takes the smallest (equal areas: closest aspect,
+// then higher rate). False when there are no modes.
 func closestMode(modes []mode, w, h int) (mode, bool) {
 	bits := 0
 	for _, m := range modes {
@@ -21,32 +24,48 @@ func closestMode(modes []mode, w, h int) (mode, bool) {
 	}
 	want := float64(w) / float64(max(h, 1))
 	aspect := func(m mode) float64 { return math.Abs(float64(m.W)/float64(max(m.H, 1)) - want) }
-	// better reports whether a should win over b when both are equally
-	// eligible; fit selects the largest area, otherwise the smallest.
-	better := func(a, b mode, fit bool) bool {
+	// shown is the view area m covers once scaled to fit inside w×h.
+	shown := func(m mode) float64 {
+		s := min(float64(w)/float64(max(m.W, 1)), float64(h)/float64(max(m.H, 1)))
+		return s * s * float64(m.W) * float64(m.H)
+	}
+	// better breaks ties: area (larger when largest, else smaller), then
+	// aspect, then refresh rate.
+	better := func(a, b mode, largest bool) bool {
 		if aa, ab := a.W*a.H, b.W*b.H; aa != ab {
-			return (aa > ab) == fit
+			return (aa > ab) == largest
 		}
 		if da, db := aspect(a), aspect(b); da != db {
 			return da < db
 		}
 		return a.Freq > b.Freq
 	}
-	var best mode
-	found, fits := false, false
+	var fit, rest []mode
+	bestShown := 0.0
 	for _, m := range modes {
-		if m.Bits != bits {
-			continue
-		}
-		f := m.W <= w && m.H <= h
 		switch {
-		case !found, f && !fits:
-			best, found, fits = m, true, f
-		case f == fits && better(m, best, f):
-			best = m
+		case m.Bits != bits:
+		case m.W <= w && m.H <= h:
+			fit = append(fit, m)
+			bestShown = max(bestShown, shown(m))
+		default:
+			rest = append(rest, m)
 		}
 	}
-	return best, found
+	pick := func(cands []mode, largest bool, ok func(mode) bool) (mode, bool) {
+		var best mode
+		found := false
+		for _, m := range cands {
+			if ok(m) && (!found || better(m, best, largest)) {
+				best, found = m, true
+			}
+		}
+		return best, found
+	}
+	if len(fit) > 0 {
+		return pick(fit, true, func(m mode) bool { return shown(m) >= 0.99*bestShown })
+	}
+	return pick(rest, false, func(mode) bool { return true })
 }
 
 // sameMode compares a chosen mode with the current one by size and bit depth
