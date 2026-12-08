@@ -449,11 +449,18 @@ public enum AgentInstaller {
     /// throwing for a non-zero status; throws `SSHError.unreachable` only when ssh itself failed.
     public static func runReturningStatus(in bundle: VMBundle, command: String,
                                           timeout: TimeInterval = 600) async throws -> (status: Int32, output: String) {
+        let (status, output) = try await runReturningRawStatus(in: bundle, command: command, timeout: timeout)
+        if status == 255 { throw SSHError.unreachable("ssh failed (255): \(output.suffix(400))") }
+        return (status, output)
+    }
+
+    /// `runReturningStatus` without reading 255 as ssh's own failure: for a caller whose command
+    /// reports its exit code itself (ssh's status keeps only its low 8 bits).
+    public static func runReturningRawStatus(in bundle: VMBundle, command: String,
+                                             timeout: TimeInterval = 600) async throws -> (status: Int32, output: String) {
         let t = try target(for: bundle)
         return try await Task.detached {
-            let (status, output) = try sshStatus(t, tool: "/usr/bin/ssh", runArguments(t, command: command), stdin: nil, timeout: timeout)
-            if status == 255 { throw SSHError.unreachable("ssh \(t.username)@\(t.host) failed (255): \(output.suffix(400))") }
-            return (status, output)
+            try sshStatus(t, tool: "/usr/bin/ssh", runArguments(t, command: command), stdin: nil, timeout: timeout)
         }.value
     }
 

@@ -350,6 +350,144 @@ final class Windows3DDriverTests: XCTestCase {
         XCTAssertEqual(decoded, Windows3DDriver.uninstallScript)
     }
 
+    // MARK: Routing (agent, then SSH)
+
+    /// A stand-in for the owner's control socket and for SSH, recording what each was asked.
+    private final class StubRoute: @unchecked Sendable {
+        var agent: VMControl.Response
+        var sshAnswer: Result<(status: Int32, output: String), Error>
+        var agentRequests: [VMControl.Request] = []
+        var sshCommands: [String] = []
+        var sshPushes: [String] = []
+        init(agent: VMControl.Response, ssh: Result<(status: Int32, output: String), Error> = .success((0, ""))) {
+            self.agent = agent; self.sshAnswer = ssh
+        }
+        func access(_ bundle: VMBundle) -> Windows3DDriver.GuestAccess {
+            Windows3DDriver.GuestAccess.routed(bundle: bundle, send: { request, _ in
+                self.agentRequests.append(request)
+                return self.agent
+            }, ssh: .init(run: { command, _ in
+                self.sshCommands.append(command)
+                return try self.sshAnswer.get()
+            }, push: { _, guestPath in
+                self.sshPushes.append(guestPath)
+                if case .failure(let e) = self.sshAnswer { throw e }
+            }))
+        }
+    }
+
+    private var bundle: VMBundle { VMBundle(url: tmp.appendingPathComponent("w.vitrinevm")) }
+    private static let noAgent = VMControl.Response(ok: false, error: "the guest agent is too old for this (no \"exec\")",
+                                                    agentUnavailable: true)
+
+    func testRoutedUsesTheAgentWhenItAnswers() async throws {
+        let route = StubRoute(agent: .init(ok: true, via: "agent", exitCode: 3010, stdout: "out", stderr: "err"))
+        let r = try await route.access(bundle).exec("pnputil x", 600)
+        XCTAssertEqual(r, .init(exitCode: 3010, output: "outerr"))
+        XCTAssertEqual(route.agentRequests.map(\.command), ["pnputil x"])
+        XCTAssertEqual(route.agentRequests.first?.op, .exec)
+        XCTAssertTrue(route.sshCommands.isEmpty)
+    }
+
+    /// Something reached the guest through the agent and failed: that is the answer, not SSH.
+    func testRoutedAgentFailureAndTimeoutAreNotRetriedOverSSH() async throws {
+        let failed = StubRoute(agent: .init(ok: false, error: "access denied", via: "agent"))
+        do { _ = try await failed.access(bundle).exec("x", 60); XCTFail("expected an error") } catch {
+            XCTAssertTrue(error.localizedDescription.contains("access denied"), error.localizedDescription)
+        }
+        let late = StubRoute(agent: .init(ok: true, via: "agent", exitCode: nil, timedOut: true))
+        do { _ = try await late.access(bundle).exec("x", 60); XCTFail("expected an error") } catch {
+            XCTAssertTrue(error.localizedDescription.contains("didn't finish in time"), error.localizedDescription)
+        }
+        XCTAssertTrue(failed.sshCommands.isEmpty)
+        XCTAssertTrue(late.sshCommands.isEmpty)
+    }
+
+    /// ssh's own status keeps only 8 bits (3010 would read 194, 259 would read 3): over SSH the
+    /// command prints its exit code on a last line, and that is what counts.
+    func testSSHCommandPrintsItsExitCode() {
+        XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.installCommand),
+                       #"cmd /v:on /c "(pnputil /add-driver C:\Windows\Temp\vitrine-viogpu3d\viogpu3d.inf /install) & echo VITRINE_EXIT=!errorlevel!""#)
+        XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.clearCommand),
+                       #"cmd /v:on /c "(if exist "C:\Windows\Temp\vitrine-viogpu3d" rmdir /s /q "C:\Windows\Temp\vitrine-viogpu3d") & echo VITRINE_EXIT=!errorlevel!""#)
+        XCTAssertEqual(Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.uninstallCommand),
+                       #"cmd /v:on /c "("# + Windows3DDriver.uninstallCommand + #") & echo VITRINE_EXIT=!errorlevel!""#)
+    }
+
+    func testRoutedFallsBackToSSHAndReadsThePrintedExitCode() async throws {
+        let route = StubRoute(agent: Self.noAgent, ssh: .success((194, "pnputil says hi\r\nVITRINE_EXIT=3010\r\n")))
+        let r = try await route.access(bundle).exec(Windows3DDriver.installCommand, 600)
+        XCTAssertEqual(r, .init(exitCode: 3010, output: "pnputil says hi\r\n"))
+        XCTAssertEqual(route.sshCommands, [Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.installCommand)])
+
+        route.sshAnswer = .success((3, "VITRINE_EXIT=259\r\n"))
+        let got1 = try await route.access(bundle).exec("x", 60).exitCode
+        XCTAssertEqual(got1, 259)
+        // A remote code whose low byte is 255 is the command's, not "ssh couldn't connect".
+        route.sshAnswer = .success((255, "VITRINE_EXIT=255\r\n"))
+        let got2 = try await route.access(bundle).exec("x", 60).exitCode
+        XCTAssertEqual(got2, 255)
+        route.sshAnswer = .success((255, "VITRINE_EXIT=511\r\n"))
+        let got3 = try await route.access(bundle).exec("x", 60).exitCode
+        XCTAssertEqual(got3, 511)
+    }
+
+    /// No printed code: 255 is ssh's own failure (nothing reached the guest), anything else is a
+    /// failure with no code, never a success.
+    func testSSHWithoutThePrintedCode() async throws {
+        let route = StubRoute(agent: Self.noAgent, ssh: .success((255, "Connection refused")))
+        do { _ = try await route.access(bundle).exec("x", 60); XCTFail("expected unavailable") } catch {
+            guard case RemoteOpsError.unavailable(let m) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(m.contains("too old"), m)
+            XCTAssertTrue(m.contains("Connection refused"), m)
+        }
+        route.sshAnswer = .success((0, "no marker"))
+        let got4 = try await route.access(bundle).exec("x", 60)
+        XCTAssertEqual(got4, .init(exitCode: nil, output: "no marker"))
+        route.sshAnswer = .success((15, ""))
+        let got5 = try await route.access(bundle).exec("x", 60).exitCode
+        XCTAssertEqual(got5, 15)
+    }
+
+    /// SSH that never connected (no account, refused) means nothing reached the guest: the install
+    /// goes to the driver disc; a copy that failed over SSH is SSH's answer.
+    func testUnavailableOrFailureMapping() async throws {
+        let none = StubRoute(agent: Self.noAgent, ssh: .failure(VitrineError.invalidConfig("no guest account")))
+        do { _ = try await none.access(bundle).exec("x", 60); XCTFail("expected unavailable") } catch {
+            guard case RemoteOpsError.unavailable = error else { return XCTFail("\(error)") }
+        }
+        let outcome = try await Windows3DDriver.install(driver: try driverFolder(), guest: none.access(bundle),
+                                                        addToDriverDisc: { _ in })
+        XCTAssertEqual(outcome, .addedToDriverDisc)
+
+        let copy = StubRoute(agent: Self.noAgent, ssh: .failure(AgentInstaller.SSHError.commandFailed("scp: permission denied")))
+        do { try await copy.access(bundle).push(tmp, "C:\\x"); XCTFail("expected a failure") } catch {
+            XCTAssertTrue(error is RemoteRouting.Failure, "\(error)")
+            XCTAssertTrue(error.localizedDescription.contains("permission denied"), error.localizedDescription)
+        }
+        XCTAssertEqual(copy.sshPushes, ["C:\\x"])
+    }
+
+    /// The removal goes the install's way: agent first, SSH when the agent can't take it; when
+    /// neither reaches the guest, the reason is kept for Configuration's note.
+    func testRemovalUsesSSHWhenTheAgentIsTooOld() async throws {
+        var c = windows3D()
+        c.setAcceleration3D(false)
+        let saved = Box(c)
+        let route = StubRoute(agent: Self.noAgent, ssh: .success((0, "VITRINE_EXIT=0\r\n")))
+        let removed = try await Windows3DDriver.removeIfPending(c, exec: route.access(bundle).exec) { change in try change(&saved.value) }
+        XCTAssertTrue(removed)
+        XCTAssertEqual(route.sshCommands, [Windows3DDriver.GuestAccess.sshCommand(Windows3DDriver.uninstallCommand)])
+        XCTAssertEqual(saved.value.windows3DDriverRemoved, true)
+
+        let neither = StubRoute(agent: Self.noAgent, ssh: .failure(AgentInstaller.SSHError.unreachable("no address")))
+        let again = Box(c)
+        do { _ = try await Windows3DDriver.removeIfPending(c, exec: neither.access(bundle).exec) { change in try change(&again.value) } } catch {}
+        let reason = again.value.windows3DDriverRemovalFailure ?? ""
+        XCTAssertTrue(reason.contains("too old") && reason.contains("no address"), reason)
+        XCTAssertEqual(again.value.windows3DDriverRemovalPending, true)
+    }
+
     // MARK: Download
 
     /// A tiny zip laid out like the release asset (`drivers/viogpu3d/viogpu3d.inf`).

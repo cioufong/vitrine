@@ -13,23 +13,23 @@ extension VirtualMachineController {
         return Self.addingFullDiskHint(response, op: request.op, lacksFullDisk: agentLacksFullDiskAccess, name: bundle.name)
     }
 
-    /// Once the agent connects after 3D was turned off on Windows: removes viogpu3d so that the next
-    /// start can leave Basic display (see `Windows3DDriver.removeIfPending`).
+    /// Once the agent connects after 3D was turned off on Windows: removes viogpu3d so that Basic
+    /// display can go off (see `Windows3DDriver.removeIfPending`). Routed like the install: the
+    /// agent first, SSH when the agent can't take it (one that predates `exec`).
     func removeWindows3DDriverIfPending() {
-        guard config.windows3DDriverRemovalPending == true, let ops = remoteOps else { return }
-        guard !removingWindows3DDriver else { return }
+        guard config.windows3DDriverRemovalPending == true, !removingWindows3DDriver else { return }
         removingWindows3DDriver = true
+        let bundle = bundle
+        let guest = Windows3DDriver.GuestAccess.routed(bundle: bundle) { [weak self] request, _ in
+            guard let self else { throw VMControl.OwnerUnreachable(message: "\(bundle.name) is no longer open") }
+            return await self.handleRemote(request)
+        }
         Task { @MainActor [weak self] in
             defer { self?.removingWindows3DDriver = false }
             guard let self else { return }
             do {
-                let removed = try await Windows3DDriver.removeIfPending(self.config, exec: { command, timeout in
-                    let r = try await ops.exec(command, timeout: timeout)
-                    if r.timedOut { throw VitrineError.backend("removing the 3D driver didn't finish in time") }
-                    if r.exitCode == nil, let error = r.error { throw RemoteOpsError.guest(error) }
-                    return .init(exitCode: r.exitCode,
-                                 output: String(decoding: r.stdout, as: UTF8.self) + String(decoding: r.stderr, as: UTF8.self))
-                }, updateConfig: { change in _ = try self.updateConfig(change) })
+                let removed = try await Windows3DDriver.removeIfPending(self.config, exec: guest.exec,
+                                                                       updateConfig: { change in _ = try self.updateConfig(change) })
                 if removed { self.notice("removed the 3D driver; Basic display turns off once the VM is shut down (not suspended)") }
             } catch {
                 self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")

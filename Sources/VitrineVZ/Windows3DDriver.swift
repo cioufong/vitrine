@@ -192,9 +192,25 @@ public enum Windows3DDriver {
 
         public typealias Send = @Sendable (VMControl.Request, TimeInterval) async throws -> VMControl.Response
 
+        /// The SSH side of `routed` (replaced in tests).
+        struct SSH: Sendable {
+            /// Runs a command and returns ssh's status and output, without reading 255 as anything.
+            var run: @Sendable (_ command: String, _ timeout: TimeInterval) async throws -> (status: Int32, output: String)
+            var push: @Sendable (_ local: URL, _ guestPath: String) async throws -> Void
+
+            static func live(_ bundle: VMBundle) -> SSH {
+                SSH(run: { command, timeout in
+                    try await AgentInstaller.runReturningRawStatus(in: bundle, command: command, timeout: timeout)
+                }, push: { local, guestPath in
+                    try await AgentInstaller.push(in: bundle, local: local, remote: guestPath)
+                })
+            }
+        }
+
         /// `RemoteRouting`: the owner's agent through `send`, SSH when nothing reached the guest that way.
-        static func routed(bundle: VMBundle, send: @escaping Send) -> GuestAccess {
-            GuestAccess(exec: { command, timeout in
+        static func routed(bundle: VMBundle, send: @escaping Send, ssh: SSH? = nil) -> GuestAccess {
+            let ssh = ssh ?? .live(bundle)
+            return GuestAccess(exec: { command, timeout in
                 let seconds = Int(timeout.rounded(.up))
                 switch try await RemoteRouting.ask(VMControl.Request(op: .exec, command: command, timeout: seconds),
                                                    timeout: VMControl.remoteTimeout(forExec: seconds), through: send) {
@@ -203,8 +219,8 @@ public enum Windows3DDriver {
                     return CommandResult(exitCode: r.exitCode, output: [r.stdout, r.stderr].compactMap { $0 }.joined())
                 case .ssh(let why):
                     do {
-                        let (status, output) = try await AgentInstaller.runReturningStatus(in: bundle, command: command, timeout: timeout)
-                        return CommandResult(exitCode: Int(status), output: output)
+                        let (status, output) = try await ssh.run(sshCommand(command), timeout)
+                        return try sshResult(status: status, output: output)
                     } catch {
                         throw unavailableOrFailure(agent: why, ssh: error)
                     }
@@ -214,11 +230,33 @@ public enum Windows3DDriver {
                                                    timeout: 3600 + 60, through: send) {
                 case .agent: return
                 case .ssh(let why):
-                    do { try await AgentInstaller.push(in: bundle, local: local, remote: guestPath) } catch {
+                    do { try await ssh.push(local, guestPath) } catch {
                         throw unavailableOrFailure(agent: why, ssh: error)
                     }
                 }
             })
+        }
+
+        static let exitMarker = "VITRINE_EXIT="
+
+        /// `command` for the guest's cmd.exe over SSH, printing its exit code on a last line: ssh's
+        /// own status keeps only the low 8 bits (pnputil's 3010 would read 194, 259 would read 3).
+        /// Delayed expansion (`/v:on`, `!errorlevel!`) reads the code after the command has run.
+        static func sshCommand(_ command: String) -> String {
+            #"cmd /v:on /c "(\#(command)) & echo \#(exitMarker)!errorlevel!""#
+        }
+
+        /// The result of an `sshCommand`: the printed exit code, whatever ssh's status says. Without
+        /// it, 255 is ssh's own failure (nothing reached the guest) and anything else a failure
+        /// with no code, never a success.
+        static func sshResult(status: Int32, output: String) throws -> CommandResult {
+            if let marker = output.range(of: exitMarker, options: .backwards),
+               marker.lowerBound == output.startIndex || output[output.index(before: marker.lowerBound)].isNewline,
+               let code = Int(output[marker.upperBound...].prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)) {
+                return CommandResult(exitCode: code, output: String(output[..<marker.lowerBound]))
+            }
+            if status == 255 { throw AgentInstaller.SSHError.unreachable("ssh failed (255): \(output.suffix(400))") }
+            return CommandResult(exitCode: status == 0 ? nil : Int(status), output: output)
         }
 
         /// SSH that never connected (no account or password, no address, refused) means nothing
