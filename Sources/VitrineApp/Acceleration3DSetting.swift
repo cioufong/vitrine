@@ -18,7 +18,13 @@ func acceleration3DToggleState(config: VMConfig, locked: Bool = false) -> (enabl
     }
     if locked { return (false, String(localized: "Shut down the VM to change 3D acceleration.")) }
     guard config.guestOS == .windows else { return (true, vdagentNote) }
-    return (true, String(localized: "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run."))
+    return (true, String(localized: "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.")
+        + " " + windows3DWindowFollowNote)
+}
+
+/// The 3D driver offers a list of modes; the agent picks the closest one to the window (agent 0.5+).
+var windows3DWindowFollowNote: String {
+    String(localized: "The display follows the window size (the closest mode the 3D driver offers) only with the Vitrine agent 0.5 or later.")
 }
 
 /// The "Install 3D Driver" button: shown for Windows on QEMU with 3D on, usable only while the VM
@@ -48,7 +54,7 @@ func windows3DDriverRemovalNote(config: VMConfig) -> String? {
 }
 
 var windows3DDriverPendingNote: String {
-    String(localized: "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver when its guest agent next connects, then turns Basic display off once the VM is shut down (not suspended). Without the agent: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.")
+    String(localized: "3D acceleration was turned off, and its driver shows nothing without it. Vitrine removes the 3D driver once the running guest is reachable (through its guest agent, or over SSH), then turns Basic display off once the VM is shut down (not suspended). If Vitrine can't reach it: in Device Manager, uninstall “Red Hat VirtIO GPU 3D controller” and delete its driver first, then turn Basic display off. Turning it off before the driver is removed leaves Windows with a black screen.")
 }
 
 /// Downloads viogpu3d and installs it in the running guest (see `Windows3DDriver`), then says what happened.
@@ -100,7 +106,6 @@ extension VMConfig.Acceleration3DUnavailability {
         case .macOSGuest: String(localized: "macOS guests already have Metal acceleration.")
         case .x86Guest: String(localized: "3D acceleration needs an Arm (aarch64) guest.")
         case .needsQEMU: String(localized: "3D needs the QEMU backend; create the VM on QEMU.")
-        case .windowsNotYet: String(localized: "Windows 3D acceleration arrives with the 3D driver installer.")
         case .windowsSetup: String(localized: "Turn 3D on after Windows setup has finished.")
         case .windowsBasicDisplay: String(localized: "Turn off Basic display after installing the virtio drivers.")
         }

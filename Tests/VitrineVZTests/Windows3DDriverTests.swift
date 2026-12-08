@@ -202,19 +202,19 @@ final class Windows3DDriverTests: XCTestCase {
     func testThreeDCanBeTurnedBackOnWhileBasicDisplayIsForcedForTheRemoval() async throws {
         var pending = windows3D()
         pending.setAcceleration3D(false)
-        XCTAssertNil(pending.acceleration3DUnavailability(windows3D: true))
+        XCTAssertNil(pending.acceleration3DUnavailability)
         pending.setAcceleration3D(true)
         XCTAssertTrue(pending.display.acceleration3D)
         XCTAssertFalse(pending.display.basicFramebuffer)
         XCTAssertNil(pending.windows3DDriverRemovalPending)
-        XCTAssertNil(pending.acceleration3DUnavailability(windows3D: true))
+        XCTAssertNil(pending.acceleration3DUnavailability)
 
         var removed = windows3D()
         removed.setAcceleration3D(false)
         let saved = Box(removed)
         _ = try await Windows3DDriver.removeIfPending(removed, exec: StubGuest().access.exec) { change in try change(&saved.value) }
         removed = saved.value
-        XCTAssertNil(removed.acceleration3DUnavailability(windows3D: true))
+        XCTAssertNil(removed.acceleration3DUnavailability)
         removed.setAcceleration3D(true)
         XCTAssertTrue(removed.display.acceleration3D)
         XCTAssertFalse(removed.display.basicFramebuffer)
@@ -224,7 +224,7 @@ final class Windows3DDriverTests: XCTestCase {
         var users = windows3D()
         users.display.acceleration3D = false
         users.setBasicFramebuffer(true)
-        XCTAssertEqual(users.acceleration3DUnavailability(windows3D: true), .windowsBasicDisplay)
+        XCTAssertEqual(users.acceleration3DUnavailability, .windowsBasicDisplay)
     }
 
     func testFailedUninstallKeepsBasicDisplayAndTheFlag() async throws {

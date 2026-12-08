@@ -43,7 +43,7 @@ extension VirtualMachineController {
                 }
             } catch {
                 failed = true
-                self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and it is tried again when the agent next connects")
+                self.notice("could not remove the 3D driver yet (\(error.localizedDescription)); the VM stays on Basic display and Vitrine tries again once the running guest is reachable (through the agent, or over SSH)")
             }
             self.removingWindows3DDriver = false
             if failed, self.windows3DDriverRemovalSkipped, self.state == .running { self.removeWindows3DDriverIfPending() }
