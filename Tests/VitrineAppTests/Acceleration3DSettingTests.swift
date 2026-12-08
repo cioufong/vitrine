@@ -73,7 +73,7 @@ final class Acceleration3DSettingTests: XCTestCase {
             "VMs with 3D acceleration can't be suspended; closing the window shuts the VM down or keeps it running.",
             windows3DDriverPendingNote,
             windows3DWindowFollowNote,
-            "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.",
+            "Experimental. Direct3D 11; Direct3D 12 games won't run.",
             "Vitrine couldn't remove it yet: %@. If the guest agent in Windows is old, update it (vitrinectl agent install %@), or remove the driver by hand as above.",
             "Vitrine removed the 3D driver. Basic display turns off when the VM is next shut down (not suspended).",
         ]
@@ -117,7 +117,7 @@ final class Acceleration3DSettingTests: XCTestCase {
         var c = windows()
         let off = acceleration3DToggleState(config: c)
         XCTAssertTrue(off.enabled)
-        XCTAssertEqual(off.caption, "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run. "
+        XCTAssertEqual(off.caption, "Experimental. Direct3D 11; Direct3D 12 games won't run. "
             + windows3DWindowFollowNote)
         XCTAssertTrue(windows3DWindowFollowNote.contains("Vitrine agent 0.5 or later"), windows3DWindowFollowNote)
         c.display.acceleration3D = true

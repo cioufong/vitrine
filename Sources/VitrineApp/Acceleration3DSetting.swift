@@ -18,7 +18,7 @@ func acceleration3DToggleState(config: VMConfig, locked: Bool = false) -> (enabl
     }
     if locked { return (false, String(localized: "Shut down the VM to change 3D acceleration.")) }
     guard config.guestOS == .windows else { return (true, vdagentNote) }
-    return (true, String(localized: "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.")
+    return (true, String(localized: "Experimental. Direct3D 11; Direct3D 12 games won't run.")
         + " " + windows3DWindowFollowNote)
 }
 

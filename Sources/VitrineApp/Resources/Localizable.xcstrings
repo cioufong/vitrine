@@ -4115,24 +4115,24 @@
         }
       }
     },
-    "Experimental. Direct3D 11 and Vulkan; Direct3D 12 games won't run.": {
+    "Experimental. Direct3D 11; Direct3D 12 games won't run.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試験的機能です。Direct3D 11 と Vulkan に対応し、Direct3D 12 のゲームは動作しません。"
+            "value": "試験的機能です。Direct3D 11 に対応し、Direct3D 12 のゲームは動作しません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实验性功能。支持 Direct3D 11 和 Vulkan；Direct3D 12 游戏无法运行。"
+            "value": "实验性功能。支持 Direct3D 11；Direct3D 12 游戏无法运行。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "實驗性功能。支援 Direct3D 11 和 Vulkan；Direct3D 12 遊戲無法執行。"
+            "value": "實驗性功能。支援 Direct3D 11；Direct3D 12 遊戲無法執行。"
           }
         }
       }
