@@ -66,12 +66,12 @@ public struct SnapshotStore: Sendable {
         guard isRelativePath(path), let first = path.split(separator: "/").first else { return false }
         let name = first.lowercased() // APFS commonly compares these names without case.
         return !Set(persistentFiles + memoryFiles + ["snapshots", "snapshot.json", "run.lock", "guest-account.secret"])
-            .contains(name) && !name.hasPrefix(".restore-")
+            .contains(name) && !name.hasPrefix(SnapshotRecovery.workPrefix) && !name.hasPrefix(SnapshotRecovery.discardedPrefix)
     }
 
     /// Checks every existing ancestor, even for a missing destination. Do not follow symlinks:
     /// replacing one would otherwise write through an alias or change its meaning on restore.
-    fileprivate static func validatePath(_ path: String, in root: URL, recursive: Bool = false) throws {
+    static func validatePath(_ path: String, in root: URL, recursive: Bool = false) throws {
         guard isRelativePath(path) else { throw VitrineError.invalidConfig("unsafe snapshot path: \(path)") }
         let fm = FileManager.default
         var url = root
@@ -240,34 +240,15 @@ public struct SnapshotStore: Sendable {
         }
     }
 
-    /// Identifies the staged item across a rename, and notices replacement or in-place writes
-    /// before rollback touches it. A new destination belongs to whoever created it.
-    private struct RestoreFileStamp: Equatable {
-        var device: Int64
-        var inode: UInt64
-        var size: Int64
-        var modifiedSeconds: Int
-        var modifiedNanoseconds: Int
-
-        static func read(_ url: URL) throws -> RestoreFileStamp? {
-            var info = stat()
-            guard lstat(url.path, &info) == 0 else {
-                if errno == ENOENT { return nil }
-                throw VitrineError.io("cannot inspect \(url.path): \(String(cString: strerror(errno)))")
-            }
-            return RestoreFileStamp(device: Int64(info.st_dev), inode: UInt64(info.st_ino), size: info.st_size,
-                modifiedSeconds: info.st_mtimespec.tv_sec, modifiedNanoseconds: info.st_mtimespec.tv_nsec)
-        }
-    }
-
     /// Reverts the VM to a snapshot; current state is discarded. Current files are moved aside
     /// first and put back on failure. If rollback also fails, retain recovery files and report
-    /// their location rather than deleting the only original copy.
+    /// their location rather than deleting the only original copy. If this is cut short altogether,
+    /// the next lock on the bundle undoes it (SnapshotRecovery).
     public func restore(_ id: UUID) throws {
         try locked {
             let fm = makeFileManager()
-            if let recovery = try fm.contentsOfDirectory(at: bundle.url, includingPropertiesForKeys: nil)
-                .first(where: { $0.lastPathComponent.hasPrefix(".restore-") }) {
+            // Taking the lock already undid whatever could be undone.
+            if let recovery = try SnapshotRecovery.workspaces(in: bundle, fileManager: fm).first {
                 throw VitrineError.io("unfinished snapshot restore at \(recovery.path); recover its original files before retrying or starting the VM")
             }
             let dir = directory(for: id)
@@ -278,7 +259,7 @@ public struct SnapshotStore: Sendable {
             // The Secure Boot marker records which keys efivars.fd holds; it must not outlive them.
             let staleState = Self.memoryFiles + ["tpm", "efivars.fd", "efivars.secureboot"]
             for file in staleState { try Self.validatePath(file, in: bundle.url, recursive: true) }
-            let work = bundle.url.appendingPathComponent(".restore-\(UUID().uuidString)", isDirectory: true)
+            let work = bundle.url.appendingPathComponent(SnapshotRecovery.workPrefix + UUID().uuidString, isDirectory: true)
             let staged = work.appendingPathComponent("new", isDirectory: true)
             let backup = work.appendingPathComponent("old", isDirectory: true)
             try fm.createDirectory(at: staged, withIntermediateDirectories: true)
@@ -295,10 +276,23 @@ public struct SnapshotStore: Sendable {
             // 2. Move every current state file aside: the snapshot's files, plus saved RAM (and
             //    TPM/EFI state) the snapshot doesn't have, which must not survive the restore.
             let toReplace = Set(snap.files).union(staleState.filter { fm.fileExists(atPath: bundle.resolve($0).path) })
+                .filter { fm.fileExists(atPath: bundle.resolve($0).path) }
             var movedAside: [String] = []
-            var installed: [(file: String, stamp: RestoreFileStamp)] = []
+            var installed: [String] = []
+            // What is about to move, on disk before anything does.
+            var stamps: [String: SnapshotRecovery.Stamp] = [:]
+            for file in snap.files {
+                let source = staged.appendingPathComponent(file)
+                guard let stamp = try SnapshotRecovery.Stamp.read(source) else { throw VitrineError.fileNotFound(source.path) }
+                stamps[file] = stamp
+            }
+            let plan = work.appendingPathComponent(SnapshotRecovery.planName)
+            try JSONEncoder().encode(SnapshotRecovery.Plan(originals: toReplace.sorted(), installed: stamps)).write(to: plan)
+            let planFile = try FileHandle(forWritingTo: plan)
+            try planFile.synchronize()
+            try planFile.close()
             do {
-                for file in toReplace where fm.fileExists(atPath: bundle.resolve(file).path) {
+                for file in toReplace {
                     let dst = backup.appendingPathComponent(file)
                     try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try fm.moveItem(at: bundle.resolve(file), to: dst)
@@ -309,21 +303,22 @@ public struct SnapshotStore: Sendable {
                     let target = bundle.resolve(file)
                     try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                     let source = staged.appendingPathComponent(file)
-                    guard let stamp = try RestoreFileStamp.read(source) else { throw VitrineError.fileNotFound(source.path) }
                     try fm.moveItem(at: source, to: target)
-                    installed.append((file, stamp))
+                    installed.append(file)
                 }
+                // 4. Done: from here the workspace no longer counts as an unfinished restore.
+                try SnapshotRecovery.discard(work, fileManager: fm)
             } catch {
                 let restoreError = error
                 var rollbackErrors: [String] = []
                 // Move our installed copies back into staging; never remove a destination that
                 // someone replaced/changed meanwhile. Keep these copies until recovery succeeds.
-                for (file, stamp) in installed.reversed() {
+                for file in installed.reversed() {
                     do {
                         try Self.validatePath(file, in: bundle.url)
                         let target = bundle.resolve(file)
-                        if let current = try RestoreFileStamp.read(target) {
-                            guard current == stamp else { throw VitrineError.io("destination changed: \(target.path)") }
+                        if let current = try SnapshotRecovery.Stamp.read(target) {
+                            guard current == stamps[file] else { throw VitrineError.io("destination changed: \(target.path)") }
                             try fm.moveItem(at: target, to: staged.appendingPathComponent(file))
                         }
                     } catch { rollbackErrors.append("\(file): \(error.localizedDescription)") }
@@ -332,7 +327,7 @@ public struct SnapshotStore: Sendable {
                     do {
                         try Self.validatePath(file, in: bundle.url)
                         let target = bundle.resolve(file)
-                        guard try RestoreFileStamp.read(target) == nil else {
+                        guard try SnapshotRecovery.Stamp.read(target) == nil else {
                             throw VitrineError.io("recovery destination already exists: \(target.path)")
                         }
                         // FileManager.moveItem refuses an existing target; do not replace a new
@@ -342,7 +337,7 @@ public struct SnapshotStore: Sendable {
                 }
                 if !rollbackErrors.isEmpty {
                     preserveRecoveryFiles = true
-                    throw VitrineError.io("snapshot restore failed: \(restoreError.localizedDescription). Rollback incomplete: \(rollbackErrors.joined(separator: "; ")). Recovery files retained at \(work.path); original files remain at \(backup.path). Recover them before retrying or starting the VM")
+                    throw VitrineError.io("snapshot restore failed: \(restoreError.localizedDescription). Rollback incomplete: \(rollbackErrors.joined(separator: "; ")). Recovery files retained at \(work.path); original files remain at \(backup.path). Vitrine tries again the next time the VM is used; if it still can't, recover them before starting the VM")
                 }
                 throw restoreError
             }
