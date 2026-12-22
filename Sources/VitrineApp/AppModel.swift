@@ -267,6 +267,9 @@ final class AppModel: ObservableObject {
     func refresh() {
         try? FileManager.default.createDirectory(at: VMLibrary.root, withIntermediateDirectories: true)
         bundles = VMLibrary.list()
+        // A VM removed outside the app is forgotten, so that its open windows close (UnavailableVMView).
+        let live = Set(liveControllers.map(ObjectIdentifier.init))
+        controllers = controllers.filter { live.contains(ObjectIdentifier($0.value)) || !$0.value.bundle.isMissing }
         for b in bundles { controllers[b.url.path]?.reloadConfig() }
         // A VM being created (by vitrinectl, say) appears once its marker goes, which the library
         // watcher doesn't see (it is inside the bundle): look again while one is in progress.

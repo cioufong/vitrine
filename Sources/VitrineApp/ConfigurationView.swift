@@ -34,7 +34,7 @@ struct ConfigurationView: View {
             ConfigurationContent(bundle: bundle, controller: c)
                 .onAppear { c.reloadConfig() }
         } else {
-            Text("Cannot open configuration").padding()
+            UnavailableVMView(bundle: bundle, windowID: "config", message: "Cannot open configuration")
         }
     }
 }

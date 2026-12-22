@@ -15,7 +15,7 @@ struct VMWindowView: View {
             VMWindowContent(bundle: bundle, controller: c)
                 .focusedSceneValue(\.focusedVM, bundle.url.path)
         } else {
-            Text("Cannot open \(bundle.url.path)").padding()
+            UnavailableVMView(bundle: bundle, windowID: "vm", message: "Cannot open \(bundle.url.path)")
         }
     }
 }
