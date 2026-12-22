@@ -363,7 +363,7 @@ public enum TarExtractor {
         while i < body.endIndex {
             guard let space = body[i...].firstIndex(of: 0x20),
                   let len = Int(String(decoding: body[i..<space], as: UTF8.self)), len > 0,
-                  i + len <= body.endIndex else { break }
+                  len <= body.endIndex - i, space + 1 < i + len else { break } // the guest wrote these lengths
             let record = body[(space + 1)..<(i + len - 1)]
             if let eq = record.firstIndex(of: UInt8(ascii: "=")) {
                 out[String(decoding: record[record.startIndex..<eq], as: UTF8.self)] =

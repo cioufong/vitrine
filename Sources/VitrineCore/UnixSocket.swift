@@ -49,7 +49,7 @@ public enum UnixSocket {
 
     /// Connects to the socket at `path`. With a `timeout`, retries until the socket accepts (QEMU
     /// creates its sockets shortly after launch). Writes to the result never raise SIGPIPE.
-    public static func connect(path: String, timeout: TimeInterval? = nil) throws -> Int32 {
+    public static func connect(path: String, timeout: TimeInterval? = nil, giveUp: (() -> Bool)? = nil) throws -> Int32 {
         let addr = try address(path)
         let deadline = Date().addingTimeInterval(timeout ?? 0)
         while true {
@@ -62,7 +62,7 @@ public enum UnixSocket {
             let message = String(cString: strerror(errno))
             close(fd)
             guard timeout != nil else { throw VitrineError.io("cannot connect to \(path): \(message)") }
-            if Date() > deadline { throw VitrineError.io("could not connect to \(path)") }
+            if Date() > deadline || giveUp?() == true { throw VitrineError.io("could not connect to \(path)") }
             usleep(100_000)
         }
     }
@@ -75,6 +75,48 @@ public enum UnixSocket {
         }
         for fd in fds { setBufferSizes(fd, send: 1 << 20, receive: 4 << 20) }
         return (fds[0], fds[1])
+    }
+
+    /// A connected stream pair with 1 MB buffers, neither end inherited by child processes.
+    public static func streamPair() throws -> (Int32, Int32) {
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
+            throw VitrineError.io("socketpair: \(String(cString: strerror(errno)))")
+        }
+        for fd in fds {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+            var on: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            enlargeBuffers(fd)
+        }
+        return (fds[0], fds[1])
+    }
+
+    /// `writeAll`, with a copy of `descriptor` attached to the first byte (SCM_RIGHTS).
+    public static func writeAll(_ fd: Int32, _ data: Data, passing descriptor: Int32) -> Bool {
+        // cmsghdr (12 bytes, no padding before the data on Darwin) and one descriptor.
+        var control = cmsghdr(cmsg_len: 16, cmsg_level: SOL_SOCKET, cmsg_type: SCM_RIGHTS)
+        var bytes = withUnsafeBytes(of: &control) { Data($0) }
+        withUnsafeBytes(of: descriptor) { bytes.append(contentsOf: $0) }
+        var payload = data
+        let sent = payload.withUnsafeMutableBytes { raw in
+            bytes.withUnsafeMutableBytes { c in
+                var iov = iovec(iov_base: raw.baseAddress, iov_len: raw.count)
+                return withUnsafeMutablePointer(to: &iov) { iovp -> Int in
+                    var m = msghdr()
+                    m.msg_iov = iovp
+                    m.msg_iovlen = 1
+                    m.msg_control = c.baseAddress
+                    m.msg_controllen = socklen_t(c.count)
+                    while true {
+                        let n = sendmsg(fd, &m, 0)
+                        if n >= 0 || errno != EINTR { return n }
+                    }
+                }
+            }
+        }
+        guard sent > 0 else { return false }
+        return sent == data.count || writeAll(fd, data.dropFirst(sent))
     }
 
     /// Larger stream buffers for network traffic: the defaults (8 KB) hold five frames.

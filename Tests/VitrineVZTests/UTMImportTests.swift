@@ -95,6 +95,8 @@ final class UTMImportTests: XCTestCase {
         XCTAssertTrue(r.notes.contains { $0.contains("UEFI variables") }, "\(r.notes)")
         XCTAssertFalse(QEMUEnvironment.variableStoreFits(size: 655_360, .aarch64))
         XCTAssertTrue(QEMUEnvironment.variableStoreFits(size: 64 << 20, .aarch64))
+        XCTAssertFalse(QEMUEnvironment.variableStoreFits(size: 655_360, .x86_64))
+        XCTAssertTrue(QEMUEnvironment.variableStoreFits(size: 540_672, .x86_64))
         XCTAssertEqual(try Data(contentsOf: r.bundle.tpmStateDirectory.appendingPathComponent("tpm2-00.permall")), Data("tpm".utf8))
         XCTAssertTrue(r.notes.contains { $0.contains("CD image") })
     }
@@ -248,6 +250,29 @@ final class UTMImportTests: XCTestCase {
             XCTAssertThrowsError(try UTMImporter.importVM(utm, name: "qemuEscape\(index)")) {
                 XCTAssertTrue("\($0)".contains("Data directory"))
             }
+        }
+    }
+
+    /// A drive (or any copied file) that is a folder could carry symlinks into the new VM.
+    func testRefusesCopySourcesThatAreNotRegularFiles() throws {
+        let outside = root.appendingPathComponent("outside.txt")
+        try Data("mine".utf8).write(to: outside)
+        try fm.setAttributes([.posixPermissions: 0o444], ofItemAtPath: outside.path)
+        for folder in ["AAAA.img", "efi_vars.fd"] {
+            let utm = try makeUTM("Folder", [
+                "Backend": "Apple", "ConfigurationVersion": 4, "Information": ["Name": "Folder"],
+                "System": ["Architecture": "aarch64", "Boot": ["OperatingSystem": "Linux", "UEFIBoot": true]],
+                "Drive": [["ImageName": "AAAA.img", "ReadOnly": false]],
+            ], data: folder == "AAAA.img" ? [:] : ["AAAA.img": raw("root disk")])
+            let dir = utm.appendingPathComponent("Data/\(folder)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: dir.appendingPathComponent("link"), withDestinationURL: outside)
+            XCTAssertThrowsError(try UTMImporter.importVM(utm, name: nil), folder) {
+                XCTAssertTrue($0.localizedDescription.contains("regular file"), $0.localizedDescription)
+            }
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.appendingPathComponent("library").path), [], folder)
+            XCTAssertEqual((try fm.attributesOfItem(atPath: outside.path)[.posixPermissions] as? NSNumber)?.intValue, 0o444)
+            try fm.removeItem(at: utm)
         }
     }
 

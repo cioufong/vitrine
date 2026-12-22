@@ -338,7 +338,7 @@ public enum TarListing {
                 throw fail("member \(name) has an unreadable size")
             }
             let data = offset + 512
-            guard data + size <= fileSize else { throw fail("member \(name) is truncated") }
+            guard size <= fileSize - data else { throw fail("member \(name) is truncated") }
             members.append(Member(name: name, offset: data, size: size))
             guard members.count <= maxMembers else { throw fail("too many members") }
             offset = data + (size + 511) / 512 * 512

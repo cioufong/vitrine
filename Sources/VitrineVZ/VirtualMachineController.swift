@@ -25,8 +25,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             case .paused: break
             default: runningSince = nil
             }
+            if state == .running { settledDisplayMode.vmIsRunning() }
         }
     }
+    /// The size's second send after a 3D driver install (see `resendDisplayModeOnceSettled`).
+    let settledDisplayMode = SettledResend()
     @Published public private(set) var lastError: String?
     @Published public private(set) var agent: AgentSession? {
         // Exec and file copy follow the session: a new session gets fresh ops, and requests still
@@ -69,8 +72,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Tests only: stands in for a running backend.
     var backendOverride: MachineBackend?
     /// Whether a backend is live, whatever `state` says (e.g. `.error` after a suspend whose
-    /// recovery couldn't be confirmed): Force Stop is what ends it.
-    public var hasLiveBackend: Bool { backend != nil }
+    /// recovery couldn't be confirmed), or a start is under way: Force Stop is what ends it.
+    public var hasLiveBackend: Bool { backend != nil || starting != nil }
     private var agentRetryTask: Task<Void, Never>?
     let log: VMLog
     /// USB drives and devices plugged into the running VM.
@@ -111,12 +114,30 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// `NetworkLink.open` off the main actor: joining a network waits for its owner (`vitrinectl
     /// netd`) and for vmnet, up to 15 s each, which would freeze the UI if done here.
-    private static func openNetworkLink(bundle: VMBundle, config: VMConfig, qemu: Bool) async throws -> NetworkLink? {
+    /// Replaced by tests.
+    var networkOpener: (VMBundle, VMConfig, _ qemu: Bool) async throws -> NetworkLink? = { bundle, config, qemu in
         try await Task.detached { try NetworkLink.open(bundle: bundle, config: config, qemu: qemu) }.value
     }
 
+    /// A `start` that hasn't finished. It owns the run (state, lock, backend) until it has: whatever
+    /// ends the run meanwhile is noted here, and `start` acts on it.
+    private final class StartAttempt {
+        var forcedOff = false
+        /// The VM ended by itself before `start` got to publish it as running.
+        var end: (() -> Void)?
+        func check() throws { if forcedOff { throw StoppedWhileStarting() } }
+    }
+    private struct StoppedWhileStarting: Error {}
+    private var starting: StartAttempt?
+
+    /// Ends a run, or leaves that to the `start` still under way.
+    private func whenStarted(_ end: @escaping () -> Void) {
+        if let starting { starting.end = end } else { end() }
+    }
+
+    /// Returns without an error when `forceStop` ended it before the VM ran.
     public func start(recovery: Bool = false) async throws {
-        guard state == .stopped || state == .suspended || state == .error else { return }
+        guard state == .stopped || state == .suspended || state == .error, starting == nil else { return }
         lastError = nil
         config = try bundle.loadConfig()
         try bundle.acquireRunLock()
@@ -126,88 +147,107 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             bundle.releaseRunLock()
             throw error
         }
+        let attempt = StartAttempt()
+        starting = attempt
         state = .starting
-        if usesQEMU {
-            do {
-                try config.validate(bundle: bundle)
-                let machine = try QEMUMachine(bundle: bundle, config: config)
-                machine.onExit = { [weak self, weak machine] exit in
-                    guard let self, let machine, self.qemu === machine else { return }
-                    if self.state == .suspending { return }
-                    if WindowsSetup(self.config).isFinished(by: exit, isRunning: self.state == .running) {
-                        self.finishWindowsSetup()
-                        return
-                    }
-                    if exit.killedByHost, self.state != .stopping {
-                        self.log.write("QEMU was terminated from the host (status \(exit.status))")
-                    }
-                    let err: Error? = (exit.status == 0 || self.state == .stopping) ? nil
-                        : VitrineError.backend("QEMU exited with status \(exit.status)\n\(exit.tail ?? "")")
-                    self.didStop(error: err)
-                }
-                machine.onControlReconnected = { [weak self, weak machine] status in
-                    guard let self, let machine, self.qemu === machine else { return }
-                    self.controlReconnected(status: status)
-                }
-                qemu = machine
-                networkLink = try await Self.openNetworkLink(bundle: bundle, config: config, qemu: true)
-                machine.netdev = networkLink?.qemuNetdev
-                if let link = networkLink { log.write("network: \(link.summary)") }
-                try await machine.start()
-                state = .running
-                log.write("started on QEMU (\(config.effectiveArchitecture.rawValue), cpus=\(config.cpuCount) mem=\(config.memoryMiB)MiB)")
-                startAgentConnector()
-                didStartCommon()
-            } catch {
-                await qemu?.forceStop()
-                qemu = nil
-                fail(error)
-                throw error
-            }
-            return
-        }
         do {
-            let restoring = hasSavedState && !recovery
-            let withUSB = !restoring || FileManager.default.fileExists(atPath: bundle.savedStateUSBMarkerURL.path)
-            let withSpice = ConfigurationBuilder.attachesSpiceClipboard(config: config, restoring: restoring,
-                                                                        savedMarker: bundle.savedStateSpiceClipboard)
-            networkLink = try await Self.openNetworkLink(bundle: bundle, config: config, qemu: false)
-            if let link = networkLink { log.write("network: \(link.summary)") }
-            let vzConfig = try ConfigurationBuilder.build(bundle: bundle, config: config, usbController: withUSB,
-                                                          spiceClipboard: withSpice,
-                                                          networkAttachment: networkLink?.vzAttachment)
-            spiceClipboardThisRun = withSpice
-            if withSpice, config.features.clipboard {
-                log.write("clipboard: SPICE agent port attached (shared at all times, not only while focused)")
-            }
-            // What the configuration really has (no xHCI before macOS 15), not what was asked for.
-            let hasUSBController: Bool
-            if #available(macOS 15, *) { hasUSBController = !vzConfig.usbControllers.isEmpty } else { hasUSBController = false }
-            let vm = VZVirtualMachine(configuration: vzConfig)
-            vm.delegate = self
-            vz = VZBackend(vm: vm, bundle: bundle, hasUSBController: hasUSBController)
-            if hasSavedState && !recovery {
-                try await restoreSavedState(vm, vzConfig: vzConfig)
-            } else {
-                if hasSavedState {
-                    // A recovery boot can modify the disk; the old RAM image would no longer match it.
-                    try? FileManager.default.removeItem(at: bundle.savedStateURL)
-                    try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
-                    try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
-                    try? FileManager.default.removeItem(at: bundle.suspendedUSBURL)
-                    log.write("discarded saved state for a recovery boot")
-                }
-                try await boot(vm, recovery: recovery)
-                watchProvisioning()
-            }
-            state = .running
-            log.write("started (cpus=\(config.cpuCount) mem=\(config.memoryMiB)MiB)")
-            startAgentConnector()
-            autoInstallAgentIfNeeded()
-            didStartCommon()
+            if usesQEMU { try await launchQEMU(attempt) } else { try await launchVirtualization(attempt, recovery: recovery) }
+            try attempt.check()
         } catch {
+            let forcedOff = attempt.forcedOff
+            // Nothing is given up before the backend has ended.
+            await qemu?.forceStop()
+            if let vm = virtualMachine, vm.canStop { try? await vm.stop() }
+            starting = nil
+            if forcedOff {
+                log.write("forced off while starting")
+                didStop(error: nil)
+                return
+            }
             fail(error)
             throw error
+        }
+        // No await since the last check: a stop comes either before it or after this.
+        starting = nil
+        state = .running
+        log.write(usesQEMU
+            ? "started on QEMU (\(config.effectiveArchitecture.rawValue), cpus=\(config.cpuCount) mem=\(config.memoryMiB)MiB)"
+            : "started (cpus=\(config.cpuCount) mem=\(config.memoryMiB)MiB)")
+        startAgentConnector()
+        if !usesQEMU { autoInstallAgentIfNeeded() }
+        didStartCommon()
+        attempt.end?()
+    }
+
+    private func launchQEMU(_ attempt: StartAttempt) async throws {
+        try config.validate(bundle: bundle)
+        let machine = try QEMUMachine(bundle: bundle, config: config)
+        machine.onExit = { [weak self, weak machine] exit in
+            guard let self, let machine, self.qemu === machine else { return }
+            self.whenStarted { [weak self] in
+                guard let self, self.qemu === machine else { return }
+                self.qemuExited(exit)
+            }
+        }
+        machine.onControlReconnected = { [weak self, weak machine] status in
+            guard let self, let machine, self.qemu === machine else { return }
+            self.controlReconnected(status: status)
+        }
+        qemu = machine
+        networkLink = try await networkOpener(bundle, config, true)
+        try attempt.check()
+        machine.netdev = networkLink?.qemuNetdev
+        if let link = networkLink { log.write("network: \(link.summary)") }
+        try await machine.start()
+    }
+
+    private func qemuExited(_ exit: QEMUExit) {
+        if state == .suspending { return }
+        if WindowsSetup(config).isFinished(by: exit, isRunning: state == .running) {
+            finishWindowsSetup()
+            return
+        }
+        if exit.killedByHost, state != .stopping {
+            log.write("QEMU was terminated from the host (status \(exit.status))")
+        }
+        didStop(error: (exit.status == 0 || state == .stopping) ? nil
+            : VitrineError.backend("QEMU exited with status \(exit.status)\n\(exit.tail ?? "")"))
+    }
+
+    private func launchVirtualization(_ attempt: StartAttempt, recovery: Bool) async throws {
+        let restoring = hasSavedState && !recovery
+        let withUSB = !restoring || FileManager.default.fileExists(atPath: bundle.savedStateUSBMarkerURL.path)
+        let withSpice = ConfigurationBuilder.attachesSpiceClipboard(config: config, restoring: restoring,
+                                                                    savedMarker: bundle.savedStateSpiceClipboard)
+        networkLink = try await networkOpener(bundle, config, false)
+        try attempt.check()
+        if let link = networkLink { log.write("network: \(link.summary)") }
+        let vzConfig = try ConfigurationBuilder.build(bundle: bundle, config: config, usbController: withUSB,
+                                                      spiceClipboard: withSpice,
+                                                      networkAttachment: networkLink?.vzAttachment)
+        spiceClipboardThisRun = withSpice
+        if withSpice, config.features.clipboard {
+            log.write("clipboard: SPICE agent port attached (shared at all times, not only while focused)")
+        }
+        // What the configuration really has (no xHCI before macOS 15), not what was asked for.
+        let hasUSBController: Bool
+        if #available(macOS 15, *) { hasUSBController = !vzConfig.usbControllers.isEmpty } else { hasUSBController = false }
+        let vm = VZVirtualMachine(configuration: vzConfig)
+        vm.delegate = self
+        vz = VZBackend(vm: vm, bundle: bundle, hasUSBController: hasUSBController)
+        if hasSavedState && !recovery {
+            try await restoreSavedState(vm, vzConfig: vzConfig, attempt)
+        } else {
+            if hasSavedState {
+                // A recovery boot can modify the disk; the old RAM image would no longer match it.
+                try? FileManager.default.removeItem(at: bundle.savedStateURL)
+                try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
+                try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
+                try? FileManager.default.removeItem(at: bundle.suspendedUSBURL)
+                log.write("discarded saved state for a recovery boot")
+            }
+            try await boot(vm, recovery: recovery)
+            watchProvisioning()
         }
     }
 
@@ -332,15 +372,19 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         await Task.detached { GuestNetwork.tcpReachable(host, port: port, timeoutMs: 2000) }.value
     }
 
-    private func restoreSavedState(_ vm: VZVirtualMachine, vzConfig: VZVirtualMachineConfiguration) async throws {
+    private func restoreSavedState(_ vm: VZVirtualMachine, vzConfig: VZVirtualMachineConfiguration, _ attempt: StartAttempt) async throws {
         do {
             try vzConfig.validateSaveRestoreSupport()
             try await vm.restoreMachineStateFrom(url: bundle.savedStateURL)
+            // The last chance to keep the saved state: the guest hasn't run yet.
+            try attempt.check()
             try await vm.resume()
             try? FileManager.default.removeItem(at: bundle.savedStateURL)
             try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
             try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
             log.write("resumed from saved state")
+        } catch let stopped as StoppedWhileStarting {
+            throw stopped
         } catch {
             // Never throw away a suspended session on our own: the failure may be temporary. VZ
             // encrypts saved memory with a Secure Enclave key that is unavailable while the Mac is
@@ -396,6 +440,16 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     }
 
     public func forceStop() async {
+        if let attempt = starting {
+            // `start` ends what it has begun and tidies up. Virtualization.framework can't stop a VM
+            // that is still starting or restoring, and joining a network can take 30 s.
+            attempt.forcedOff = true
+            state = .stopping
+            await qemu?.forceStop()
+            let deadline = Date().addingTimeInterval(60)
+            while starting === attempt, Date() < deadline { try? await Task.sleep(nanoseconds: 50_000_000) }
+            return
+        }
         if let q = qemu {
             state = .stopping
             await q.forceStop() // returns once QEMU and swtpm have exited
@@ -404,7 +458,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
         guard let vm = virtualMachine else { return }
         if vm.canStop { try? await vm.stop() }
-        didStop(error: nil)
+        if virtualMachine === vm { didStop(error: nil) }
     }
 
     // Pause/resume only publish their result if nothing else (stop, suspend) took over meanwhile.
@@ -567,9 +621,10 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         state = hasSavedState ? .suspended : .stopped
     }
 
-    public func discardSavedState() {
+    /// Throws, and stays suspended, when the state can't be deleted.
+    public func discardSavedState() throws {
         guard state == .suspended else { return }
-        bundle.discardSavedState()
+        try bundle.discardSavedState()
         state = .stopped
         // The next start boots from disk, as after a shutdown.
         finishWindows3DDriverRemovalAtStop()
@@ -1195,14 +1250,20 @@ extension VirtualMachineController: VZVirtualMachineDelegate {
     nonisolated public func guestDidStop(_ vm: VZVirtualMachine) {
         MainActor.assumeIsolated {
             guard self.virtualMachine === vm, self.state != .suspending else { return }
-            self.didStop(error: nil)
+            self.whenStarted { [weak self] in
+                guard let self, self.virtualMachine === vm else { return }
+                self.didStop(error: nil)
+            }
         }
     }
 
     nonisolated public func virtualMachine(_ vm: VZVirtualMachine, didStopWithError error: Error) {
         MainActor.assumeIsolated {
             guard self.virtualMachine === vm else { return }
-            self.didStop(error: error)
+            self.whenStarted { [weak self] in
+                guard let self, self.virtualMachine === vm else { return }
+                self.didStop(error: error)
+            }
         }
     }
 }

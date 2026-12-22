@@ -81,7 +81,7 @@ enum MCPServer {
             reply(id, result: [
                 "protocolVersion": supportedVersions.contains(asked) ? asked : supportedVersions[0],
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "vitrine", "title": "Vitrine", "version": "0.4.0"],
+                "serverInfo": ["name": "vitrine", "title": "Vitrine", "version": "0.4.1"],
                 "instructions": instructions,
             ])
         case "ping":
@@ -157,8 +157,8 @@ enum MCPServer {
             return
         }
         throw VitrineError.invalidConfig("""
-            \(resolved)\(also) \(relation): Vitrine's VM library, credentials, keychains \
-            and places that run code at login are off limits to the MCP file tools. Ask the user whether \
+            \(resolved)\(also) \(relation): Vitrine's VM library, credentials, keychains, \
+            browser profiles and places whose files run as code are off limits to the MCP file tools. Ask the user whether \
             this is intended; they can allow it with `vitrinectl mcp allow '\(resolved)'`\
             \(clientCanElicit && !ancestor ? " or approve the request in their MCP client" : ""). Do not look for another way in.
             """)
@@ -171,7 +171,7 @@ enum MCPServer {
     /// it all into place. Approving a protected `local` covers what lands below it in the same
     /// protected location; anything else protected is asked about (or refused) again.
     @discardableResult
-    static func pullFile(_ b: VMBundle, remote: String, local: URL) throws -> (via: String, note: String) {
+    static func pullFile(_ b: VMBundle, remote: String, local: URL) throws -> (via: String, note: String, landed: [URL]) {
         let use = "write a file from the VM \(b.name) to"
         let approved = try checkPath(local.path, use, destination: true) ? MCPPathPolicy.resolve(local.path) : nil
         var template = Array(FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-pull-XXXXXX").path.utf8CString)
@@ -198,13 +198,13 @@ enum MCPServer {
             }
         }
         let policy = MCPPathPolicy()
-        let plan = try policy.planDownload(staging: staging, to: local)
+        let plan = try policy.planDownload(staging: staging, from: remote, to: local)
         let refused = MCPPathPolicy.needingApproval(plan, approved: approved)
         if let first = refused.first, let root = first.protectedRoot {
             try confirm(MCPPathPolicy.resolve(first.destination.path), in: root, use, more: refused.count - 1)
         }
         try policy.place(plan)
-        return (via, note)
+        return (via, note, MCPPathPolicy.landed(plan))
     }
 
     static let instructions = """
@@ -471,14 +471,16 @@ enum MCPServer {
             }
             return [text("copied \(local.path) to \(b.name):\(remote) (via \(via))" + note)]
         },
-        Tool(name: "pull_file", title: "Copy from guest", description: "Copies a file or folder from the guest to the Mac, through the guest agent or else scp. Protected locations (Vitrine's VM library, credentials, keychains, login items, shell and agent settings) are refused unless the user allows them.",
+        Tool(name: "pull_file", title: "Copy from guest", description: "Copies a file or folder from the guest to the Mac, through the guest agent or else scp. Protected locations (Vitrine's VM library, credentials, keychains, browser profiles, login items, shell and agent settings, program folders, .git) are refused unless the user allows them.",
              properties: ["name": vmName, "guest_path": ["type": "string"], "local_path": ["type": "string"]],
              required: ["name", "guest_path", "local_path"], destructive: true) { a in
             let b = try a.vm()
             let local = URL(fileURLWithPath: (try a.string("local_path") as NSString).expandingTildeInPath).standardizedFileURL
             let remote = try a.string("guest_path")
-            let (via, note) = try pullFile(b, remote: remote, local: local)
-            return [text("copied \(b.name):\(remote) to \(local.path) (via \(via))" + note)]
+            let (via, note, landed) = try pullFile(b, remote: remote, local: local)
+            let shown = landed.prefix(20).map(\.path).joined(separator: ", ")
+            let more = landed.count > 20 ? " and \(landed.count - 20) more" : ""
+            return [text("copied \(b.name):\(remote) to \(shown)\(more) (via \(via))" + note)]
         },
         Tool(name: "serial_console", title: "Serial console",
              description: "Sends text to the guest's serial console (a newline presses Return) and returns what it prints until the regular expression `expect` matches or `timeout` seconds pass. Useful for Linux guests without a network.",
@@ -513,10 +515,7 @@ enum MCPServer {
              description: "Rolls the VM back to a snapshot (by name or id); everything changed since is lost. The VM must be shut down.",
              properties: ["name": vmName, "snapshot": ["type": "string"]], required: ["name", "snapshot"], destructive: true) { a in
             let store = SnapshotStore(bundle: try a.vm())
-            let key = try a.string("snapshot")
-            guard let s = store.find(key) ?? store.list().first(where: { $0.id.uuidString.lowercased().hasPrefix(key.lowercased()) }) else {
-                throw VitrineError.invalidConfig("no snapshot \(key)")
-            }
+            let s = try store.resolve(try a.string("snapshot"))
             try store.restore(s.id)
             return [text("restored \(s.name)")]
         },
@@ -524,10 +523,7 @@ enum MCPServer {
              description: "Deletes one of a VM's snapshots (by name or id).",
              properties: ["name": vmName, "snapshot": ["type": "string"]], required: ["name", "snapshot"], destructive: true) { a in
             let store = SnapshotStore(bundle: try a.vm())
-            let key = try a.string("snapshot")
-            guard let s = store.find(key) ?? store.list().first(where: { $0.id.uuidString.lowercased().hasPrefix(key.lowercased()) }) else {
-                throw VitrineError.invalidConfig("no snapshot \(key)")
-            }
+            let s = try store.resolve(try a.string("snapshot"))
             try store.delete(s.id)
             return [text("deleted snapshot \(s.name)")]
         },

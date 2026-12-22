@@ -77,9 +77,13 @@ public struct VMBundle: Sendable, Hashable {
     }
 
     /// Deletes the suspended state (memory, USB marker, drives to plug back in), so the next start
-    /// boots from disk.
-    public func discardSavedState() {
-        for file in [savedStateURL, qemuStateURL, savedStateUSBMarkerURL, savedStateSpiceMarkerURL, suspendedUSBURL] {
+    /// boots from disk. Throws when a state file can't be deleted: the VM is still suspended then,
+    /// so what a resume needs besides it stays too.
+    public func discardSavedState() throws {
+        for file in [savedStateURL, qemuStateURL] {
+            do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+        }
+        for file in [savedStateUSBMarkerURL, savedStateSpiceMarkerURL, suspendedUSBURL] {
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -269,6 +273,12 @@ public struct VMBundle: Sendable, Hashable {
             throw VitrineError.backend("VM \(name) moved or was deleted while acquiring its lock; retry")
         }
         let effectiveRole = role ?? Self.processRole
+        // Nobody else uses the bundle now: undo a snapshot restore that was cut short.
+        var recoveryProblem: String?
+        do { try SnapshotRecovery.run(in: self) } catch {
+            recoveryProblem = error.localizedDescription
+            appendToLog("could not undo an interrupted snapshot restore: \(error.localizedDescription)")
+        }
         if effectiveRole != .operation {
             if isInstalling {
                 close(fd)
@@ -276,15 +286,14 @@ public struct VMBundle: Sendable, Hashable {
             }
             let recovery: URL?
             do {
-                recovery = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
-                    .first { $0.lastPathComponent.hasPrefix(".restore-") }
+                recovery = try SnapshotRecovery.workspaces(in: self).first
             } catch {
                 close(fd)
                 throw VitrineError.io("cannot check snapshot recovery in \(url.path): \(error.localizedDescription)")
             }
             if let recovery {
                 close(fd)
-                throw VitrineError.backend("VM \(name) has unfinished snapshot recovery at \(recovery.path); recover its original files before starting the VM")
+                throw VitrineError.backend("VM \(name) has unfinished snapshot recovery at \(recovery.path); recover its original files before starting the VM\(recoveryProblem.map { " (\($0))" } ?? "")")
             }
         }
         let text = "\(getpid()) \(effectiveRole.rawValue)\n"

@@ -75,10 +75,10 @@ public final class SPICEClient: @unchecked Sendable {
     /// - Parameter initialSurfaceID: the ID an earlier client read from QEMU's current scanout
     ///   pipe. spice-server hands a new client its cached pipe, already read, so without it the
     ///   screen stays blank until the guest changes resolution.
-    public init(socketPath: String, timeout: TimeInterval = 20, initialSurfaceID: UInt32? = nil) throws {
+    public init(socketPath: String, timeout: TimeInterval = 20, initialSurfaceID: UInt32? = nil, giveUp: (() -> Bool)? = nil) throws {
         self.socketPath = socketPath
         lastSurfaceID = initialSurfaceID
-        session = try establishSession(connectTimeout: timeout)
+        session = try establishSession(connectTimeout: timeout, giveUp: giveUp)
     }
 
     deinit { close() }
@@ -171,11 +171,11 @@ public final class SPICEClient: @unchecked Sendable {
         return nil
     }
 
-    private func establishSession(connectTimeout: TimeInterval?) throws -> Session {
+    private func establishSession(connectTimeout: TimeInterval?, giveUp: (() -> Bool)? = nil) throws -> Session {
         var opened: [SPICESocket] = []
         do {
             let main = try SPICESocket.link(path: socketPath, channel: .main, connectionID: 0,
-                                            caps: SPICEProtocol.mainCapAgentConnectedTokens, connectTimeout: connectTimeout)
+                                            caps: SPICEProtocol.mainCapAgentConnectedTokens, connectTimeout: connectTimeout, giveUp: giveUp)
             opened.append(main)
             var initMessage: SPICEProtocol.MainInit?
             while initMessage == nil {
@@ -418,8 +418,8 @@ final class SPICESocket {
     private init(fd: Int32) { self.fd = fd }
 
     static func link(path: String, channel: SPICEChannel, connectionID: UInt32, caps: UInt32,
-                     connectTimeout: TimeInterval?) throws -> SPICESocket {
-        let s = SPICESocket(fd: try UnixSocket.connect(path: path, timeout: connectTimeout))
+                     connectTimeout: TimeInterval?, giveUp: (() -> Bool)? = nil) throws -> SPICESocket {
+        let s = SPICESocket(fd: try UnixSocket.connect(path: path, timeout: connectTimeout, giveUp: giveUp))
         do {
             s.setReadTimeout(5)
             try s.send(SPICEProtocol.linkMessage(channel: channel, connectionID: connectionID, channelCaps: caps))

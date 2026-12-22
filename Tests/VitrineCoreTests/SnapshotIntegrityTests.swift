@@ -380,6 +380,28 @@ final class SnapshotIntegrityTests: XCTestCase {
         XCTAssertNoThrow(try SnapshotStore(bundle: bundle).restore(snapshot.id))
     }
 
+    func testResolveRefusesShortOrAmbiguousKeys() throws {
+        let bundle = try makeBundle(), store = SnapshotStore(bundle: bundle)
+        func add(_ id: String, _ name: String) throws {
+            _ = try save(Snapshot(id: UUID(uuidString: id)!, name: name, createdAt: Date(), includesMemory: false, files: []), at: bundle)
+        }
+        let a = "2ABCDEF0-1111-4000-8000-000000000001", b = "2ABCDEF0-1111-4000-8000-000000000002"
+        try add(a, "clean"); try add(b, "twin")
+        try add("33333333-1111-4000-8000-000000000003", "twin")
+        try add("44444444-1111-4000-8000-000000000004", "33333333") // named like another one's ID
+
+        XCTAssertEqual(try store.resolve("clean").id.uuidString, a)
+        XCTAssertEqual(try store.resolve(b.lowercased()).id.uuidString, b)
+        XCTAssertEqual(try store.resolve("44444444").name, "33333333")
+        XCTAssertEqual(try store.resolve("44444444-1").name, "33333333")
+        for key in ["2", "2abcdef", "4444444", "4444444-", "", "nope", "2ABCDEF0", "twin", "33333333"] {
+            XCTAssertThrowsError(try store.resolve(key), key)
+        }
+        XCTAssertThrowsError(try store.resolve("2abcdef0")) {
+            XCTAssertTrue($0.localizedDescription.contains(a) && $0.localizedDescription.contains(b), $0.localizedDescription)
+        }
+    }
+
     func testRestoreRemovesFirmwareStateTheSnapshotDoesNotHave() throws {
         let bundle = try makeBundle()
         let snapshot = try SnapshotStore(bundle: bundle).create(name: "no-firmware-state")

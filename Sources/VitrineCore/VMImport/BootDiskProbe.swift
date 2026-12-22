@@ -95,7 +95,9 @@ public enum BootDiskProbe {
             let type = [UInt8](e.prefix(16))
             if type == espGUID, !r.hasESP {
                 r.hasESP = true
-                r.espOffset = e.u64(32) * UInt64(sectorSize)
+                // A start too large for bytes is past the end of any disk (refused below).
+                let (start, overflow) = e.u64(32).multipliedReportingOverflow(by: UInt64(sectorSize))
+                r.espOffset = overflow ? .max : start
             } else if type == biosBootGUID {
                 r.hasBIOSBoot = true
             }

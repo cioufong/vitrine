@@ -70,7 +70,7 @@ public enum SecureBootVars {
     }
 
     /// Writes the variables into the first free space of the authenticated variable store in
-    /// `varsFile` (an EDK2 vars image such as edk2-i386-vars.fd). Refuses stores that already hold
+    /// `varsFile` (an EDK2 vars image such as EFIVariableStore.emptyX86). Refuses stores that already hold
     /// Secure Boot keys.
     public static func enroll(_ varsFile: URL, platformKey: Data, time: Date = Date()) throws {
         var image = try Data(contentsOf: varsFile)

@@ -415,7 +415,7 @@ final class Windows3DDriverTests: XCTestCase {
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: bundle.qemuStateURL.path)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: bundle.qemuStateURL.path) }
 
-        XCTAssertFalse(try bundle.discardSavedStateFinishingWindows3DDriverRemoval())
+        XCTAssertThrowsError(try bundle.discardSavedStateFinishingWindows3DDriverRemoval())
         XCTAssertTrue(bundle.hasSavedState)
         let after = try bundle.loadConfig()
         XCTAssertTrue(after.display.basicFramebuffer)

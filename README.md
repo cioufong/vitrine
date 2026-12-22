@@ -233,9 +233,11 @@ VM state. Incomplete legacy snapshots are rejected. A saved state with writable 
 or a host USB device cannot be snapshotted safely; shut down or detach those devices before saving.
 Shared host folders are outside the snapshot and are never rolled back.
 
-If a restore and its rollback both fail, Vitrine retains the original backups, reports their recovery
-directory, and blocks VM startup and another restore until that workspace has been recovered. Never
-delete a retained `.restore-*` directory before recovering the files it contains.
+If a restore is interrupted (Vitrine is killed, the Mac loses power), the next use of the VM puts its
+files back as they were before the restore. When that can't be done safely, for example because a file
+has changed since, Vitrine keeps the original files, reports their recovery directory, and blocks VM
+startup and another restore until that workspace has been recovered. Never delete a retained
+`.restore-*` directory before recovering the files it contains.
 
 A `config.json` written by an older Vitrine loads with defaults for the settings added since. One
 that can't be read (damaged, or from a newer Vitrine, e.g. with a network mode this build doesn't

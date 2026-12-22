@@ -48,10 +48,13 @@ extension VirtualMachineController {
     /// the new driver's mode list by then (the first send can meet a list that isn't final yet).
     nonisolated static let settledDisplayModeDelay: TimeInterval = 3
 
-    /// Whether the delayed send still goes: the same agent session, the VM still running, and the
-    /// session still offers "displayMode". A send the guest already has costs nothing (the agent skips it).
-    nonisolated static func resendsSettledDisplayMode(sameSession: Bool, running: Bool, capabilities: [String]?) -> Bool {
-        sameSession && running && capabilities?.contains(displayModeCapability) == true
+    /// What the delayed send does: it needs the same agent session, still offering "displayMode".
+    /// With the VM not running (paused, a suspend that may yet fail) it waits until it runs again.
+    /// A send the guest already has costs nothing (the agent skips it).
+    nonisolated static func settledDisplayModeStep(sameSession: Bool, running: Bool,
+                                                   capabilities: [String]?) -> SettledResend.Step {
+        guard sameSession, capabilities?.contains(displayModeCapability) == true else { return .drop }
+        return running ? .send : .wait
     }
 
     /// This run's SPICE client, when its resizes go to the connected agent.
@@ -92,16 +95,14 @@ extension VirtualMachineController {
         sendDisplayMode(width: size.width, height: size.height, to: session)
     }
 
-    /// `resendDisplayMode` once more after `delay`, if `resendsSettledDisplayMode` still holds then.
+    /// `resendDisplayMode` once more after `delay`, as `settledDisplayModeStep` says then.
     func resendDisplayModeOnceSettled(reason: String, after delay: TimeInterval = settledDisplayModeDelay) {
         guard let session = agent else { return }
-        Task { @MainActor [weak self, weak session] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard let self, let session,
-                  Self.resendsSettledDisplayMode(sameSession: self.agent === session, running: self.state == .running,
-                                                 capabilities: session.guestHello?.capabilities) else { return }
-            self.resendDisplayMode(reason: reason)
-        }
+        settledDisplayMode.schedule(after: delay, step: { [weak self, weak session] in
+            guard let self, let session else { return .drop }
+            return Self.settledDisplayModeStep(sameSession: self.agent === session, running: self.state == .running,
+                                               capabilities: session.guestHello?.capabilities)
+        }, send: { [weak self] in self?.resendDisplayMode(reason: reason) })
     }
 
     private func sendDisplayMode(width: Int, height: Int, to session: AgentSession) {

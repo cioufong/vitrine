@@ -68,6 +68,9 @@ final class SambaServerTests: XCTestCase {
             try p.run(); p.waitUntilExit()
             return (p.terminationStatus, String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
         }
+        // On a busy Mac smbd takes longer than that to listen.
+        let deadline = Date().addingTimeInterval(20)
+        while try client(["-N"], "ls").1.contains("CONNECTION_REFUSED"), Date() < deadline { Thread.sleep(forTimeInterval: 0.3) }
         let ok = try client(["-U", "\(server.username)%\(server.password)"], "ls; mkdir fromguest")
         XCTAssertEqual(ok.0, 0, ok.1)
         XCTAssertTrue(ok.1.contains("hello.txt"), ok.1)

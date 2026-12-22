@@ -4,12 +4,9 @@ import XCTest
 @testable import VitrineCore
 
 final class SecureBootVarsTests: XCTestCase {
-    let template = URL(fileURLWithPath: "/opt/homebrew/share/qemu/edk2-i386-vars.fd")
-
     private func enrolledCopy() throws -> URL {
-        guard FileManager.default.fileExists(atPath: template.path) else { throw XCTSkip("QEMU's edk2 vars template is not installed") }
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-sb-\(UUID().uuidString).fd")
-        try FileManager.default.copyItem(at: template, to: out)
+        try EFIVariableStore.emptyX86.write(to: out)
         let pk = try SecureBootVars.makePlatformKey(commonName: "Test VM")
         try SecureBootVars.enroll(out, platformKey: pk)
         return out
@@ -31,7 +28,7 @@ final class SecureBootVarsTests: XCTestCase {
     func testEnrollmentWritesParsableVariablesOnce() throws {
         let file = try enrolledCopy()
         defer { try? FileManager.default.removeItem(at: file) }
-        let before = try Data(contentsOf: template), after = try Data(contentsOf: file)
+        let before = EFIVariableStore.emptyX86, after = try Data(contentsOf: file)
         XCTAssertEqual(before.count, after.count)
         XCTAssertEqual(before.prefix(0x64), after.prefix(0x64), "firmware volume and store headers untouched")
         XCTAssertEqual(Array(after[0x64..<0x67]), [0xAA, 0x55, 0x3F], "first variable: StartId + VAR_ADDED")

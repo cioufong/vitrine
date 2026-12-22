@@ -8,6 +8,22 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## 0.4.1 round (2026-12-22)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, Homebrew QEMU 11.2.0, 3D runtime 0.1.1. Run on
+the #45 branch (f537cc0, before the version bump; the snapshot `kill -9` runs on ee8eaf9).
+
+| Check | Result |
+|---|---|
+| Swift test suites | 789 tests, 0 failures; the 2 that start a real Virtualization.framework VM skip without its entitlement and passed in a test runner signed with it (at 43b080e) |
+| `scripts/tests/lifecycle-integrity.py`, release build | 14 of 14 |
+| `go vet`, `go test` and the four cross builds (Linux/Windows agent) | ok |
+| New Arm VM on QEMU 11.2.0: Debian 13 generic image, 2 vCPU, 2 GB | PASS: login prompt, and again after a restart with the same variable store |
+| The same with 3D on (runtime 0.1.1) | PASS: login prompt; the 3D workloads were not run again |
+| New x86_64 VM on QEMU 11.2.0, blank ISO, with and without Secure Boot | PASS as far as it goes: the firmware reaches its boot menu, and its variables (PK, KEK and db with Secure Boot) survive a restart. Nothing was booted, so enforcement was not tested |
+| `kill -9` during snapshot restores | 191 kills left 101 unfinished restores; every one was recovered, no VM damaged |
+| Windows guests and swtpm on QEMU 11.2.0; `pull_file` against a real guest | not tested |
+
 ## 0.4.0 round (2026-12-08)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, 3D runtime 0.1.1. Run on main after

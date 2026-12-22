@@ -24,6 +24,8 @@ enum VMRunner {
                 Task { @MainActor in
                     do {
                         try await c.start(recovery: recovery)
+                        // Forced off while starting: `watch` reports it and exits.
+                        guard c.state == .running else { return watch(c) }
                         print("\(bundle.name) is running (pid \(getpid())). Ctrl-C to shut down, `vitrinectl suspend \(bundle.name)` to suspend.")
                         if gui { showWindow(c) }
                         c.displayViewProvider = { window?.contentView as? GuestDisplayView }

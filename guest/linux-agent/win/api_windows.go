@@ -162,8 +162,10 @@ func dwmRect(h windows.HWND) (rect, bool) {
 
 func windowRect(h windows.HWND) (rect, bool) {
 	var r rect
-	ok := boolCall(procGetWindowRect, uintptr(h), uintptr(unsafe.Pointer(&r)))
-	return r, ok
+	// Not through boolCall: a pointer may only become a uintptr in the argument list of the system
+	// call itself, or r can stay on a stack that moves before Windows writes to it.
+	ok, _, _ := procGetWindowRect.Call(uintptr(h), uintptr(unsafe.Pointer(&r)))
+	return r, ok != 0
 }
 
 func isCloaked(h windows.HWND) bool {

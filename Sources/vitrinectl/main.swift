@@ -330,7 +330,8 @@ let argv = CommandLine.arguments
 guard argv.count >= 2 else { print(usage); exit(0) }
 let command = argv[1]
 // `--3d` is a flag for `drivers` only; `set --3d on|off` takes a value.
-let args = Args(argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames)
+// `exec` reads its own words (ExecRequest): what follows the VM's name belongs to the guest.
+let args = Args(command == "exec" ? [] : argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames)
 
 do {
     switch command {
@@ -574,6 +575,7 @@ do {
 
     case "delete":
         let b = try VMLibrary.find(args.arg(0, "name"))
+        try checkDeletable(b)
         try b.deleteSafely()
         print("deleted \(b.name)")
 
@@ -793,8 +795,7 @@ do {
             print("snapshot \(s.name) (\(s.id.uuidString.prefix(8))) created\(s.includesMemory ? " with memory state" : "")")
         case "restore", "delete":
             let key = args.arg(2, "snapshot")
-            guard let s = store.find(key) ?? store.list().first(where: { $0.id.uuidString.lowercased().hasPrefix(key.lowercased()) })
-            else { die("no snapshot \(key)") }
+            let s = try store.resolve(key)
             if sub == "restore" { try store.restore(s.id); print("restored \(s.name)") }
             else { try store.delete(s.id); print("deleted snapshot \(s.name)") }
         default: die("unknown snapshot subcommand \(sub)")
@@ -994,8 +995,9 @@ do {
         // Drops a suspended VM's saved memory so the next start boots from disk.
         let b = try VMLibrary.find(args.arg(0, "name"))
         let finished: Bool = try b.withExclusiveLock {
-            // The state is gone either way; a config that can't be updated only keeps Basic display on.
+            // With the state gone, a config that can't be updated only keeps Basic display on.
             do { return try b.discardSavedStateFinishingWindows3DDriverRemoval() } catch {
+                if b.hasSavedState { throw error }
                 FileHandle.standardError.write(Data("warning: couldn't update the config: \(error.localizedDescription)\n".utf8))
                 return false
             }
@@ -1017,10 +1019,9 @@ do {
         runAsync { try await AgentInstaller.pull(in: b, remote: remote, local: local); print("copied \(b.name):\(remote) to \(local.path)") }
 
     case "exec":
-        let b = try VMLibrary.find(args.arg(0, "name"))
-        let cmd = args.positional.dropFirst().joined(separator: " ")
-        guard !cmd.isEmpty else { die("usage: vitrinectl exec <name> <command…>") }
-        runAsync { print(try await AgentInstaller.run(in: b, command: cmd), terminator: "") }
+        let request = try ExecRequest(argv.dropFirst(2))
+        let b = try VMLibrary.find(request.vm)
+        runAsync { print(try await AgentInstaller.run(in: b, command: request.command), terminator: "") }
 
     case "agent":
         let sub = args.arg(0, "install")

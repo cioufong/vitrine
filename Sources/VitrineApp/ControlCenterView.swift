@@ -266,7 +266,7 @@ struct VMActionsMenu: View {
                 model.start(bundle); openWindow(id: "vm", value: bundle.url.path)
             }
             Button("Start in Recovery Mode") { model.start(bundle, recovery: true); openWindow(id: "vm", value: bundle.url.path) }
-            if controller.state == .suspended { Button("Discard Suspended State") { controller.discardSavedState() } }
+            if controller.state == .suspended { Button("Discard Suspended State") { model.discardSavedState(bundle) } }
         }
         Divider()
         Button("Configure…") { openWindow(id: "config", value: bundle.url.path) }

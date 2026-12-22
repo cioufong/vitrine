@@ -140,6 +140,21 @@ final class FileTransferTests: XCTestCase {
     }
 
     /// Go's archive/tar (the Linux and Windows agents) writes a pax header for long or non-ASCII names.
+    /// Lengths that end before the record's own key, or that overflow: the record is ignored, not a crash.
+    func testTarExtractorSurvivesMalformedPaxLengths() throws {
+        for (i, body) in ["1 path=x\n", "2 path=x\n", "3  \n", "\(Int.max) path=x\n", "9 a=b\n\(Int.max) path=x\n"].enumerated() {
+            let tarFile = tmp.appendingPathComponent("m\(i).tar"), dir = tmp.appendingPathComponent("m\(i)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try TarFixture.archive([
+                .init(name: "PaxHeaders/x", type: "x", body: Data(body.utf8)),
+                .init(name: "ok.txt", type: "0", body: Data("A".utf8)),
+            ]).write(to: tarFile)
+            _ = try? TarExtractor.extract(tarFile, into: dir)
+            XCTAssertNil(TarExtractor.pax(Data(body.utf8))["path"], body)
+        }
+        XCTAssertEqual(TarExtractor.pax(Data("6 a=b\n".utf8)), ["a": "b"])
+    }
+
     func testTarExtractorReadsPaxPath() throws {
         let long = "下載 " + String(repeating: "長", count: 60) + ".txt"
         let record = { (k: String, v: String) -> String in

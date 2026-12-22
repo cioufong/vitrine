@@ -452,6 +452,10 @@ final class AppModel: ObservableObject {
         } catch { report(error) }
     }
 
+    func discardSavedState(_ bundle: VMBundle) {
+        do { try controller(for: bundle)?.discardSavedState() } catch { report(error, "Couldn't discard the suspended state") }
+    }
+
     func clone(_ bundle: VMBundle) {
         var n = 2
         var name = "\(bundle.name) \(n)"

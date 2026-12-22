@@ -103,6 +103,9 @@ This is on for every VM; there is no setting to turn it off. What it means:
   when complete, so an interrupted copy leaves nothing half written. A folder copied onto a folder
   of the same name merges into it, like `scp`: same-named files are replaced, others kept; a file
   never replaces a folder, and nothing is written through a link already there.
+- `pull_file` into an existing folder accepts only the name `guest_path` asked for, whatever the guest
+  sends. For a path without a name (`~`, `.`, a drive) give a `local_path` that doesn't exist yet. The
+  result says where each item landed.
 - Links inside a copied folder that point outside it (such as a Python virtual environment's
   `bin/python3 -> /usr/bin/python3`) are left out, and the result lists them.
 
@@ -156,9 +159,13 @@ network.
 The file tools refuse protected locations: the VM library (guest passwords) and Vitrine's support
 folder, `~/.ssh`, `~/.gnupg`, cloud and package-registry credentials (`~/.aws`, `~/.kube`,
 `~/.docker`, `~/.netrc`, `~/.npmrc`, …), `~/Library/Keychains`, launch agents and daemons, shell
-startup files, git configuration, and AI agents' settings (`~/.claude`, `~/.codex`, `~/.cursor`, …),
-where a written file runs code later. Paths are checked after resolving symlinks, including symlinks
-inside a folder being copied. To use one anyway:
+startup files, git configuration, browser profiles, and AI agents' settings (`~/.claude`, `~/.codex`,
+`~/.cursor`, Claude Desktop's, …), where a written file runs code later. `pull_file` also refuses to
+write into `/opt/homebrew`, `/usr/local`, `~/.local/bin`, `~/bin`, `~/.cargo` and any repository's
+`.git`, so pulling a whole repository asks about its `.git` first. Paths are checked after resolving
+symlinks, including symlinks inside a folder being copied. This is a list of known places, not a
+sandbox: elsewhere `pull_file` replaces a file of the same name without asking. To use a protected
+location anyway:
 
 - allow it for good: `vitrinectl mcp allow PATH` (`mcp disallow PATH` undoes it, `mcp allowed` lists them);
 - or approve it when asked: clients that support MCP elicitation show the request, and accepting
