@@ -16,10 +16,14 @@ struct UnavailableVMView: View {
 
     var body: some View {
         Text(message).padding()
-            .onAppear {
-                guard bundle.isMissing else { return }
-                // Once the scene is set up: a window being restored can't be dismissed yet.
-                DispatchQueue.main.async { dismissWindow(id: windowID, value: bundle.url.path) }
+            .task {
+                // A window that macOS is still restoring can ignore a dismissal, so repeat it. Once the
+                // window has closed, SwiftUI cancels this task (not always at once) and repeats do nothing.
+                for _ in 0..<40 {
+                    guard bundle.isMissing, !Task.isCancelled else { return }
+                    dismissWindow(id: windowID, value: bundle.url.path)
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
             }
     }
 }
