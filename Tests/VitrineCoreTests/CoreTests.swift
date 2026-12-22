@@ -145,11 +145,29 @@ final class BundleAndSnapshotTests: XCTestCase {
             try Data().write(to: b.savedStateUSBMarkerURL)
             try Data("[]".utf8).write(to: b.suspendedUSBURL)
             XCTAssertTrue(b.hasSavedState)
-            b.discardSavedState()
+            try b.discardSavedState()
             XCTAssertFalse(b.hasSavedState)
             for leftover in [b.savedStateUSBMarkerURL, b.suspendedUSBURL] {
                 XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
             }
+        }
+    }
+
+    /// A state file that can't be deleted is an error, and the state stays resumable: what goes
+    /// with it (the USB drives to plug back in) is kept too.
+    func testDiscardingAStateThatCannotBeDeletedThrowsAndKeepsItsMarkers() throws {
+        let b = try makeBundle()
+        XCTAssertNoThrow(try b.discardSavedState(), "nothing to discard")
+        for state in [b.savedStateURL, b.qemuStateURL] {
+            try Data("ram".utf8).write(to: state)
+            try Data("[]".utf8).write(to: b.suspendedUSBURL)
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: state.path)
+            defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: state.path) }
+            XCTAssertThrowsError(try b.discardSavedState())
+            XCTAssertTrue(b.hasSavedState)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: b.suspendedUSBURL.path))
+            try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: state.path)
+            try b.discardSavedState()
         }
     }
 

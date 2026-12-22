@@ -55,7 +55,7 @@ final class SpiceClipboardTests: XCTestCase {
         XCTAssertEqual(bundle.savedStateSpiceClipboard, true)
         try bundle.recordSavedStateSpiceClipboard(false)
         XCTAssertEqual(bundle.savedStateSpiceClipboard, false)
-        bundle.discardSavedState()
+        try bundle.discardSavedState()
         XCTAssertNil(bundle.savedStateSpiceClipboard, "discarding the saved state removes the marker too")
     }
 }

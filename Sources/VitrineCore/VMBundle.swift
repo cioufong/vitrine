@@ -77,9 +77,13 @@ public struct VMBundle: Sendable, Hashable {
     }
 
     /// Deletes the suspended state (memory, USB marker, drives to plug back in), so the next start
-    /// boots from disk.
-    public func discardSavedState() {
-        for file in [savedStateURL, qemuStateURL, savedStateUSBMarkerURL, savedStateSpiceMarkerURL, suspendedUSBURL] {
+    /// boots from disk. Throws when a state file can't be deleted: the VM is still suspended then,
+    /// so what a resume needs besides it stays too.
+    public func discardSavedState() throws {
+        for file in [savedStateURL, qemuStateURL] {
+            do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+        }
+        for file in [savedStateUSBMarkerURL, savedStateSpiceMarkerURL, suspendedUSBURL] {
             try? FileManager.default.removeItem(at: file)
         }
     }

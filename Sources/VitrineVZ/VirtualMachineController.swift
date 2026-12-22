@@ -25,8 +25,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             case .paused: break
             default: runningSince = nil
             }
+            if state == .running { settledDisplayMode.vmIsRunning() }
         }
     }
+    /// The size's second send after a 3D driver install (see `resendDisplayModeOnceSettled`).
+    let settledDisplayMode = SettledResend()
     @Published public private(set) var lastError: String?
     @Published public private(set) var agent: AgentSession? {
         // Exec and file copy follow the session: a new session gets fresh ops, and requests still
@@ -567,9 +570,10 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         state = hasSavedState ? .suspended : .stopped
     }
 
-    public func discardSavedState() {
+    /// Throws, and stays suspended, when the state can't be deleted.
+    public func discardSavedState() throws {
         guard state == .suspended else { return }
-        bundle.discardSavedState()
+        try bundle.discardSavedState()
         state = .stopped
         // The next start boots from disk, as after a shutdown.
         finishWindows3DDriverRemovalAtStop()

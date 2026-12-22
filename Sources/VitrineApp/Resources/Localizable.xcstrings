@@ -3077,6 +3077,28 @@
         }
       }
     },
+    "Couldn't discard the suspended state": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サスペンド状態を破棄できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法丢弃挂起状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法捨棄休眠狀態"
+          }
+        }
+      }
+    },
     "Couldn't suspend %@": {
       "localizations": {
         "ja": {

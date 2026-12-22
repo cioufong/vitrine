@@ -62,20 +62,64 @@ final class DisplayModeRoutingTests: XCTestCase {
         XCTAssertFalse(VirtualMachineController.isSuccessfulWindows3DDriverInstall(push, response(0)))
     }
 
-    /// A few seconds after the install the size goes again, for the same session of a running VM
-    /// that still offers "displayMode" only.
-    func testSettledResendNeedsTheSameRunningSessionWithTheCapability() {
+    /// A few seconds after the install the size goes again, for the same session that still offers
+    /// "displayMode": now if the VM runs, once it runs again if it doesn't (paused meanwhile).
+    func testSettledResendNeedsTheSameSessionWithTheCapability() {
         XCTAssertEqual(VirtualMachineController.settledDisplayModeDelay, 3)
         let caps = ["input", "displayMode"]
         for sameSession in [false, true] {
             for running in [false, true] {
                 for capabilities in [nil, ["input"], caps] as [[String]?] {
-                    let sends = VirtualMachineController.resendsSettledDisplayMode(sameSession: sameSession, running: running,
-                                                                                   capabilities: capabilities)
-                    XCTAssertEqual(sends, sameSession && running && capabilities == caps,
+                    let step = VirtualMachineController.settledDisplayModeStep(sameSession: sameSession, running: running,
+                                                                               capabilities: capabilities)
+                    let expected: SettledResend.Step = sameSession && capabilities == caps ? (running ? .send : .wait) : .drop
+                    XCTAssertEqual(step, expected,
                                    "same=\(sameSession) running=\(running) \(String(describing: capabilities))")
                 }
             }
         }
+    }
+
+    /// Paused when the delay ends: nothing goes until the VM runs again, then once, a full delay later.
+    @MainActor func testSettledResendWaitsForAPausedVM() async throws {
+        let resend = SettledResend()
+        var step = SettledResend.Step.wait, sends = 0
+        let first = resend.schedule(after: 0.01, step: { step }, send: { sends += 1 })
+        await first.value
+        XCTAssertEqual(sends, 0)
+        step = .send
+        let second = try XCTUnwrap(resend.vmIsRunning())
+        XCTAssertEqual(sends, 0, "the guest's clock stood still: the delay starts over")
+        await second.value
+        XCTAssertEqual(sends, 1)
+        XCTAssertNil(resend.vmIsRunning(), "a later resume sends nothing more")
+    }
+
+    /// Sent or dropped: a later resume finds nothing to send.
+    @MainActor func testSettledResendIsNotOwedOnceSentOrDropped() async {
+        for step in [SettledResend.Step.send, .drop] {
+            let resend = SettledResend()
+            var sends = 0
+            await resend.schedule(after: 0.01, step: { step }, send: { sends += 1 }).value
+            XCTAssertEqual(sends, step == .send ? 1 : 0)
+            XCTAssertNil(resend.vmIsRunning())
+        }
+    }
+
+    /// The controller tells it when the VM runs again.
+    @MainActor func testControllerRunningAgainStartsAnOwedResend() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).vitrinevm")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bundle = VMBundle(url: url)
+        try bundle.saveConfig(VMConfig(name: "t", guestOS: .windows))
+        let c = try VirtualMachineController(bundle: bundle)
+        c.state = .paused
+        let sent = expectation(description: "sent after the resume")
+        await c.settledDisplayMode.schedule(after: 0.01, step: { [weak c] in c?.state == .running ? .send : .wait },
+                                            send: { sent.fulfill() }).value
+        c.state = .running
+        await fulfillment(of: [sent], timeout: 5)
+        c.state = .stopped
     }
 }

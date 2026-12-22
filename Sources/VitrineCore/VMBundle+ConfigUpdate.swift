@@ -19,14 +19,13 @@ public extension VMBundle {
 
     /// `discardSavedState`, then what a stop without a saved state does once the 3D driver was
     /// removed (`VMConfig.finishWindows3DDriverRemovalAtStop`): the next start boots from disk, so
-    /// Basic display goes off for it, unless a state file survived the delete. Returns whether the
-    /// config changed.
+    /// Basic display goes off for it. Returns whether the config changed. When a state file
+    /// survives the delete, that throws and the config is left alone (`hasSavedState` is still true).
     @discardableResult
     func discardSavedStateFinishingWindows3DDriverRemoval() throws -> Bool {
-        discardSavedState()
-        let suspended = hasSavedState
+        try discardSavedState()
         var changed = false
-        try updateConfig { changed = $0.finishWindows3DDriverRemovalAtStop(hasSavedState: suspended) }
+        try updateConfig { changed = $0.finishWindows3DDriverRemovalAtStop(hasSavedState: false) }
         return changed
     }
 

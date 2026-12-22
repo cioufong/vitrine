@@ -994,8 +994,9 @@ do {
         // Drops a suspended VM's saved memory so the next start boots from disk.
         let b = try VMLibrary.find(args.arg(0, "name"))
         let finished: Bool = try b.withExclusiveLock {
-            // The state is gone either way; a config that can't be updated only keeps Basic display on.
+            // With the state gone, a config that can't be updated only keeps Basic display on.
             do { return try b.discardSavedStateFinishingWindows3DDriverRemoval() } catch {
+                if b.hasSavedState { throw error }
                 FileHandle.standardError.write(Data("warning: couldn't update the config: \(error.localizedDescription)\n".utf8))
                 return false
             }
