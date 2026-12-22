@@ -85,7 +85,7 @@ enum SnapshotRecovery {
               let plan = try? JSONDecoder().decode(Plan.self, from: data) else {
             // Cut short before the first move, unless originals say otherwise (an older Vitrine wrote
             // no plan). The VM's config.json always moves aside before anything is put in place.
-            guard try !holdsFiles(old, fm) else {
+            guard try files(in: old, fm).isEmpty else {
                 throw VitrineError.io("the restore at \(work.path) has no readable plan to undo it by")
             }
             return try discard(work, fileManager: fm)
@@ -113,6 +113,10 @@ enum SnapshotRecovery {
                 toReturn.append(file)
             }
         }
+        // An original the plan doesn't mention would be deleted with the workspace.
+        if let extra = try files(in: old, fm).first(where: { f in !originals.contains { f == $0 || f.hasPrefix($0 + "/") } }) {
+            throw VitrineError.io("unexpected \(extra) in \(old.path)")
+        }
         for file in toWithdraw {
             let staged = new.appendingPathComponent(file)
             try fm.createDirectory(at: staged.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -123,14 +127,14 @@ enum SnapshotRecovery {
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.moveItem(at: old.appendingPathComponent(file), to: target)
         }
-        guard try !holdsFiles(old, fm) else { throw VitrineError.io("files the plan doesn't mention remain in \(old.path)") }
         try discard(work, fileManager: fm)
         bundle.appendToLog("a snapshot restore had been interrupted; put the VM's files back as they were before it")
     }
 
-    private static func holdsFiles(_ dir: URL, _ fm: FileManager) throws -> Bool {
-        guard fm.fileExists(atPath: dir.path) else { return false }
-        return try fm.subpathsOfDirectory(atPath: dir.path).contains {
+    /// Everything but folders below `dir`, relative to it.
+    private static func files(in dir: URL, _ fm: FileManager) throws -> [String] {
+        guard fm.fileExists(atPath: dir.path) else { return [] }
+        return try fm.subpathsOfDirectory(atPath: dir.path).filter {
             try fm.attributesOfItem(atPath: dir.appendingPathComponent($0).path)[.type] as? FileAttributeType != .typeDirectory
         }
     }

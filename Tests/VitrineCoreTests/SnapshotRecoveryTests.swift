@@ -142,9 +142,11 @@ final class SnapshotRecoveryTests: XCTestCase {
         let work = bundle.url.appendingPathComponent(".restore-x"), extra = work.appendingPathComponent("old/other.img")
         try fm.createDirectory(at: extra.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("only copy".utf8).write(to: extra)
+        try fm.moveItem(at: bundle.resolve("disk.img"), to: work.appendingPathComponent("old/disk.img"))
         try SnapshotRecovery.Plan(originals: ["disk.img"], installed: [:]).write(in: work)
         XCTAssertThrowsError(try bundle.acquireRunLock(role: .cli))
         XCTAssertTrue(fm.fileExists(atPath: extra.path))
+        XCTAssertFalse(fm.fileExists(atPath: bundle.resolve("disk.img").path), "nothing may have moved")
     }
 
     /// A file changed since the interruption is someone's work: nothing is moved, starting is refused.

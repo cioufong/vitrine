@@ -154,4 +154,26 @@ final class ForceStopWhileStartingTests: XCTestCase {
             try assertFree(c)
         }
     }
+
+    /// The same while restoring a suspended VM: the saved state is kept, or used up, never half of each.
+    func testForceStopWhileVirtualizationRestores() async throws {
+        var kept = 0
+        for delay in [0, 10, 30, 60, 100, 200, 400] as [UInt64] {
+            let c = try controller(.vz)
+            c.networkOpener = { _, _, _ in nil }
+            do { try await c.start() } catch where "\(error)".contains("com.apple.security.virtualization") {
+                throw XCTSkip("no virtualization entitlement")
+            }
+            try await c.suspend()
+            XCTAssertEqual(c.state, .suspended)
+            let start = Task { try await c.start() }
+            while c.state == .suspended { await Task.yield() }
+            try await Task.sleep(nanoseconds: delay * 1_000_000)
+            await c.forceStop()
+            try await start.value
+            if c.hasSavedState { kept += 1 }
+            try assertFree(c, c.hasSavedState ? .suspended : .stopped)
+        }
+        XCTAssertGreaterThan(kept, 0)
+    }
 }

@@ -23,7 +23,7 @@ struct ExecRequest: Equatable {
 /// a config, can still be deleted.
 func checkDeletable(_ bundle: VMBundle) throws {
     let fm = FileManager.default
-    let url = bundle.url // as `deleteSafely` uses it: collapsing `..` here could check another folder
+    let url = bundle.url.standardizedFileURL
     let type = (try? fm.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType // not following a symlink
     guard url.pathExtension == VMBundle.pathExtension, type == .typeDirectory,
           fm.fileExists(atPath: bundle.configURL.path)
