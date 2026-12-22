@@ -20,10 +20,10 @@ public final class QMPClient: @unchecked Sendable {
 
     /// Connects, reads the greeting and negotiates capabilities. Every command must answer within
     /// `commandTimeout`, so a wedged QEMU can't block callers forever.
-    public init(socketPath: String, timeout: TimeInterval = 10, commandTimeout: TimeInterval = 15) throws {
+    public init(socketPath: String, timeout: TimeInterval = 10, commandTimeout: TimeInterval = 15, giveUp: (() -> Bool)? = nil) throws {
         self.socketPath = socketPath
         self.commandTimeout = commandTimeout
-        fd = try UnixSocket.connect(path: socketPath, timeout: timeout)
+        fd = try UnixSocket.connect(path: socketPath, timeout: timeout, giveUp: giveUp)
         do { try handshakeLocked(timeout: commandTimeout) } catch {
             close(fd)
             fd = -1

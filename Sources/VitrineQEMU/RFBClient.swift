@@ -48,10 +48,10 @@ public final class RFBClient: @unchecked Sendable {
 
     /// `connector` opens a session's socket (see `QMPClient.openVNCSession`), for each session
     /// anew; `socketPath` is used without one, or when it fails.
-    init(socketPath: String, timeout: TimeInterval = 15, connector: (@Sendable () throws -> Int32)?) throws {
+    init(socketPath: String, timeout: TimeInterval = 15, giveUp: (() -> Bool)? = nil, connector: (@Sendable () throws -> Int32)?) throws {
         self.socketPath = socketPath
         self.connector = connector
-        fd = try connector.flatMap { try? $0() } ?? UnixSocket.connect(path: socketPath, timeout: timeout)
+        fd = try connector.flatMap { try? $0() } ?? UnixSocket.connect(path: socketPath, timeout: timeout, giveUp: giveUp)
         reader = BufferedReader(fd: fd)
         do { try handshake() } catch { Darwin.close(fd); fdReleased = true; throw error }
     }

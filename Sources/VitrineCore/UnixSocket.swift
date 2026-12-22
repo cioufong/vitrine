@@ -49,7 +49,7 @@ public enum UnixSocket {
 
     /// Connects to the socket at `path`. With a `timeout`, retries until the socket accepts (QEMU
     /// creates its sockets shortly after launch). Writes to the result never raise SIGPIPE.
-    public static func connect(path: String, timeout: TimeInterval? = nil) throws -> Int32 {
+    public static func connect(path: String, timeout: TimeInterval? = nil, giveUp: (() -> Bool)? = nil) throws -> Int32 {
         let addr = try address(path)
         let deadline = Date().addingTimeInterval(timeout ?? 0)
         while true {
@@ -62,7 +62,7 @@ public enum UnixSocket {
             let message = String(cString: strerror(errno))
             close(fd)
             guard timeout != nil else { throw VitrineError.io("cannot connect to \(path): \(message)") }
-            if Date() > deadline { throw VitrineError.io("could not connect to \(path)") }
+            if Date() > deadline || giveUp?() == true { throw VitrineError.io("could not connect to \(path)") }
             usleep(100_000)
         }
     }

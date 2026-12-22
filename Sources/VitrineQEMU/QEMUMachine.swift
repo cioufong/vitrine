@@ -37,6 +37,10 @@ public final class QEMUMachine: @unchecked Sendable {
     private let startLock = NSLock()
     private var startCompleted = false
     private var pendingExit: QEMUExit?
+    /// `forceStop` was called: `start` launches nothing more and gives up (also under `startLock`).
+    private var stopRequested = false
+    /// The guest is being let go after its saved state was loaded (also under `startLock`).
+    private var lettingGuestGo = false
     /// Set before `start` to put the VM on a vmnet or bridged network instead of user networking.
     public var netdev: String?
     private var userNetworking: Bool { config.network.isConnected && netdev == nil }
@@ -65,6 +69,13 @@ public final class QEMUMachine: @unchecked Sendable {
             await terminateChildren()
             throw error
         }
+    }
+
+    /// Thrown by `start` when `forceStop` came first.
+    struct StoppedWhileStarting: LocalizedError { var errorDescription: String? { "stopped while starting" } }
+
+    private func checkNotStopped() throws {
+        if startLock.withLock({ stopRequested }) { throw StoppedWhileStarting() }
     }
 
     /// What to run for this VM: Homebrew's QEMU with the inherited environment, or for 3D the
@@ -130,6 +141,7 @@ public final class QEMUMachine: @unchecked Sendable {
         for s in startup.stale { try? fm.removeItem(at: s) }
         try prepareEFIVariables()
         let needsTPM = config.guestOS == .windows
+        try checkNotStopped()
         if needsTPM { try startTPM() }
 
         let resume = fm.fileExists(atPath: bundle.qemuStateURL.path)
@@ -195,6 +207,7 @@ public final class QEMUMachine: @unchecked Sendable {
                 if started { self.onExit?(exit) }
             }
         }
+        try checkNotStopped()
         try p.run()
         qemu = p
         QEMUOrphan.record(pid: p.processIdentifier, bundle: bundle, id: config.id)
@@ -204,12 +217,14 @@ public final class QEMUMachine: @unchecked Sendable {
         let (q, d): (QMPClient, GuestDisplayConnection)
         do {
             (q, d) = try await Task.detached { () -> (QMPClient, GuestDisplayConnection) in
-                let q = try QMPClient(socketPath: qmpPath, timeout: 20)
+                // Nothing will listen any more once QEMU has exited (bad options, a forced stop).
+                let gone = { !p.isRunning }
+                let q = try QMPClient(socketPath: qmpPath, timeout: 20, giveUp: gone)
                 guard threeD else {
-                    return (q, try RFBClient(socketPath: displayPath, timeout: 20, connector: { try q.openVNCSession() }))
+                    return (q, try RFBClient(socketPath: displayPath, timeout: 20, giveUp: gone, connector: { try q.openVNCSession() }))
                 }
                 // QEMU's cached scanout pipe was read by an earlier client if this one attaches late.
-                let s = try SPICEClient(socketPath: displayPath, timeout: 20, initialSurfaceID: Self.readSurfaceID(sockets))
+                let s = try SPICEClient(socketPath: displayPath, timeout: 20, initialSurfaceID: Self.readSurfaceID(sockets), giveUp: gone)
                 s.onSurfaceID = { Self.writeSurfaceID($0, sockets) }
                 return (q, s)
             }.value
@@ -241,12 +256,12 @@ public final class QEMUMachine: @unchecked Sendable {
             startCDBootKeypresses()
         }
         if resume {
-            try await waitForIncomingMigration()
-            try? fm.removeItem(at: bundle.qemuStateURL)
+            try await resumeSavedState()
             try? await replugAudioIfNeeded()
             // The NIC's restored registers may say "link up": enforce the unplug again.
             if offline { await unplugNetworkForSetup(log) }
         }
+        try checkNotStopped()
         startLock.lock()
         startCompleted = true
         let exit = pendingExit
@@ -403,11 +418,28 @@ public final class QEMUMachine: @unchecked Sendable {
         while !FileManager.default.fileExists(atPath: sockets.tpm.path) && Date() < deadline { usleep(50_000) }
     }
 
+    /// Waits until QEMU has loaded the saved state, lets the guest run and drops the state.
+    func resumeSavedState() async throws {
+        try await waitForIncomingMigration()
+        try? FileManager.default.removeItem(at: bundle.qemuStateURL)
+    }
+
     private func waitForIncomingMigration() async throws {
         for _ in 0..<600 {
+            try checkNotStopped()
             let status = try await control { try $0.status() }
             if status == "running" { return }
-            if status == "paused" || status == "postmigrate" { try await control { try $0.execute("cont") }; return }
+            if status == "paused" || status == "postmigrate" {
+                // From here the guest runs and its saved memory is out of date: a forced stop waits
+                // for the answer, so the state is dropped rather than kept beside a changed disk.
+                try startLock.withLock {
+                    guard !stopRequested else { throw StoppedWhileStarting() }
+                    lettingGuestGo = true
+                }
+                defer { startLock.withLock { lettingGuestGo = false } }
+                try await control { try $0.execute("cont") }
+                return
+            }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         throw VitrineError.backend("timed out restoring the saved state")
@@ -452,8 +484,16 @@ public final class QEMUMachine: @unchecked Sendable {
     }
 
     /// Terminates QEMU without going through QMP (which may be wedged) and waits for it, and
-    /// swtpm, to exit — escalating to SIGKILL after a few seconds.
-    public func forceStop() async { await terminateChildren() }
+    /// swtpm, to exit — escalating to SIGKILL after a few seconds. During `start` it makes that
+    /// give up; the VM is off once `start` has thrown, too.
+    public func forceStop() async {
+        startLock.withLock { stopRequested = true }
+        let deadline = Date().addingTimeInterval(3)
+        while startLock.withLock({ lettingGuestGo }), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        await terminateChildren()
+    }
 
     private func terminateChildren() async {
         display?.close()
