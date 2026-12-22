@@ -286,11 +286,7 @@ public struct SnapshotStore: Sendable {
                 guard let stamp = try SnapshotRecovery.Stamp.read(source) else { throw VitrineError.fileNotFound(source.path) }
                 stamps[file] = stamp
             }
-            let plan = work.appendingPathComponent(SnapshotRecovery.planName)
-            try JSONEncoder().encode(SnapshotRecovery.Plan(originals: toReplace.sorted(), installed: stamps)).write(to: plan)
-            let planFile = try FileHandle(forWritingTo: plan)
-            try planFile.synchronize()
-            try planFile.close()
+            try SnapshotRecovery.Plan(originals: toReplace.sorted(), installed: stamps).write(in: work)
             do {
                 for file in toReplace {
                     let dst = backup.appendingPathComponent(file)

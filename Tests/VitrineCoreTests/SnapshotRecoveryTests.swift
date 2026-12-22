@@ -98,6 +98,31 @@ final class SnapshotRecoveryTests: XCTestCase {
         XCTAssertNotEqual(try contents(bundle), before)
     }
 
+    /// Killed while writing the plan: nothing had moved yet either.
+    func testAHalfWrittenPlanIsDiscarded() throws {
+        for (i, data) in [Data(), Data(#"{"originals":["disk"#.utf8)].enumerated() {
+            let (bundle, _) = try makeCase("plan\(i)")
+            let before = try contents(bundle)
+            let work = bundle.url.appendingPathComponent(".restore-\(UUID().uuidString)")
+            try fm.createDirectory(at: work.appendingPathComponent("old"), withIntermediateDirectories: true)
+            try data.write(to: work.appendingPathComponent(SnapshotRecovery.planName))
+            XCTAssertNoThrow(try bundle.acquireRunLock(role: .cli))
+            bundle.releaseRunLock()
+            XCTAssertEqual(try contents(bundle), before)
+        }
+    }
+
+    /// With originals moved aside, an unreadable plan is left for someone to sort out.
+    func testAnUnreadablePlanWithOriginalsIsRefused() throws {
+        let (bundle, _) = try makeCase("lost")
+        let old = bundle.url.appendingPathComponent(".restore-x/old")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try fm.moveItem(at: bundle.resolve("disk.img"), to: old.appendingPathComponent("disk.img"))
+        try Data().write(to: bundle.url.appendingPathComponent(".restore-x/\(SnapshotRecovery.planName)"))
+        XCTAssertThrowsError(try bundle.acquireRunLock(role: .cli))
+        XCTAssertTrue(fm.fileExists(atPath: old.appendingPathComponent("disk.img").path))
+    }
+
     /// A file changed since the interruption is someone's work: nothing is moved, starting is refused.
     func testAChangedFileStopsTheRecoveryBeforeAnythingMoves() throws {
         let (bundle, snapshot) = try makeCase("changed")

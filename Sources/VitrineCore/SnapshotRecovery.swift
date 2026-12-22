@@ -37,6 +37,19 @@ enum SnapshotRecovery {
         var originals: [String]
         /// The snapshot's files being moved into place.
         var installed: [String: Stamp]
+
+        /// Whole and on the disk itself once this returns, or not there at all.
+        func write(in work: URL) throws {
+            let partial = work.appendingPathComponent(planName + ".new")
+            try JSONEncoder().encode(self).write(to: partial)
+            let file = try FileHandle(forWritingTo: partial)
+            defer { try? file.close() }
+            // fsync alone may leave it in the drive's cache, behind the moves that follow.
+            if fcntl(file.fileDescriptor, F_FULLFSYNC) != 0 { try file.synchronize() }
+            guard rename(partial.path, work.appendingPathComponent(planName).path) == 0 else {
+                throw VitrineError.io("cannot write \(partial.path): \(String(cString: strerror(errno)))")
+            }
+        }
     }
 
     static func workspaces(in bundle: VMBundle, fileManager fm: FileManager = .default) throws -> [URL] {
@@ -68,14 +81,15 @@ enum SnapshotRecovery {
         for part in [name, "\(name)/old", "\(name)/new", "\(name)/\(planName)"] {
             try SnapshotStore.validatePath(part, in: bundle.url)
         }
-        guard fm.fileExists(atPath: work.appendingPathComponent(planName).path) else {
-            // Cut short before the first move, unless originals say otherwise (an older Vitrine wrote no plan).
+        guard let data = try? Data(contentsOf: work.appendingPathComponent(planName)),
+              let plan = try? JSONDecoder().decode(Plan.self, from: data) else {
+            // Cut short before the first move, unless originals say otherwise (an older Vitrine wrote
+            // no plan). The VM's config.json always moves aside before anything is put in place.
             guard try !holdsFiles(old, fm) else {
-                throw VitrineError.io("the restore at \(work.path) has no plan to undo it by")
+                throw VitrineError.io("the restore at \(work.path) has no readable plan to undo it by")
             }
             return try discard(work, fileManager: fm)
         }
-        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: work.appendingPathComponent(planName)))
         let originals = Set(plan.originals)
 
         var toWithdraw: [String] = [], toReturn: [String] = []
