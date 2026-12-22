@@ -513,10 +513,7 @@ enum MCPServer {
              description: "Rolls the VM back to a snapshot (by name or id); everything changed since is lost. The VM must be shut down.",
              properties: ["name": vmName, "snapshot": ["type": "string"]], required: ["name", "snapshot"], destructive: true) { a in
             let store = SnapshotStore(bundle: try a.vm())
-            let key = try a.string("snapshot")
-            guard let s = store.find(key) ?? store.list().first(where: { $0.id.uuidString.lowercased().hasPrefix(key.lowercased()) }) else {
-                throw VitrineError.invalidConfig("no snapshot \(key)")
-            }
+            let s = try store.resolve(try a.string("snapshot"))
             try store.restore(s.id)
             return [text("restored \(s.name)")]
         },
@@ -524,10 +521,7 @@ enum MCPServer {
              description: "Deletes one of a VM's snapshots (by name or id).",
              properties: ["name": vmName, "snapshot": ["type": "string"]], required: ["name", "snapshot"], destructive: true) { a in
             let store = SnapshotStore(bundle: try a.vm())
-            let key = try a.string("snapshot")
-            guard let s = store.find(key) ?? store.list().first(where: { $0.id.uuidString.lowercased().hasPrefix(key.lowercased()) }) else {
-                throw VitrineError.invalidConfig("no snapshot \(key)")
-            }
+            let s = try store.resolve(try a.string("snapshot"))
             try store.delete(s.id)
             return [text("deleted snapshot \(s.name)")]
         },

@@ -198,7 +198,7 @@ final class BundleAndSnapshotTests: XCTestCase {
         let head = try FileHandle(forReadingFrom: b.resolve("disk.img")).read(upToCount: 6)
         XCTAssertEqual(head, Data("before".utf8))
         XCTAssertEqual(try Data(contentsOf: b.auxiliaryStorageURL), Data("aux-v1".utf8))
-        XCTAssertNotNil(store.find("clean"))
+        XCTAssertEqual(try store.resolve("clean").id, snap.id)
 
         try store.delete(snap.id)
         XCTAssertTrue(store.list().isEmpty)

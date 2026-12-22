@@ -365,9 +365,24 @@ public struct SnapshotStore: Sendable {
         }
     }
 
-    /// Finds a snapshot by UUID string or by name.
-    public func find(_ key: String) -> Snapshot? {
-        list().first { $0.id.uuidString.lowercased() == key.lowercased() || $0.name == key }
+    /// Hex digits an ID prefix needs, as many as `snapshot list` prints.
+    static let minimumIDPrefix = 8
+
+    /// The one snapshot `key` means: its ID, its name, or the start of its ID (8 hex digits or
+    /// more). Restoring and deleting can't be undone, so anything ambiguous is refused.
+    public func resolve(_ key: String) throws -> Snapshot {
+        let all = list(), lower = key.lowercased()
+        if let exact = all.first(where: { $0.id.uuidString.lowercased() == lower }) { return exact }
+        let isPrefix = lower.allSatisfy { "0123456789abcdef-".contains($0) } && lower.filter { $0 != "-" }.count >= Self.minimumIDPrefix
+        let matches = all.filter { $0.name == key || (isPrefix && $0.id.uuidString.lowercased().hasPrefix(lower)) }
+        guard let match = matches.first else {
+            throw VitrineError.invalidConfig("no snapshot \(key) (give its name, or at least the first \(Self.minimumIDPrefix) characters of its ID)")
+        }
+        guard matches.count == 1 else {
+            throw VitrineError.invalidConfig("\(matches.count) snapshots match \(key); give the full ID of one:\n"
+                + matches.map { "  \($0.id.uuidString)  \($0.name)" }.joined(separator: "\n"))
+        }
+        return match
     }
 
     private static let encoder: JSONEncoder = {
