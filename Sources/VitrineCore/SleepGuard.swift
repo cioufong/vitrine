@@ -12,6 +12,22 @@ public enum VitrinePreferences {
         get { defaults.object(forKey: "keepAwakeWhileRunning") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "keepAwakeWhileRunning") }
     }
+
+    /// Look for a new Vitrine version once a day (ReleaseCheck). On by default.
+    public static var checkForUpdates: Bool {
+        get { defaults.object(forKey: "checkForUpdates") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "checkForUpdates") }
+    }
+    /// The last automatic or manual check, successful or not.
+    public static var lastUpdateCheck: Date? {
+        get { defaults.object(forKey: "lastUpdateCheck") as? Date }
+        set { defaults.set(newValue, forKey: "lastUpdateCheck") }
+    }
+    /// The version the user chose not to be told about.
+    public static var skippedVersion: String? {
+        get { defaults.string(forKey: "skippedVersion") }
+        set { defaults.set(newValue, forKey: "skippedVersion") }
+    }
 }
 
 /// Holds one IOKit "prevent idle system sleep" assertion while at least one VM in this process

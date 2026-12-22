@@ -20,6 +20,12 @@ Vitrine 通过 Apple 的 Virtualization.framework 以原生速度运行虚拟机
 
 从[最新发布版本](https://github.com/cioufong/vitrine/releases/latest)下载 `Vitrine-<version>.zip`，解压后将 `Vitrine.app` 移到“应用程序”文件夹。该应用采用 ad-hoc 签名，尚未经过公证，因此 macOS 会阻止它首次启动；而在 macOS 15 及更高版本上，右键点按 ▸「打开」已无法绕过这一限制：请先打开 Vitrine 一次，然后前往 **系统设置 ▸ 隐私与安全性**，向下滚动并点按 **「仍要打开」**（或运行 `xattr -dr com.apple.quarantine /Applications/Vitrine.app`）。应用自带的命令行工具和 MCP 服务器为 `/Applications/Vitrine.app/Contents/MacOS/vitrinectl`。
 
+也可以用 Homebrew 安装，`vitrinectl` 会一并加入 PATH；首次启动仍须按上述方式允许。有新版本时 Vitrine 会提醒你（设置 ▸ 通用）。
+
+```bash
+brew install --cask cioufong/tap/vitrine
+```
+
 ### 让智能体来操控
 
 ```bash
@@ -222,7 +228,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 一键安装 Ubuntu 和 Fedora 桌面，与现有的 Debian 13 Xfce 并列。和 Debian 镜像一样，按需下载并显示进度条，不内置于应用，因此安装包保持小巧。
 - AI 代理（MCP）：以文本读取客户机屏幕，通过 OCR 或无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
-- 分发：应用内检查更新，并在发布页面下载之外提供 Homebrew cask。
+- 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
 - 备份与还原：把虚拟机或快照导出为单个可移植文件，以及增量备份。
 - 导出为其他格式，与导入功能相对应。

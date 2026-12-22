@@ -44,6 +44,7 @@ struct ControlCenterView: View {
             }
         }
         .frame(minWidth: 380, idealWidth: 420, minHeight: 300, idealHeight: 460)
+        .safeAreaInset(edge: .top, spacing: 0) { UpdateBanner() }
         .background(.background)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
