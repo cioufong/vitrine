@@ -20,7 +20,22 @@ no longer exist). Run on its branch, before the version bump, with throwaway VMs
 | Quit with VM and Configuration windows open, delete the VMs, relaunch (windows restored by macOS) | PASS: all 72 windows closed over 12 rounds, half launched in the background; in 2 rounds macOS ignored the first dismissal and the second closed the windows. With a single dismissal, 3 of 9 rounds left windows open |
 | VM removed in the app (the function behind Remove…), or its folder deleted outside it, with its windows open | PASS (3 rounds and 1), before the dismissal was repeated; not run again after |
 | VM with a damaged configuration | its windows stay open with the message, as intended |
-| Guests, QEMU and 3D | not tested again |
+| Guests, QEMU and 3D | Windows only, see below |
+
+### Windows 11 on Arm with QEMU 11.2.0
+
+Same Mac, Homebrew QEMU 11.2.0, swtpm 0.10.2_1, libtpms 0.10.3; debug build of a3bc370 (the same source as v0.4.2).
+A scratch VM from the zh-TW Windows 11 ISO, build 26300.9457: 6 vCPU, 8 GB, 64 GB disk.
+
+| Check | Result |
+|---|---|
+| Unattended `create-windows` and first run | PASS: the agent connected after 12 min; Vitrine ejected the ISOs and restarted into a 1920×1080 desktop |
+| MCP `pull_file` through the agent | PASS: a 50 MB file (same SHA-256), a Chinese file name with a space, a folder with an empty file and a subfolder; a missing file is an error, and `~/.ssh` is refused with nothing written. `push_file` back in: PASS. The SSH path was not tried |
+| TPM: RSA key in the Microsoft Platform Crypto Provider | PASS: created, signs and verifies; still there with the same signature after a restart, a suspend and resume, and a boot on the 3D runtime |
+| TPM: `Get-Tpm`, BitLocker with a TPM protector | **FAIL**: `Get-Tpm` gives 0x80284001, `Enable-BitLocker -TpmProtector` 0x80310002, and the TPM driver logs event 15 (0xC0000034) over and over, though Windows also logs the TPM as provisioned. Windows reports no physical presence interface: Vitrine passes `ppi=off`, because with `ppi=on` QEMU 11.2 aborts on HVF (`HV_BAD_ARGUMENT`). That this is the cause is likely, not proven. The VM has no Secure Boot either. Not compared with an older QEMU |
+| Suspend and resume | PASS: 3.3 GB of state written in 28 s; same boot time and Notepad still open after the resume, clock right |
+| 3D on (runtime 0.1.1, its own QEMU 10.0.12), driver install, WebGL in Edge | PASS: ANGLE on the VirtIO GPU 3D controller, Direct3D11 |
+| 3D off again | PASS: driver removed, then "Red Hat VirtIO GPU DOD controller" at 1920×1080 on QEMU 11.2 |
 
 ## 0.4.1 round (2026-12-22)
 
