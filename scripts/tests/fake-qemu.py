@@ -22,15 +22,28 @@ def record(command):
         f.write(command + "\n")
 
 
+def lines(client, passed):
+    """Yields the client's lines; descriptors sent along with them are added to `passed`."""
+    pending = b""
+    while True:
+        data, fds, _, _ = socket.recv_fds(client, 65536, 4)
+        passed += fds
+        if not data:
+            return
+        *complete, pending = (pending + data).split(b"\n")
+        yield from complete
+
+
 def qmp(client):
     global state, migration, failed_once
-    f = client.makefile("rwb", buffering=0)
+    f = client.makefile("wb", buffering=0)
+    passed, named = [], {}
     if mode == "unrecoverable" and failed_once:
         client.shutdown(socket.SHUT_RDWR)
         client.close()
         return
     f.write(b'{"QMP":{"version":{}}}\n')
-    for line in f:
+    for line in lines(client, passed):
         request = json.loads(line)
         command = request["execute"]
         arguments = request.get("arguments", {})
@@ -61,6 +74,11 @@ def qmp(client):
                 migration = "cancelled"
             elif command == "query-status":
                 reply = {"status": state}
+            elif command == "getfd":
+                named[arguments["fdname"]] = passed.pop()
+            elif command == "add_client":
+                display = socket.socket(fileno=named.pop(arguments["fdname"]))
+                threading.Thread(target=rfb, args=(display,), daemon=True).start()
             elif command == "qom-list":
                 reply = []
             elif command == "quit":
