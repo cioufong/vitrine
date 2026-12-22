@@ -33,6 +33,13 @@ that: open Vitrine once, then go to **System Settings ▸ Privacy & Security**, 
 **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/Vitrine.app`). The app's
 command-line tool and MCP server is `/Applications/Vitrine.app/Contents/MacOS/vitrinectl`.
 
+Or install it with Homebrew, which also puts `vitrinectl` on your PATH; the first launch still has to be
+allowed as above. Vitrine tells you when a new version is out (Settings ▸ General).
+
+```bash
+brew install --cask cioufong/tap/vitrine
+```
+
 ### Let an agent drive it
 
 ```bash
@@ -321,7 +328,7 @@ and scripted agents; they never boot guests.
   UI Automation on Windows); command jobs that survive disconnects and agent restarts; throwaway
   sandbox VMs with offline or allow-listed networking.
 - Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
-- Distribution: in-app update checks, and a Homebrew cask alongside the download from the releases page.
+- Distribution: Developer ID signing and notarization, then updates installed from the app.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,
   which macOS guests already have.
 - Backup and restore: export a VM or snapshot as a single portable file, and incremental backups.

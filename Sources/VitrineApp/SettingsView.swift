@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
+    @State private var checkForUpdates = VitrinePreferences.checkForUpdates
 
     var body: some View {
         TabView {
@@ -42,6 +43,12 @@ struct SettingsView: View {
                 if let loginError {
                     Text(loginError).font(.caption).foregroundStyle(.red)
                 }
+            }
+            Section {
+                Toggle("Check for updates automatically", isOn: $checkForUpdates)
+                    .onChange(of: checkForUpdates) { _, on in VitrinePreferences.checkForUpdates = on }
+                Text("Asks GitHub for the latest version once a day. Nothing about you or your virtual machines is sent, and nothing is installed.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

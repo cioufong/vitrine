@@ -33,6 +33,13 @@ macOS 會阻擋第一次啟動；而在 macOS 15 及更新版本上，按右鍵 
 **強制打開**（或執行 `xattr -dr com.apple.quarantine /Applications/Vitrine.app`）。這個 App 的
 命令列工具兼 MCP 伺服器是 `/Applications/Vitrine.app/Contents/MacOS/vitrinectl`。
 
+也可以用 Homebrew 安裝，`vitrinectl` 會一併加到 PATH；第一次啟動仍須照上述方式允許。有新版本時
+Vitrine 會提醒你（設定 ▸ 一般）。
+
+```bash
+brew install --cask cioufong/tap/vitrine
+```
+
 ### 讓 agent 來操作
 
 ```bash
@@ -308,7 +315,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - AI agent（MCP）：以文字讀取客體系統畫面，透過 OCR 或無障礙樹（Linux 的 AT-SPI、Windows 的
   UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
-- 發佈：App 內檢查更新，並在發佈頁面下載之外提供 Homebrew cask。
+- 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼簿支援 RTF 與 HTML（macOS 客體系統已支援）。
 - 備份與還原：把虛擬機器或快照匯出成單一可攜檔案，以及增量備份。
 - 匯出成其他格式，與匯入功能相對應。

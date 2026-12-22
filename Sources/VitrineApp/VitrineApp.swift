@@ -30,6 +30,9 @@ struct VitrineApp: App {
         }
         .windowResizability(.contentSize)
 
+        Window("Software Update", id: "update") { UpdateView() }
+            .windowResizability(.contentSize)
+
         WindowGroup("Configuration", id: "config", for: String.self) { $path in
             if let path {
                 ConfigurationView(bundle: VMBundle(url: URL(fileURLWithPath: path))).environmentObject(model)
@@ -82,6 +85,12 @@ struct VitrineCommands: Commands {
                 model.chooseImportSource()
             }
             .keyboardShortcut("i", modifiers: [.command, .shift])
+        }
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") {
+                openWindow(id: "update")
+                Task { await UpdateChecker.shared.check() }
+            }
         }
         CommandGroup(replacing: .appTermination) {
             // Not the stock item: AppKit refuses to quit while the import sheet is up (see requestQuit).
@@ -202,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         guestAppObserver = AppModel.observeGuestAppProxies()
         AppModel.shared?.startUSBMonitor()
+        UpdateChecker.shared.start()
         if CommandLine.arguments.contains("--coherence-demo") { startCoherenceDemo() }
         if let i = CommandLine.arguments.firstIndex(of: "--start"), i + 1 < CommandLine.arguments.count {
             let name = CommandLine.arguments[i + 1]
