@@ -231,3 +231,20 @@ fio, same five jobs as above (4 GiB file, direct I/O, 5 s ramp + 30 s each):
 |---|---|
 | Frames delivered to the Mac (`#fps`) | 28.1 fps (the guest's own `requestAnimationFrame` ran at 56 fps) |
 | Key → pixel, 40 samples (`#latency`), two runs | median 49.2 / 47.6 ms, p95 78.2 / 63.3 ms, none missed |
+
+## QEMU display transfer (VNC), 2026-12-22
+
+QEMU VMs without 3D show their screen over VNC on a Unix socket. macOS gives QEMU's end of such a
+connection an 8 KB send buffer, and QEMU moves everything still unsent to the front after each write,
+so the cost grows with the square of the update. Vitrine now hands QEMU one end of a socket pair with
+1 MB buffers instead (QMP `getfd` and `add_client`). Full 1920×1080 updates from QEMU 11.2.0 running
+only its UEFI firmware, paused, two rounds of 12 updates each, on a heavily loaded Mac (load average
+above 100; the CPU figures are QEMU's own CPU time):
+
+| Connection | Transfer per update | QEMU CPU per update |
+|---|---:|---:|
+| `-vnc unix:` socket | 133 / 155 ms | 123 / 133 ms |
+| Handed over, default buffers | 128 / 162 ms | 126 / 128 ms |
+| Handed over, 1 MB buffers | **3.1 / 2.0 ms** | **3.3 / 2.5 ms** |
+
+Small updates (typing, a moving cursor) fit in a few writes and gain little.

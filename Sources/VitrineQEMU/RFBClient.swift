@@ -40,16 +40,24 @@ public final class RFBClient: @unchecked Sendable {
     /// The current session's socket. Replaced by the reader thread on reconnect, under `writeLock`.
     private var fd: Int32
     private let socketPath: String
+    private let connector: (@Sendable () throws -> Int32)?
     private let writeLock = NSLock()
     private var reader = BufferedReader(fd: -1)
     /// Wait between reconnection attempts, doubled up to the maximum while sessions keep failing.
     static let reconnectDelay: TimeInterval = 0.2, maxReconnectDelay: TimeInterval = 5
 
-    public init(socketPath: String, timeout: TimeInterval = 15) throws {
+    /// `connector` opens a session's socket (see `QMPClient.openVNCSession`), for each session
+    /// anew; `socketPath` is used without one, or when it fails.
+    init(socketPath: String, timeout: TimeInterval = 15, connector: (@Sendable () throws -> Int32)?) throws {
         self.socketPath = socketPath
-        fd = try UnixSocket.connect(path: socketPath, timeout: timeout)
+        self.connector = connector
+        fd = try connector.flatMap { try? $0() } ?? UnixSocket.connect(path: socketPath, timeout: timeout)
         reader = BufferedReader(fd: fd)
         do { try handshake() } catch { Darwin.close(fd); fdReleased = true; throw error }
+    }
+
+    public convenience init(socketPath: String, timeout: TimeInterval = 15) throws {
+        try self.init(socketPath: socketPath, timeout: timeout, connector: nil)
     }
 
     deinit { close() }
@@ -169,7 +177,9 @@ public final class RFBClient: @unchecked Sendable {
 
     /// Opens a new session on the reader thread; false when the server can't be reached yet.
     private func reconnect() -> Bool {
-        guard let newFD = try? UnixSocket.connect(path: socketPath, timeout: 3) else { return false }
+        guard let newFD = connector.flatMap({ try? $0() }) ?? (try? UnixSocket.connect(path: socketPath, timeout: 3)) else {
+            return false
+        }
         writeLock.lock()
         let oldFD = fd
         fd = newFD

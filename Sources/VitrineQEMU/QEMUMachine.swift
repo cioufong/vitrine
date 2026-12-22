@@ -206,7 +206,7 @@ public final class QEMUMachine: @unchecked Sendable {
             (q, d) = try await Task.detached { () -> (QMPClient, GuestDisplayConnection) in
                 let q = try QMPClient(socketPath: qmpPath, timeout: 20)
                 guard threeD else {
-                    return (q, try RFBClient(socketPath: displayPath, timeout: 20))
+                    return (q, try RFBClient(socketPath: displayPath, timeout: 20, connector: { try q.openVNCSession() }))
                 }
                 // QEMU's cached scanout pipe was read by an earlier client if this one attaches late.
                 let s = try SPICEClient(socketPath: displayPath, timeout: 20, initialSurfaceID: Self.readSurfaceID(sockets))

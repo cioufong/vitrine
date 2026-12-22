@@ -36,13 +36,43 @@ public final class QMPClient: @unchecked Sendable {
     /// Runs a command and returns its "return" value. Asynchronous events are skipped.
     @discardableResult
     public func execute(_ command: String, arguments: [String: Any]? = nil) throws -> Any? {
+        try execute(command, arguments: arguments, passing: nil)
+    }
+
+    /// Opens a VNC session over a socket pair made here and returns this side of it.
+    ///
+    /// QEMU's own end of a connection to its `-vnc unix:` socket has macOS's default 8 KB send
+    /// buffer, and QEMU moves everything still unsent to the front of its output after each write:
+    /// a full 1080p update costs it about 130 ms of CPU on its main loop, against about 3 ms with
+    /// the pair's 1 MB buffers.
+    func openVNCSession() throws -> Int32 {
+        let (ours, theirs) = try UnixSocket.streamPair()
+        defer { Darwin.close(theirs) } // QEMU has its own copy
+        let name = "vitrine-vnc"
+        do {
+            try execute("getfd", arguments: ["fdname": name], passing: theirs)
+            do {
+                try execute("add_client", arguments: ["protocol": "vnc", "fdname": name, "skipauth": true])
+            } catch {
+                _ = try? execute("closefd", arguments: ["fdname": name])
+                throw error
+            }
+        } catch {
+            Darwin.close(ours)
+            throw error
+        }
+        return ours
+    }
+
+    @discardableResult
+    private func execute(_ command: String, arguments: [String: Any]?, passing descriptor: Int32?) throws -> Any? {
         // The owner hears about a reconnect before this command runs, so the state it is given
         // isn't already outdated by this command (a `stop` or `cont`).
         if let status = try reconnectIfBroken() { onReconnect?(status) }
         lock.lock(); defer { lock.unlock() }
         // Broken again by another caller in between: the next command reconnects.
         guard !broken else { throw VitrineError.io("QMP connection unusable after an earlier error") }
-        do { return try executeLocked(command, arguments: arguments) } catch let e as VitrineError {
+        do { return try executeLocked(command, arguments: arguments, passing: descriptor) } catch let e as VitrineError {
             if case .io = e { broken = true }
             throw e
         }
@@ -97,12 +127,12 @@ public final class QMPClient: @unchecked Sendable {
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
     }
 
-    private func executeLocked(_ command: String, arguments: [String: Any]?) throws -> Any? {
+    private func executeLocked(_ command: String, arguments: [String: Any]?, passing descriptor: Int32? = nil) throws -> Any? {
         var msg: [String: Any] = ["execute": command]
         if let arguments { msg["arguments"] = arguments }
         var data = try JSONSerialization.data(withJSONObject: msg)
         data.append(0x0A)
-        guard UnixSocket.writeAll(fd, data) else { throw VitrineError.io("QMP write failed") }
+        guard descriptor.map({ UnixSocket.writeAll(fd, data, passing: $0) }) ?? UnixSocket.writeAll(fd, data) else { throw VitrineError.io("QMP write failed") }
         while true {
             let reply = try readJSON()
             if reply["event"] != nil { continue }
