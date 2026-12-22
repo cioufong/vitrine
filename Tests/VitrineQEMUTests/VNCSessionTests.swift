@@ -7,8 +7,8 @@ final class VNCSessionTests: XCTestCase {
     /// A real QEMU takes the pair, and the client works over it: QEMU's `-vnc` socket is removed
     /// first, so nothing else could have connected.
     func testRealQEMUServesTheDisplayOverTheHandedOverSocket() throws {
-        let qemu = try XCTUnwrap(["/opt/homebrew/bin", "/usr/local/bin"].map { "\($0)/qemu-system-aarch64" }
-            .first(where: FileManager.default.isExecutableFile) ?? { throw XCTSkip("QEMU not installed") }())
+        guard let qemu = ["/opt/homebrew/bin", "/usr/local/bin"].map({ "\($0)/qemu-system-aarch64" })
+            .first(where: FileManager.default.isExecutableFile) else { throw XCTSkip("QEMU not installed") }
         let dir = URL(fileURLWithPath: "/tmp/vnc-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
