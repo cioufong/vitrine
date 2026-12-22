@@ -391,7 +391,7 @@ extension WholeVMImporter {
             guard let type = item.child("ResourceType")?.value else { continue }
             let quantity = item.child("VirtualQuantity").flatMap { UInt64($0.value) }
             switch type {
-            case "3": if let q = quantity { f.cpus = Int(q) }
+            case "3": if let q = quantity { f.cpus = Int(clamping: q) }
             case "4":
                 if let q = quantity, let mib = mebibytes(q, units: item.child("AllocationUnits")?.value ?? "MegaBytes") { f.memoryMiB = mib }
             case "17":

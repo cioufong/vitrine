@@ -223,7 +223,7 @@ public enum WholeVMImporter {
             if head.prefix(4) == Data("KDMV".utf8) {
                 if le64(head, 12) == 0 {
                     let off = le64(head, 28), size = le64(head, 36)
-                    guard d.member == nil, off > 0, size > 0, size <= 2048,
+                    guard d.member == nil, off > 0, off <= UInt64(Int64.max) / 512, size > 0, size <= 2048,
                           let embedded = try? readRange(file, at: off * 512, length: Int(size * 512)),
                           let parsed = VMDKDescriptor(data: Data(embedded.prefix { $0 != 0 })) else {
                         return [.init(.diskFormat, "the disk \(d.reference) is a VMDK whose embedded descriptor names other files; only self-contained disks are imported")]

@@ -338,6 +338,56 @@ final class WholeVMImportTests: XCTestCase {
         XCTAssertThrowsError(try TarListing.list(root.appendingPathComponent("bad.ova")))
     }
 
+    /// Sizes and offsets near the integer limits are refused, not computed with (that would crash the app).
+    func testTarListingRefusesOverflowingSizes() throws {
+        for size in [UInt64.max, UInt64.max - 1023, UInt64.max - 600] {
+            let url = root.appendingPathComponent("huge-\(size).ova")
+            var header = Self.tar([("disk.vmdk", Data(), UInt8(ascii: "0"))]).prefix(512)
+            header.replaceSubrange(124..<136, with: [0x80, 0, 0, 0] + (0..<8).reversed().map { UInt8((size >> (8 * UInt64($0))) & 0xFF) })
+            header.replaceSubrange(148..<156, with: Array("        ".utf8))
+            let sum = header.reduce(0) { $0 + Int($1) }
+            header.replaceSubrange(148..<156, with: Array(String(format: "%06o\0 ", sum).utf8))
+            try (header + Data(count: 2048)).write(to: url)
+            XCTAssertThrowsError(try TarListing.list(url), "\(size)")
+        }
+    }
+
+    func testBootDiskProbeSurvivesAnOverflowingPartitionStart() throws {
+        for lba in [UInt64.max, UInt64.max / 512 + 1, 1 << 60] {
+            var d = Self.bootDisk(.gpt)
+            d.replaceSubrange((1024 + 32)..<(1024 + 40), with: (0..<8).map { UInt8((lba >> (8 * UInt64($0))) & 0xFF) })
+            let r = try BootDiskProbe.probe(diskSize: UInt64(d.count)) { off, len in d.subdata(Int(off), len) }
+            XCTAssertNotNil(r.espError, "\(lba)")
+            XCTAssertEqual(r.fallbackLoaders, [])
+        }
+    }
+
+    func testVMDKDescriptorOffsetOverflowIsRefused() throws {
+        for sector in [UInt64.max, UInt64.max / 512 + 1, UInt64.max / 512, 1 << 54] {
+            var vmdk = Self.embeddedDescriptorVMDK(extent: "x.bin")
+            vmdk.replaceSubrange(28..<36, with: (0..<8).map { UInt8((sector >> (8 * UInt64($0))) & 0xFF) })
+            let file = root.appendingPathComponent("evil.vmdk")
+            try vmdk.write(to: file)
+            let disk = WholeVMImporter.DiskRef(reference: "evil.vmdk", file: file, format: "vmdk", label: "disk")
+            XCTAssertEqual(WholeVMImporter.precheck(disk, root: root, app: "VMware").map(\.code), [.diskFormat], "\(sector)")
+        }
+    }
+
+    func testOVFWithAnAbsurdCPUCountIsCapped() throws {
+        let d = try dir("cpus")
+        let xml = """
+        <?xml version="1.0"?>
+        <Envelope xmlns="http://schemas.dmtf.org/ovf/envelope/1"><VirtualSystem id="big"><VirtualHardwareSection>
+        <Item><ResourceType>3</ResourceType><VirtualQuantity>\(UInt64.max)</VirtualQuantity></Item>
+        <Item><ResourceType>4</ResourceType><VirtualQuantity>\(UInt64.max)</VirtualQuantity><AllocationUnits>byte * 2^40</AllocationUnits></Item>
+        </VirtualHardwareSection></VirtualSystem></Envelope>
+        """
+        let ovf = d.appendingPathComponent("big.ovf")
+        try Data(xml.utf8).write(to: ovf)
+        let plan = try WholeVMImporter.inspect(ovf)
+        XCTAssertEqual(plan.cpuCount, ProcessInfo.processInfo.processorCount)
+    }
+
     // MARK: Boot disk probe
 
     func testBootDiskProbe() throws {
