@@ -212,6 +212,15 @@ public enum UTMImporter {
         }
         guard !config.disks.isEmpty else { throw VitrineError.invalidConfig("the UTM VM has no disk inside its bundle") }
 
+        // `source` resolved these. A folder would be copied with whatever symlinks it holds.
+        for c in copies {
+            let type = (try? FileManager.default.attributesOfItem(atPath: c.from.path))?[.type] as? FileAttributeType
+            guard type != nil else { throw VitrineError.fileNotFound(c.from.path) }
+            guard type == .typeRegular else {
+                throw VitrineError.invalidConfig("\(c.from.lastPathComponent) in the UTM bundle is not a regular file")
+            }
+        }
+
         let url = VMLibrary.bundleURL(named: vmName)
         guard !FileManager.default.fileExists(atPath: url.path) else { throw VitrineError.invalidConfig("a VM named \(vmName) already exists") }
         // Locked and hidden while it is filled in; deleted again if anything fails.
