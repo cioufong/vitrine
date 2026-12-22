@@ -8,6 +8,20 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## 0.4.2 round (2026-12-22)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. The only change since 0.4.1 is #46 (windows of VMs that
+no longer exist). Run on its branch, before the version bump, with throwaway VMs that have no guest installed.
+
+| Check | Result |
+|---|---|
+| Swift test suites | 790 tests, 0 failures |
+| `scripts/tests/lifecycle-integrity.py`, debug build | 14 of 14 |
+| Quit with VM and Configuration windows open, delete the VMs, relaunch (windows restored by macOS) | PASS: all 72 windows closed over 12 rounds, half launched in the background; in 2 rounds macOS ignored the first dismissal and the second closed the windows. With a single dismissal, 3 of 9 rounds left windows open |
+| VM removed in the app (the function behind Remove…), or its folder deleted outside it, with its windows open | PASS (3 rounds and 1), before the dismissal was repeated; not run again after |
+| VM with a damaged configuration | its windows stay open with the message, as intended |
+| Guests, QEMU and 3D | not tested again |
+
 ## 0.4.1 round (2026-12-22)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, Homebrew QEMU 11.2.0, 3D runtime 0.1.1. Run on
