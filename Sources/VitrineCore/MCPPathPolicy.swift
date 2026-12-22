@@ -29,12 +29,39 @@ public struct MCPPathPolicy: Sendable {
         "Library/Application Support/Vitrine", "Library/Keychains", "Library/LaunchAgents", "Library/Cookies",
         "Library/Application Support/com.apple.TCC", "Library/Containers/com.apple.mail",
         ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".git-credentials", ".npmrc", ".pypirc",
-        ".config/gh", ".config/gcloud", ".config/fish", ".config/git", ".gitconfig",
-        ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".profile", ".bash_login",
+        ".cargo/credentials", ".cargo/credentials.toml", ".config/gh", ".config/gcloud", ".config/fish", ".config/git", ".gitconfig",
+        ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".profile", ".bash_login", ".bash_logout",
         ".claude", ".claude.json", ".codex", ".cursor", ".gemini", ".config/claude", ".mcp.json",
+        "Library/Application Support/Claude",
+        // Browser profiles: cookies, saved passwords, extensions.
+        "Library/Safari", "Library/Containers/com.apple.Safari", "Library/Application Support/Google/Chrome",
+        "Library/Application Support/Chromium", "Library/Application Support/Firefox",
+        "Library/Application Support/Microsoft Edge", "Library/Application Support/BraveSoftware",
+        "Library/Application Support/Arc", "Library/Application Support/Vivaldi",
+        "Library/Application Support/com.operasoftware.Opera",
     ]
     /// System locations are writable only by root anyway; these two would still run what lands there.
     static let absolute = ["/Library/LaunchAgents", "/Library/LaunchDaemons"]
+
+    /// Protected as destinations only: programs the user runs are looked up here, but they hold no
+    /// secrets, and ordinary projects link to them (a virtualenv's python).
+    static let homeRelativeDestinations = ["bin", ".local/bin", ".cargo"]
+    static let absoluteDestinations = ["/opt/homebrew", "/usr/local"]
+
+    private var protectedDestinations: [String] {
+        protectedRoots + (Self.homeRelativeDestinations.map { home.appendingPathComponent($0).path } + Self.absoluteDestinations)
+            .map { Self.resolve($0) }
+    }
+
+    /// `check` for something about to be written. Also covers any repository's `.git`, whose hooks
+    /// and config run commands.
+    private static func checkDestination(_ resolved: String, allowed: [String], roots: [String]) -> String? {
+        if let root = check(resolved, allowed: allowed, roots: roots) { return root }
+        let parts = resolved.split(separator: "/")
+        guard let git = parts.firstIndex(where: { $0.lowercased() == ".git" }),
+              !allowed.contains(where: { isInside(resolved, $0) }) else { return nil }
+        return "/" + parts[...git].joined(separator: "/")
+    }
 
     /// Protected roots, resolved (so a root reached through a symlink still matches).
     public var protectedRoots: [String] {
@@ -100,7 +127,7 @@ public struct MCPPathPolicy: Sendable {
     /// The protected root a file written at `path` would land in (through symlinks already on the
     /// Mac) or that `path` contains; only the path itself is checked, not what is below it.
     public func protectedRoot(forDestination path: String) -> String? {
-        Self.check(Self.resolve(path), allowed: allowList(), roots: protectedRoots)
+        Self.checkDestination(Self.resolve(path), allowed: allowList(), roots: protectedDestinations)
     }
 
     // MARK: pull_file
@@ -113,12 +140,43 @@ public struct MCPPathPolicy: Sendable {
         public let protectedRoot: String?
     }
 
+    /// Whether `name`, chosen by the guest, is what `guestPath` asked for: its last component, or a
+    /// match for the wildcards scp expands there (which, as in a shell, don't match a leading dot).
+    static func isRequested(_ name: String, by guestPath: String) -> Bool {
+        // A backslash separates folders in a Windows guest, and is part of a name in the others.
+        [CharacterSet(charactersIn: "/"), CharacterSet(charactersIn: "/\\")].contains { separators in
+            guard let last = guestPath.components(separatedBy: separators).last(where: { !$0.isEmpty }),
+                  ![".", "..", "~"].contains(last), !last.hasSuffix(":") else { return false }
+            if last.compare(name, options: .caseInsensitive) == .orderedSame { return true }
+            return braceExpansions(last).contains { fnmatch($0, name, FNM_PERIOD) == 0 }
+        }
+    }
+
+    /// `a{b,c}` → `ab`, `ac` (scp expands these too); at most 256.
+    private static func braceExpansions(_ pattern: String) -> [String] {
+        var done: [String] = [], left = [pattern]
+        while let p = left.popLast(), done.count + left.count < 256 {
+            guard let open = p.firstIndex(of: "{"), let close = p[open...].firstIndex(of: "}") else { done.append(p); continue }
+            for option in p[p.index(after: open)..<close].split(separator: ",", omittingEmptySubsequences: false) {
+                left.append(String(p[..<open]) + option + p[p.index(after: close)...])
+            }
+        }
+        return done
+    }
+
+    /// Where the items of `plan` themselves landed (not what is inside a folder).
+    public static func landed(_ plan: [Placement]) -> [URL] {
+        let all = Set(plan.map(\.destination.path))
+        return plan.map(\.destination).filter { !all.contains($0.deletingLastPathComponent().path) }
+    }
+
     /// Plans moving what scp downloaded into `staging` (a fresh private folder) to `local`, by
     /// scp's rules: into `local` when it is a folder, else as `local` (one item only). Every file
     /// and folder gets its final destination checked, through symlinks already on the Mac. A
     /// symlink in the download is refused unless it is relative without `..` (so it, and any chain
-    /// of such links, stays inside what was downloaded).
-    public func planDownload(staging: URL, to local: URL) throws -> [Placement] {
+    /// of such links, stays inside what was downloaded). So is, when it would land in a folder under
+    /// the name the guest gave it, anything other than what `guestPath` asked for.
+    public func planDownload(staging: URL, from guestPath: String, to local: URL) throws -> [Placement] {
         let fm = FileManager.default
         let entries = try fm.contentsOfDirectory(atPath: staging.path).sorted()
         var isDir: ObjCBool = false
@@ -127,7 +185,10 @@ public struct MCPPathPolicy: Sendable {
             throw VitrineError.invalidConfig(entries.isEmpty ? "the guest sent nothing"
                 : "\(local.path) is not a folder, and the guest path matched \(entries.count) items")
         }
-        let allowed = allowList(), roots = protectedRoots
+        if intoFolder, let name = entries.first(where: { !Self.isRequested($0, by: guestPath) }) {
+            throw VitrineError.invalidConfig("the guest sent \(name.debugDescription) for \(guestPath.debugDescription), which doesn't name it; nothing was written to \(local.path). Ask for the item by its own name, or give a local path that doesn't exist yet to name the copy")
+        }
+        let allowed = allowList(), roots = protectedDestinations
         var plan: [Placement] = []
         for entry in entries {
             let source = staging.appendingPathComponent(entry)
@@ -142,7 +203,7 @@ public struct MCPPathPolicy: Sendable {
                     throw VitrineError.invalidConfig("the guest sent a symlink, \(rel.isEmpty ? entry : entry + "/" + rel) -> \(target), that points outside what was copied")
                 }
                 plan.append(Placement(source: from, destination: to,
-                                      protectedRoot: Self.check(Self.resolve(to.path), allowed: allowed, roots: roots)))
+                                      protectedRoot: Self.checkDestination(Self.resolve(to.path), allowed: allowed, roots: roots)))
             }
         }
         return plan
@@ -165,12 +226,12 @@ public struct MCPPathPolicy: Sendable {
     /// in case a symlink appeared in the meantime.
     public func place(_ plan: [Placement]) throws {
         let fm = FileManager.default
-        let allowed = allowList(), roots = protectedRoots
+        let allowed = allowList(), roots = protectedDestinations
         // Folders get the guest's mode once filled: a read-only one couldn't take its contents.
         var modes: [(URL, Any)] = []
         defer { for (url, mode) in modes.reversed() { try? fm.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path) } }
         for p in plan {
-            if p.protectedRoot == nil, let root = Self.check(Self.resolve(p.destination.path), allowed: allowed, roots: roots) {
+            if p.protectedRoot == nil, let root = Self.checkDestination(Self.resolve(p.destination.path), allowed: allowed, roots: roots) {
                 throw VitrineError.invalidConfig("\(p.destination.path) is now in a protected location (\(root))")
             }
             let attrs = try fm.attributesOfItem(atPath: p.source.path)
