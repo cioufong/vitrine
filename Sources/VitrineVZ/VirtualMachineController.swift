@@ -183,8 +183,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         try config.validate(bundle: bundle)
         let machine = try QEMUMachine(bundle: bundle, config: config)
         machine.onExit = { [weak self, weak machine] exit in
-            self?.whenStarted { [weak self] in
-                guard let self, let machine, self.qemu === machine else { return }
+            guard let self, let machine, self.qemu === machine else { return }
+            self.whenStarted { [weak self] in
+                guard let self, self.qemu === machine else { return }
                 self.qemuExited(exit)
             }
         }
@@ -441,11 +442,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     public func forceStop() async {
         if let attempt = starting {
             // `start` ends what it has begun and tidies up. Virtualization.framework can't stop a VM
-            // that is still starting or restoring, and joining a network can take 15 s.
+            // that is still starting or restoring, and joining a network can take 30 s.
             attempt.forcedOff = true
             state = .stopping
             await qemu?.forceStop()
-            let deadline = Date().addingTimeInterval(30)
+            let deadline = Date().addingTimeInterval(60)
             while starting === attempt, Date() < deadline { try? await Task.sleep(nanoseconds: 50_000_000) }
             return
         }

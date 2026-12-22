@@ -123,6 +123,30 @@ final class SnapshotRecoveryTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: old.appendingPathComponent("disk.img").path))
     }
 
+    /// Only files a restore moves may be named: withdrawing the lock file would let a second
+    /// process take the same VM.
+    func testAPlanCannotNameTheLockFile() throws {
+        let (bundle, _) = try makeCase("lockfile")
+        try bundle.acquireRunLock(role: .cli); bundle.releaseRunLock()
+        let work = bundle.url.appendingPathComponent(".restore-x")
+        try fm.createDirectory(at: work.appendingPathComponent("old"), withIntermediateDirectories: true)
+        let before = try XCTUnwrap(SnapshotRecovery.Stamp.read(bundle.lockURL))
+        try SnapshotRecovery.Plan(originals: [], installed: ["run.lock": before]).write(in: work)
+        XCTAssertThrowsError(try SnapshotRecovery.run(in: bundle))
+        XCTAssertEqual(try SnapshotRecovery.Stamp.read(bundle.lockURL), before)
+    }
+
+    /// An original the plan doesn't mention is never deleted with the workspace.
+    func testAnOriginalMissingFromThePlanIsKept() throws {
+        let (bundle, _) = try makeCase("extra")
+        let work = bundle.url.appendingPathComponent(".restore-x"), extra = work.appendingPathComponent("old/other.img")
+        try fm.createDirectory(at: extra.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("only copy".utf8).write(to: extra)
+        try SnapshotRecovery.Plan(originals: ["disk.img"], installed: [:]).write(in: work)
+        XCTAssertThrowsError(try bundle.acquireRunLock(role: .cli))
+        XCTAssertTrue(fm.fileExists(atPath: extra.path))
+    }
+
     /// A file changed since the interruption is someone's work: nothing is moved, starting is refused.
     func testAChangedFileStopsTheRecoveryBeforeAnythingMoves() throws {
         let (bundle, snapshot) = try makeCase("changed")

@@ -88,6 +88,7 @@ extension AppModel {
         Task {
             do {
                 if c.state == .stopped || c.state == .suspended || c.state == .error { try await c.start() }
+                if c.state == .stopped || c.state == .suspended { return } // forced off while starting
                 if c.state == .paused { try await c.resume() }
                 let session = try await waitForAgent(c, timeout: 240)
                 // Agents without "apps" don't know the message and would drop the connection.

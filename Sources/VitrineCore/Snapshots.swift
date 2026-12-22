@@ -69,6 +69,11 @@ public struct SnapshotStore: Sendable {
             .contains(name) && !name.hasPrefix(SnapshotRecovery.workPrefix) && !name.hasPrefix(SnapshotRecovery.discardedPrefix)
     }
 
+    /// Whether a restore moves files of this name (config, disks, firmware and saved state).
+    static func isRestorable(_ path: String) -> Bool {
+        persistentFiles.contains(path) || memoryFiles.contains(path) || isDiskPath(path)
+    }
+
     /// Checks every existing ancestor, even for a missing destination. Do not follow symlinks:
     /// replacing one would otherwise write through an alias or change its meaning on restore.
     static func validatePath(_ path: String, in root: URL, recursive: Bool = false) throws {

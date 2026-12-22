@@ -24,4 +24,21 @@ final class MakeWritableTests: XCTestCase {
         XCTAssertEqual(try mode(outside), 0o444)
         XCTAssertEqual(try mode(inside), 0o644)
     }
+
+    /// The tree itself may be a link, to a folder.
+    func testALinkToAFolderIsNotWalked() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("writable-\(UUID().uuidString)")
+        let file = root.appendingPathComponent("outside/file"), link = root.appendingPathComponent("link")
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try Data("x".utf8).write(to: file)
+        try fm.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+        try fm.createSymbolicLink(at: link, withDestinationURL: file.deletingLastPathComponent())
+
+        try fm.removeItemForcibly(at: link)
+
+        XCTAssertEqual((try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue, 0o444)
+        XCTAssertNil(try? fm.attributesOfItem(atPath: link.path))
+    }
 }

@@ -94,6 +94,7 @@ enum SnapshotRecovery {
 
         var toWithdraw: [String] = [], toReturn: [String] = []
         for file in originals.union(plan.installed.keys).sorted() {
+            guard SnapshotStore.isRestorable(file) else { throw VitrineError.io("unexpected \(file) in the plan at \(work.path)") }
             for path in [file, "\(name)/old/\(file)", "\(name)/new/\(file)"] {
                 try SnapshotStore.validatePath(path, in: bundle.url, recursive: true)
             }
@@ -122,6 +123,7 @@ enum SnapshotRecovery {
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.moveItem(at: old.appendingPathComponent(file), to: target)
         }
+        guard try !holdsFiles(old, fm) else { throw VitrineError.io("files the plan doesn't mention remain in \(old.path)") }
         try discard(work, fileManager: fm)
         bundle.appendToLog("a snapshot restore had been interrupted; put the VM's files back as they were before it")
     }

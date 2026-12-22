@@ -12,7 +12,9 @@ public extension FileManager {
             if mode & 0o200 == 0 { try? setAttributes([.posixPermissions: mode | 0o200], ofItemAtPath: path) }
         }
         fix(url.path)
-        guard let walker = enumerator(atPath: url.path) else { return }
+        // The walker would follow a link given as the tree itself.
+        guard (try? attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType == .typeDirectory,
+              let walker = enumerator(atPath: url.path) else { return }
         for case let rel as String in walker { fix(url.appendingPathComponent(rel).path) }
     }
 
