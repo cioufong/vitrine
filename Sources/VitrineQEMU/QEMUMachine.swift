@@ -519,7 +519,7 @@ public final class QEMUMachine: @unchecked Sendable {
                                                                       "bus": "xhci.0", "audiodev": "snd0"]) }
     }
 
-    /// The UEFI variable store, created from QEMU's template on first start. With Secure Boot on
+    /// The UEFI variable store, created on first start. With Secure Boot on
     /// (x86_64), Microsoft's keys are enrolled; switching it on or off recreates the store, so the
     /// firmware's boot entries start over (Windows boots through its fallback loader and re-adds them).
     /// Not while resuming: the saved machine state carries the store it ran with.
@@ -530,12 +530,14 @@ public final class QEMUMachine: @unchecked Sendable {
         let have = fm.fileExists(atPath: marker.path)
         // An aarch64 store that isn't the size of the flash (one copied from another tool's
         // firmware by an earlier import) can't be started at all, so it is replaced like a missing one.
-        let size = (try? fm.attributesOfItem(atPath: bundle.efiVarsURL.path))?[.size] as? UInt64
+        // So is a symlink (an earlier version copied one when QEMU's template was a link).
+        let attrs = try? fm.attributesOfItem(atPath: bundle.efiVarsURL.path)
+        let size = attrs?[.type] as? FileAttributeType == .typeRegular ? attrs?[.size] as? UInt64 : nil
         let exists = size.map { config.effectiveArchitecture != .aarch64 || QEMUEnvironment.variableStoreFits(size: $0, .aarch64) } ?? false
         guard !exists || (want != have && !fm.fileExists(atPath: bundle.qemuStateURL.path)) else { return }
         let fresh = bundle.url.appendingPathComponent("efivars.fd.new")
         try? fm.removeItem(at: fresh)
-        try fm.copyItem(at: env.firmwareVarsTemplate(config.effectiveArchitecture), to: fresh)
+        try env.writeEmptyVariableStore(config.effectiveArchitecture, to: fresh)
         if want {
             try SecureBootVars.enroll(fresh, platformKey: SecureBootVars.makePlatformKey(commonName: "Vitrine \(config.name) platform key"))
         }

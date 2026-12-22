@@ -95,6 +95,8 @@ final class UTMImportTests: XCTestCase {
         XCTAssertTrue(r.notes.contains { $0.contains("UEFI variables") }, "\(r.notes)")
         XCTAssertFalse(QEMUEnvironment.variableStoreFits(size: 655_360, .aarch64))
         XCTAssertTrue(QEMUEnvironment.variableStoreFits(size: 64 << 20, .aarch64))
+        XCTAssertFalse(QEMUEnvironment.variableStoreFits(size: 655_360, .x86_64))
+        XCTAssertTrue(QEMUEnvironment.variableStoreFits(size: 540_672, .x86_64))
         XCTAssertEqual(try Data(contentsOf: r.bundle.tpmStateDirectory.appendingPathComponent("tpm2-00.permall")), Data("tpm".utf8))
         XCTAssertTrue(r.notes.contains { $0.contains("CD image") })
     }

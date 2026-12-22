@@ -20,7 +20,7 @@ final class ForceStopWhileStartingTests: XCTestCase {
         let exe = root.appendingPathComponent("qemu/bin/qemu-system-aarch64")
         try Data("#!/bin/sh\necho $$ >> '\(spawned.path)'\nexec sleep 60\n".utf8).write(to: exe)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
-        for f in ["edk2-aarch64-code.fd", "edk2-arm-vars.fd"] {
+        for f in ["edk2-aarch64-code.fd", "edk2-aarch64-vars.fd"] {
             try Data().write(to: root.appendingPathComponent("qemu/share/qemu/\(f)"))
         }
         setenv("VITRINE_QEMU_PREFIX", root.appendingPathComponent("qemu").path, 1)
