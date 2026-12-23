@@ -28,6 +28,8 @@ public enum VMBackup {
         var sync: (URL, Bool) throws -> Void = VMBackup.sync
         /// Seconds to wait for other restores that decide about their identity.
         var identityWait: TimeInterval = 30
+        /// Waits before looking again for settings that couldn't be read.
+        var beforeLookingAgain: () -> Void = { usleep(50_000) }
     }
 
     /// Writes a backup of a VM that is shut down to `url`, which must not exist. Takes as long as reading

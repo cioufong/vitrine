@@ -146,7 +146,7 @@ final class UTMImportTests: XCTestCase {
 
     /// The MAC lands in QEMU's -device option: one carrying extra properties is replaced, not copied.
     func testInvalidMACAddressIsReplacedWithARandomOne() throws {
-        for (i, bad) in ["52:54:00:aa:bb:cc,romfile=/Users/x/.ssh/id_ed25519", "not-a-mac", "52:54:00:aa:bb"].enumerated() {
+        for (i, bad) in ["52:54:00:aa:bb:cc,romfile=/Users/x/.ssh/id_ed25519", "not-a-mac", "52:54:00:aa:bb", "01:00:5e:00:00:01"].enumerated() {
             let utm = try makeUTM("BadMAC\(i)", [
                 "Backend": "Apple", "ConfigurationVersion": 4,
                 "Information": ["Name": "BadMAC\(i)"],

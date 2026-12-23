@@ -71,12 +71,12 @@ public enum UTMImporter {
                 notes.append("raised memory from \(mib) MiB to \(VMConfig.minimumMemoryMiB) MiB, Vitrine's minimum")
             }
         }
-        if let mac = ((root["Network"] as? [[String: Any]])?.first?["MacAddress"] as? String)?.lowercased() {
-            // A malformed address (one carrying QEMU device options, say) keeps the random default.
-            if VMConfig.NetworkConfig.isMACAddress(mac) {
+        if let raw = (root["Network"] as? [[String: Any]])?.first?["MacAddress"] as? String {
+            // A malformed address (one carrying QEMU device options, say) or one for groups keeps the random default.
+            if let mac = WholeVMImporter.normalizeMAC(raw) {
                 config.network.macAddress = mac
             } else {
-                notes.append("the UTM VM's MAC address \(mac.debugDescription) isn't valid; gave it a new one (\(config.network.macAddress))")
+                notes.append("the UTM VM's MAC address \(raw.debugDescription) isn't valid; gave it a new one (\(config.network.macAddress))")
             }
         }
         if (root["Network"] as? [[String: Any]])?.isEmpty == true { config.network.mode = .none }

@@ -179,7 +179,8 @@ final class BackupRestoreTests: XCTestCase {
         try put(".installing", Data(), in: left.url)
         try put("empty.vitrinevm/run.lock", Data(), in: library)
         try put("folder/config.json", try JSONEncoder().encode(config), in: library)
-        let restored = try restore()
+        // What a crash left can stay unreadable for ever: no reason to wait.
+        let restored = try restore(hooks: .init(freeSpace: { _ in 1 << 40 }, beforeLookingAgain: { XCTFail("waited") }))
         XCTAssertEqual(restored.notes, [])
         XCTAssertEqual(try restored.bundle.loadConfig().id, config.id)
         XCTAssertEqual(try restored.bundle.loadConfig().network.macAddress, config.network.macAddress)
@@ -193,18 +194,18 @@ final class BackupRestoreTests: XCTestCase {
             let bundle = try VMBundle.create(at: library.appendingPathComponent("other.vitrinevm"), config: other)
             let aside = bundle.url.appendingPathComponent("aside")
             // Away for a moment, as while a snapshot is restored: looked at again.
-            let back = expectation(description: "moved back")
+            var looks = 0
             var hooks = VMBackup.Hooks(freeSpace: { _ in 1 << 40 })
             hooks.lock = { fd in
                 XCTAssertEqual(rename(bundle.configURL.path, aside.path), 0)
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
-                    XCTAssertEqual(rename(aside.path, bundle.configURL.path), 0)
-                    back.fulfill()
-                }
                 return flock(fd, LOCK_EX | LOCK_NB)
             }
+            hooks.beforeLookingAgain = {
+                looks += 1
+                if looks == 2 { XCTAssertEqual(rename(aside.path, bundle.configURL.path), 0) }
+            }
             var restored = try restore(hooks: hooks)
-            wait(for: [back], timeout: 5)
+            XCTAssertEqual(looks, 2)
             XCTAssertEqual(restored.notes, isOriginal ? [.newIdentity] : [])
             try fm.removeItem(at: restored.bundle.url)
 
@@ -321,7 +322,7 @@ final class BackupRestoreTests: XCTestCase {
             try assertRefused(words, name)
         }
         try refuse("comma", "initrd", files: ["k": Data(), "i,": Data(), "etc": Data()]) { $0.boot = .kernel(kernel: "k", initrd: "i,", commandLine: "") }
-        try refuse("command line", "control character") { $0.boot = .kernel(kernel: "disk.img", initrd: nil, commandLine: "a\nb") }
+        try refuse("change commandLine", "control character") { $0.boot = .kernel(kernel: "disk.img", initrd: nil, commandLine: "a\nb") }
         try refuse("invalid name", "line break", files: ["a\nb": Data()]) { $0.disks.append(.init(path: "a\nb")) }
         try refuse("display size", "wide") { $0.display.widthPixels = .max }
         try refuse("display size", "high") { $0.display.heightPixels = 20000 }
@@ -330,7 +331,7 @@ final class BackupRestoreTests: XCTestCase {
         try refuse("cpuCount", "no CPUs") { $0.cpuCount = 0 }
         try refuse("at least", "no memory") { $0.memoryMiB = 0 }
         try refuse("at least one disk", "no disk") { $0.disks = []; $0.installMedia = "disk.img" }
-        try refuse("MAC", "group") { $0.network.macAddress = "ff:ff:ff:ff:ff:ff" }
+        try refuse("change network.macAddress", "group") { $0.network.macAddress = "ff:ff:ff:ff:ff:ff" }
         try refuse("MAC", "QEMU option") { $0.network.macAddress = "52:54:00:aa:bb:cc,x=y" }
         try refuse("username", "option") { $0.account = .init(fullName: "", username: "-oProxyCommand=x") }
         try refuse("user name", "long") { $0.account = .init(fullName: "", username: String(repeating: "a", count: 300)) }
@@ -353,7 +354,7 @@ final class BackupRestoreTests: XCTestCase {
         try pack(linux(), settings: Data("{}".utf8))
         try assertRefused("missing", "unreadable")
         try pack(linux(), settings: Data(count: 2 << 20))
-        try assertRefused("too large", "size")
+        try assertRefused("backup is damaged: config.json is too large", "size")
         try pack(linux()) { $0.files.removeFirst() }
         try assertRefused("no settings", "none")
     }

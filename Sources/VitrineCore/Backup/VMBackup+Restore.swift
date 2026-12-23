@@ -114,7 +114,7 @@ extension VMBackup {
             // Saved before looking: whoever restores the same backup at the same time finds this VM.
             try withIdentityLock(in: library, cancellation: cancellation, hooks: hooks) {
                 try bundle.saveConfig(config)
-                if try hasVM(config.id, in: library, except: bundle) {
+                if try hasVM(config.id, in: library, except: bundle, hooks: hooks) {
                     config.takeNewIdentity()
                     notes.insert(.newIdentity, at: 0)
                     try bundle.saveConfig(config)
@@ -159,12 +159,10 @@ extension VMBackup {
         guard manifest.files.contains(where: { $0.path.utf8.elementsEqual("config.json".utf8) }) else {
             throw BackupError.damaged("it has no settings")
         }
-        for file in manifest.files { try checkSize(of: file.path, file.size) }
+        for file in manifest.files where isTooLarge(file.path, file.size) { throw BackupError.damaged("\(file.path) is too large") }
     }
 
-    private static func checkSize(of path: String, _ size: UInt64) throws {
-        if smallFiles.contains(path), size > 1 << 20 { throw VitrineError.invalidConfig("\(path) is too large") }
-    }
+    private static func isTooLarge(_ path: String, _ size: UInt64) -> Bool { smallFiles.contains(path) && size > 1 << 20 }
 
     /// Names in a package that mean something to Vitrine but are never in a backup.
     private static let reservedNames = SnapshotStore.memoryFiles + [
@@ -178,7 +176,9 @@ extension VMBackup {
         let reviewed = try Reviewed(original, files: files, networkGivesInternet: networkGivesInternet, hooks: hooks)
         for path in files {
             var file = stat(), top = stat(), reserved = stat()
-            if lstat(folder.appendingPathComponent(path).path, &file) == 0 { try checkSize(of: path, UInt64(max(0, file.st_size))) }
+            if lstat(folder.appendingPathComponent(path).path, &file) == 0, isTooLarge(path, UInt64(max(0, file.st_size))) {
+                throw VitrineError.invalidConfig("\(path) is too large")
+            }
             // Asked of the file system, which has its own idea of which names are the same.
             guard let first = SnapshotStore.pathComponents(path).first, lstat(folder.appendingPathComponent(first).path, &top) == 0 else { continue }
             for name in reservedNames where lstat(folder.appendingPathComponent(name).path, &reserved) == 0
@@ -234,15 +234,14 @@ extension VMBackup {
     /// Whether another VM in the library has this id, or may have it because its settings can't be read. Also
     /// one that is suspended or still being made, but not what an interrupted creation left. Of settings
     /// written by a newer Vitrine only the id is looked at.
-    private static func hasVM(_ id: UUID, in library: URL, except own: VMBundle) throws -> Bool {
+    private static func hasVM(_ id: UUID, in library: URL, except own: VMBundle, hooks: Hooks) throws -> Bool {
         struct Identity: Decodable { var id: UUID }
         // The lock is asked first: whoever finishes a VM deletes the marker before releasing the lock.
         func isLeftover(_ bundle: VMBundle) -> Bool { !bundle.isLocked && bundle.isInstalling }
-        var unreadable: [VMBundle] = []
         for attempt in 0..<10 {
             // Settings can be away for a moment, while a snapshot is restored or a VM is renamed.
-            if attempt > 0 { usleep(50_000) }
-            unreadable = []
+            if attempt > 0 { hooks.beforeLookingAgain() }
+            var unreadable: [VMBundle] = []
             for name in try FileManager.default.contentsOfDirectory(atPath: library.path) where name != own.url.lastPathComponent {
                 let bundle = VMBundle(url: library.appendingPathComponent(name, isDirectory: true))
                 var isFolder: ObjCBool = false
@@ -254,9 +253,9 @@ extension VMBackup {
                     unreadable.append(bundle)
                 }
             }
-            if unreadable.isEmpty { return false }
+            if unreadable.allSatisfy(isLeftover) { return false }
         }
-        return !unreadable.allSatisfy(isLeftover)
+        return true
     }
 
     // MARK: Getting it onto the disk
@@ -404,7 +403,7 @@ extension VMBackup {
                     throw VitrineError.unsupported("the VM starts from a file with a comma in its name")
                 }
                 guard commandLine.utf8.count <= 4096, !commandLine.unicodeScalars.contains(where: isControl) else {
-                    throw VitrineError.invalidConfig("the kernel's command line in the settings is invalid")
+                    throw VitrineError.invalidConfig("the kernel's command line has line breaks or other control characters, or is longer than 4096 bytes; change commandLine in the VM's config.json")
                 }
                 config.boot = .kernel(kernel: kernel, initrd: initrd, commandLine: commandLine)
             }
@@ -425,7 +424,8 @@ extension VMBackup {
             }
             // `validate` checks the format. A group address (the lowest bit) can't belong to a single machine.
             if let first = UInt8(original.macAddress.prefix(2), radix: 16), first & 1 != 0 {
-                throw VitrineError.invalidConfig("the MAC address in the settings is invalid")
+                let address = printable(original.macAddress, 50), single = String(format: "%02x", first & 0xFE | 2) + address.dropFirst(2)
+                throw VitrineError.invalidConfig("the MAC address \(address) is for a group of machines, not for one; change network.macAddress in the VM's config.json, for example to \(single)")
             }
             network.macAddress = original.macAddress
             func isLocal(_ forward: VMConfig.PortForward) -> Bool {
