@@ -66,7 +66,7 @@ public struct SnapshotStore: Sendable {
         path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    private static func isDiskPath(_ path: String) -> Bool {
+    static func isDiskPath(_ path: String) -> Bool {
         guard isRelativePath(path), let first = pathComponents(path).first else { return false }
         let name = first.lowercased() // APFS commonly compares these names without case.
         return !Set(persistentFiles + memoryFiles + ["snapshots", "snapshot.json", "run.lock", "guest-account.secret"])
@@ -150,7 +150,7 @@ public struct SnapshotStore: Sendable {
         }
     }
 
-    fileprivate func captureFiles(config: VMConfig, includeMemory: Bool = true) throws -> [String] {
+    func captureFiles(config: VMConfig, includeMemory: Bool = true) throws -> [String] {
         let fm = FileManager.default
         let disks = try Self.diskFiles(config: config)
         for disk in config.disks where !disk.readOnly {

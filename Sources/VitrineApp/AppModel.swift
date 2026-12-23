@@ -118,6 +118,7 @@ final class AppModel: ObservableObject {
 
     init() {
         Self.recoverLibraryAtLaunch()
+        Task.detached(priority: .utility) { VMBackup.removeLeftovers() }
         refresh()
         AppModel.shared = self
         thumbnailTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
