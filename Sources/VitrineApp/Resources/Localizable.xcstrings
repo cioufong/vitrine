@@ -1736,6 +1736,28 @@
         }
       }
     },
+    "The first boot downloads the desktop: it needs a network and takes some minutes.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初回起動時にデスクトップをダウンロードします。ネットワーク接続が必要で、数分かかります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次启动时会下载桌面，需要网络连接，并需几分钟时间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第一次開機時會下載桌面，需要網路連線，並需幾分鐘時間。"
+          }
+        }
+      }
+    },
     "The format of this disk can't hold files over 4 GB. Choose a disk formatted as APFS or ExFAT.": {
       "localizations": {
         "ja": {

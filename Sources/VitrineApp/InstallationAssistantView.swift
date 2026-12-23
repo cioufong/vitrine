@@ -17,7 +17,7 @@ struct InstallationAssistantView: View {
     @State private var step: Step = .chooseSource
     @State private var source: Source = .latestMacOS
     @State private var latest: RestoreImages.Info?
-    @State private var name = "macOS"
+    @State private var name = SuggestedName("macOS")
     /// Starting point for the processor stepper; compared against to tell "user left it alone".
     static let defaultCPUs = max(2, ProcessInfo.processInfo.processorCount / 2)
     @State private var cpus = InstallationAssistantView.defaultCPUs
@@ -63,6 +63,7 @@ struct InstallationAssistantView: View {
                            subtitle: latest.map { "macOS \($0.osVersion) · \($0.buildVersion)" } ?? String(localized: "Latest version from Apple"),
                            badge: String(localized: "Recommended"), selected: source == .latestMacOS) {
                     source = .latestMacOS
+                    name.suggest("macOS")
                 }
                 SourceTile(icon: "doc.zipper", title: String(localized: "Install from Image File"),
                            subtitle: { if case .ipswFile(let u) = source { return u.lastPathComponent } else { return String(localized: "Choose a .ipsw restore image") } }(),
@@ -73,7 +74,7 @@ struct InstallationAssistantView: View {
                     SourceTile(icon: "shippingbox", title: d.name, subtitle: String(localized: "Ready-made desktop · set up automatically"),
                                badge: String(localized: "Free"), selected: source == .cloud(d)) {
                         source = .cloud(d)
-                        if name == "macOS" { name = d.id.capitalized }
+                        name.suggest(d.id.capitalized)
                         memoryGB = 4; diskGB = 32
                     }
                 }
@@ -132,7 +133,7 @@ struct InstallationAssistantView: View {
         if panel.runModal() == .OK, let url = panel.url {
             let arch: VMConfig.Architecture = url.lastPathComponent.lowercased().contains("x64") ? .x86_64 : .aarch64
             source = .windowsISO(url, arch)
-            if name == "macOS" { name = "Windows 11" }
+            name.suggest("Windows 11")
             memoryGB = 8; diskGB = 80
         }
     }
@@ -142,7 +143,7 @@ struct InstallationAssistantView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .diskImage, .diskImage]
         if panel.runModal() == .OK, let url = panel.url {
             source = .linuxISO(url)
-            if name == "macOS" { name = url.deletingPathExtension().lastPathComponent.components(separatedBy: "-").first?.capitalized ?? "Linux" }
+            name.suggest(url.deletingPathExtension().lastPathComponent.components(separatedBy: "-").first?.capitalized ?? "Linux")
             memoryGB = 4
             diskGB = 64
         }
@@ -160,7 +161,7 @@ struct InstallationAssistantView: View {
             .padding(.top, 30)
             Form {
                 Section("Name and Location") {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name.text)
                     LabeledContent("Saved in", value: VMLibrary.root.path).font(.caption)
                     if nameTaken { Text("A VM with this name already exists.").foregroundStyle(.red).font(.caption) }
                 }
@@ -173,6 +174,10 @@ struct InstallationAssistantView: View {
                         Text(isWindows ? "Windows installs unattended with this local account, skips the out-of-box setup and signs in automatically."
                              : "Created on first boot — no Setup Assistant. Logs in automatically and enables SSH so Vitrine can install the Vitrine Agent.")
                             .font(.caption).foregroundStyle(.secondary)
+                        if isCloud {
+                            Text("The first boot downloads the desktop: it needs a network and takes some minutes.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Toggle("Customize settings before installation", isOn: $customize)
@@ -244,10 +249,10 @@ struct InstallationAssistantView: View {
         }
     }
 
-    var nameTaken: Bool { FileManager.default.fileExists(atPath: VMLibrary.bundleURL(named: name.trimmingCharacters(in: .whitespaces)).path) }
+    var nameTaken: Bool { FileManager.default.fileExists(atPath: VMLibrary.bundleURL(named: name.text.trimmingCharacters(in: .whitespaces)).path) }
 
     var detailsValid: Bool {
-        let n = name.trimmingCharacters(in: .whitespaces)
+        let n = name.text.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, !n.contains("/"), !nameTaken else { return false }
         if ((provisioningAvailable && !isLinux && !isWindows) || isCloud || isWindows) && (username.isEmpty || password.count < 4) { return false }
         return true
@@ -256,14 +261,17 @@ struct InstallationAssistantView: View {
     func chooseIPSW() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "ipsw") ?? .data]
-        if panel.runModal() == .OK, let url = panel.url { source = .ipswFile(url) }
+        if panel.runModal() == .OK, let url = panel.url {
+            source = .ipswFile(url)
+            name.suggest("macOS")
+        }
     }
 
     func create() {
         if case .linuxISO(let iso) = source { createLinux(iso: iso); return }
         if case .cloud(let distro) = source { createCloud(distro); return }
         if case .windowsISO(let iso, let arch) = source { createWindows(iso: iso, arch: arch); return }
-        var opts = MacInstaller.Options(name: name.trimmingCharacters(in: .whitespaces))
+        var opts = MacInstaller.Options(name: name.text.trimmingCharacters(in: .whitespaces))
         opts.cpuCount = cpus
         opts.memoryMiB = UInt64(memoryGB) << 10
         opts.diskBytes = UInt64(diskGB) << 30
@@ -313,7 +321,7 @@ struct InstallationAssistantView: View {
 
 extension InstallationAssistantView {
     func createWindows(iso: URL, arch: VMConfig.Architecture) {
-        var o = WindowsCreator.Options(name: name.trimmingCharacters(in: .whitespaces), installISO: iso)
+        var o = WindowsCreator.Options(name: name.text.trimmingCharacters(in: .whitespaces), installISO: iso)
         o.architecture = arch
         // The stepper starts at half the cores, which is the right default for native Arm guests but
         // leaves an emulated x64 guest slow (TCG throughput scales with vCPU count). Use the
@@ -354,7 +362,7 @@ extension InstallationAssistantView {
     }
 
     func createCloud(_ distro: CloudImageInstaller.Distro) {
-        var o = CloudImageInstaller.Options(name: name.trimmingCharacters(in: .whitespaces), fullName: fullName,
+        var o = CloudImageInstaller.Options(name: name.text.trimmingCharacters(in: .whitespaces), fullName: fullName,
                                             username: username, password: password)
         o.distro = distro
         o.cpuCount = cpus
@@ -390,7 +398,7 @@ extension InstallationAssistantView {
     }
 
     func createLinux(iso: URL) {
-        var o = LinuxCreator.Options(name: name.trimmingCharacters(in: .whitespaces))
+        var o = LinuxCreator.Options(name: name.text.trimmingCharacters(in: .whitespaces))
         o.cpuCount = cpus
         o.memoryMiB = UInt64(memoryGB) << 10
         o.diskBytes = UInt64(diskGB) << 30
