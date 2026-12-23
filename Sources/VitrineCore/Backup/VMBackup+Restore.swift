@@ -423,8 +423,8 @@ extension VMBackup {
                 notes.append(.networkReplaced(original.mode, name: printable(name ?? "", 100), by: network.mode))
             }
             // `validate` checks the format. A group address (the lowest bit) can't belong to a single machine.
-            if let first = UInt8(original.macAddress.prefix(2), radix: 16), first & 1 != 0 {
-                let address = printable(original.macAddress, 50), single = String(format: "%02x", first & 0xFE | 2) + address.dropFirst(2)
+            if VMConfig.NetworkConfig.isMACAddress(original.macAddress), let first = UInt8(original.macAddress.prefix(2), radix: 16), first & 1 != 0 {
+                let address = original.macAddress, single = String(format: "%02x", first & 0xFE | 2) + address.dropFirst(2)
                 throw VitrineError.invalidConfig("the MAC address \(address) is for a group of machines, not for one; change network.macAddress in the VM's config.json, for example to \(single)")
             }
             network.macAddress = original.macAddress

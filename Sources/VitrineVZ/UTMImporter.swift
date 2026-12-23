@@ -76,7 +76,7 @@ public enum UTMImporter {
             if let mac = WholeVMImporter.normalizeMAC(raw) {
                 config.network.macAddress = mac
             } else {
-                notes.append("the UTM VM's MAC address \(raw.debugDescription) isn't valid; gave it a new one (\(config.network.macAddress))")
+                notes.append("the UTM VM's MAC address \(raw.debugDescription) isn't a usable unicast address; gave it a new one (\(config.network.macAddress))")
             }
         }
         if (root["Network"] as? [[String: Any]])?.isEmpty == true { config.network.mode = .none }

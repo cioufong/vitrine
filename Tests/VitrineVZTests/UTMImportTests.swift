@@ -160,7 +160,7 @@ final class UTMImportTests: XCTestCase {
             XCTAssertNotEqual(c.network.macAddress, bad.lowercased(), bad)
             XCTAssertTrue(VMConfig.NetworkConfig.isMACAddress(c.network.macAddress), c.network.macAddress)
             XCTAssertFalse(c.network.macAddress.contains("romfile"))
-            XCTAssertTrue(r.notes.contains { $0.contains("MAC address") }, bad)
+            XCTAssertTrue(r.notes.contains { $0.contains("MAC address") && $0.contains("isn't a usable unicast address") }, bad)
         }
     }
 

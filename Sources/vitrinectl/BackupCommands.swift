@@ -33,6 +33,7 @@ func exportBackup(_ args: Args) throws {
 /// `vitrinectl import <file>` when `isBackup(file)`.
 func importBackup(_ url: URL, _ args: Args) throws {
     if let refusal = backupOptionRefusal(args, import: true) { die(refusal) }
+    args.requireValues()
     guard args.positional.count == 1 else { die("usage: vitrinectl import <file.\(VMBackup.pathExtension)> [--name N] [--password-stdin]") }
     let explicit = try args.options["name"].map { try VMImportName.resolve(explicit: $0, derived: "") }
     if let explicit, isThere(VMLibrary.bundleURL(named: explicit)) { throw VitrineError.invalidConfig("a VM named \(explicit) already exists") }
@@ -43,7 +44,9 @@ func importBackup(_ url: URL, _ args: Args) throws {
         password = askPassword("Password of the backup: ")
     }
     let restored = stoppable(leaves: "no VM was created") { cancellation in
-        let name = try explicit ?? freeVMName(like: BackupArchive.readManifest(url, password: password).name)
+        let original: String
+        do { original = try BackupArchive.readManifest(url, password: password).name } catch { throw explained(error, for: url) }
+        let name = explicit ?? freeVMName(like: original)
         let progress = BackupProgress(writing: "unpacking")
         defer { progress.finish() }
         return try VMBackup.restore(url, name: name, password: password, cancellation: cancellation, progress: progress.show)
@@ -66,11 +69,26 @@ func isBackup(_ url: URL) -> Bool {
     return true
 }
 
+/// Says so when it was only the format of a file with another extension that made it a backup (`isBackup`).
+func explained(_ error: Error, for url: URL) -> Error {
+    guard url.pathExtension.lowercased() != VMBackup.pathExtension else { return error }
+    switch error as? BackupError {
+    case .wrongPasswordOrDamaged, .notABackup, .damaged:
+        return TakenForBackup(message: "\(error.localizedDescription) Vitrine took \(url.lastPathComponent) for a backup because it is an Apple Archive, as backups are.")
+    default: return error
+    }
+}
+
+private struct TakenForBackup: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 // MARK: Arguments
 
 /// Why the options can't be used, or nil. Never shows a value: it may be a password.
 func backupOptionRefusal(_ args: Args, import isImport: Bool) -> String? {
-    let given = (Array(args.options.keys) + args.flags).sorted()
+    let given = (Array(args.options.keys) + args.flags + [args.withoutValue].compactMap { $0 }).sorted()
     // `--password=secret` is an option of that whole name.
     func name(_ option: String) -> String { String(option.prefix { $0 != "=" }) }
     if given.contains(where: { name($0) == "password" }) {
@@ -79,7 +97,13 @@ func backupOptionRefusal(_ args: Args, import isImport: Bool) -> String? {
     }
     if let option = given.first(where: { $0.contains("=") }) { return "write --\(name(option)) without \"=\"" }
     guard let other = given.first(where: { $0 != "password-stdin" && !(isImport && $0 == "name") }) else { return nil }
-    return isImport ? "--\(other) can't be used for a backup: the VM keeps the settings it had (change them afterwards)" : "export has no option --\(other)"
+    guard isImport else { return "export has no option --\(other)" }
+    switch other {
+    case "dry-run": return "--dry-run can't be used for a backup: there is no plan to show, because the VM isn't converted"
+    // For the other formats.
+    case "os", "arch", "cpus", "memory", "user": return "--\(other) can't be used for a backup: the VM keeps the settings it had (change them afterwards)"
+    default: return "import has no option --\(other)"
+    }
 }
 
 /// The file to write; the extension is added when it is missing.
@@ -137,7 +161,8 @@ private func askPassword(_ prompt: String) -> String {
 
 /// Runs `body` so that Ctrl-C and SIGTERM cancel it. Then this waits until it has cleaned up and exits as
 /// a process ended by that signal does. More signals change nothing. Any other error ends the process too.
-private func stoppable<T>(leaves nothing: String, _ body: (BackupCancellation) throws -> T) -> T {
+/// After it, the signals end the process again.
+func stoppable<T>(leaves nothing: String, _ body: (BackupCancellation) throws -> T) -> T {
     let cancellation = BackupCancellation()
     let received = OSAllocatedUnfairLock<Int32?>(initialState: nil)
     let sources = [SIGINT, SIGTERM].map { number in
@@ -150,12 +175,14 @@ private func stoppable<T>(leaves nothing: String, _ body: (BackupCancellation) t
         source.resume()
         return source
     }
-    return withExtendedLifetime(sources) {
-        do { return try body(cancellation) } catch {
-            if error as? VitrineError == .cancelled, let number = received.withLock({ $0 }) { die("cancelled; \(nothing)", code: 128 + number) }
-            // It may quote a backup made by someone else.
-            die(withoutControls(error.localizedDescription))
-        }
+    defer {
+        for source in sources { source.cancel() }
+        for number in [SIGINT, SIGTERM] { signal(number, SIG_DFL) }
+    }
+    do { return try body(cancellation) } catch {
+        if error as? VitrineError == .cancelled, let number = received.withLock({ $0 }) { die("cancelled; \(nothing)", code: 128 + number) }
+        // It may quote a backup made by someone else.
+        die(withoutControls(error.localizedDescription))
     }
 }
 
@@ -220,7 +247,8 @@ func text(of note: VMBackup.Note, vm: String) -> String {
     case .sharesLeftOut(let names):
         return "left out the shared folders: \(names.joined(separator: ", ")). Add those you want with `vitrinectl share add \(vm) <folder>`"
     case .externalFilesLeftOut(let paths):
-        return "left out disks and discs that aren't in the backup because they were outside the VM's package: \(paths.joined(separator: ", "))"
+        return "left out disks and discs that aren't in the backup because they were outside the VM's package: \(paths.joined(separator: ", ")). "
+            + "If you have them, add a copy of a disk with `vitrinectl disk add \(vm) <image> [--ro]`, and plug a disc into the running VM with `vitrinectl usb attach \(vm) <image> --ro`"
     case .networkReplaced(let old, let name, let new):
         let was = switch old {
         case .network: "was on the network \"\(name)\""
@@ -239,15 +267,20 @@ func text(of note: VMBackup.Note, vm: String) -> String {
     case .portForwardsLeftOut(let forwards):
         return "left out port forwards that were open to more than this Mac, or that need a network the VM no longer has: \(list(forwards)). Add those you want with `vitrinectl port add \(vm) [udp:][ADDR:]HOSTPORT:GUESTPORT`"
     case .turnedOff(let features):
-        let names = features.map { feature in
+        // The app's names of the settings; only the GDB port has a command.
+        let settings = features.map { feature in
             switch feature {
-            case .microphone: "the microphone"
-            case .startWithVitrine: "starting with Vitrine"
-            case .connectNewUSBDevices: "connecting new USB devices without asking"
-            case .gdbPort: "the GDB port"
+            case .microphone: (name: "the microphone", setting: "\"Microphone\" under Hardware")
+            case .startWithVitrine: (name: "starting with Vitrine", setting: "\"Start when Vitrine opens\" under Options")
+            case .connectNewUSBDevices: (name: "connecting new USB devices without asking", setting: "\"When a USB device is connected\" under Hardware")
+            case .gdbPort: (name: "the GDB port", setting: nil as String?)
             }
         }
-        return "turned off \(names.joined(separator: ", ")). Turn on again what you want in the VM's configuration"
+        var ways: [String] = []
+        let inApp = settings.compactMap(\.setting)
+        if !inApp.isEmpty { ways.append("in Vitrine, in the VM's configuration: \(inApp.joined(separator: ", "))") }
+        if features.contains(.gdbPort) { ways.append("with `vitrinectl set \(vm) --gdb <PORT>`") }
+        return "turned off \(settings.map(\.name).joined(separator: ", ")). Turn on again what you want \(ways.joined(separator: "; the GDB port "))"
     case .cpusReduced(let from, let to):
         return "reduced CPUs from \(from) to \(to), the number this Mac has"
     case .memoryReduced(let from, let to):

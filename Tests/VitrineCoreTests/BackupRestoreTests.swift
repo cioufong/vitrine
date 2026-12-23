@@ -332,6 +332,7 @@ final class BackupRestoreTests: XCTestCase {
         try refuse("at least", "no memory") { $0.memoryMiB = 0 }
         try refuse("at least one disk", "no disk") { $0.disks = []; $0.installMedia = "disk.img" }
         try refuse("change network.macAddress", "group") { $0.network.macAddress = "ff:ff:ff:ff:ff:ff" }
+        try refuse("six hex pairs", "odd and malformed") { $0.network.macAddress = "ff:zz" }
         try refuse("MAC", "QEMU option") { $0.network.macAddress = "52:54:00:aa:bb:cc,x=y" }
         try refuse("username", "option") { $0.account = .init(fullName: "", username: "-oProxyCommand=x") }
         try refuse("user name", "long") { $0.account = .init(fullName: "", username: String(repeating: "a", count: 300)) }

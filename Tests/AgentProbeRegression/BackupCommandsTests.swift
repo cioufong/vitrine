@@ -40,6 +40,39 @@ final class BackupCommandsTests: XCTestCase {
         XCTAssertNotNil(refusal("vm", "f", "--name", "x", isImport: false))
     }
 
+    /// As the last word there is no value after it, which for the other commands is an error at once.
+    func testTrailingOptions() {
+        for words in [["f", "--password"], ["f", "--password=secret"]] {
+            for isImport in [true, false] {
+                let text = backupOptionRefusal(Args(words[...], keepsTrailing: true), import: isImport)
+                XCTAssertTrue(text?.contains("the shell keeps it in its history") == true, "\(words): \(text ?? "nil")")
+                XCTAssertFalse(text?.contains("secret") == true)
+            }
+        }
+        XCTAssertEqual(Args(["f", "--name"], keepsTrailing: true).withoutValue, "name")
+        XCTAssertNil(Args(["f", "--name", "x"], keepsTrailing: true).withoutValue)
+        XCTAssertEqual(backupOptionRefusal(Args(["f", "--cpus"], keepsTrailing: true), import: true)?.contains("--cpus"), true)
+    }
+
+    func testRefusalsFitTheOption() {
+        func refusal(_ words: String...) -> String? { backupOptionRefusal(Args(words[...]), import: true) }
+        XCTAssertTrue(refusal("f", "--memory", "4G")?.contains("keeps the settings") == true)
+        XCTAssertTrue(refusal("f", "--dry-run")?.contains("plan") == true)
+        XCTAssertFalse(refusal("f", "--dry-run")?.contains("settings") == true)
+        for flag in ["--force", "--gui"] { XCTAssertEqual(refusal("f", flag), "import has no option \(flag)") }
+    }
+
+    /// Later signals end the process again.
+    func testStoppableRestoresSignals() {
+        func isDefault(_ number: Int32) -> Bool {
+            var action = sigaction()
+            sigaction(number, nil, &action)
+            return unsafeBitCast(action.__sigaction_u.__sa_handler, to: Int.self) == unsafeBitCast(SIG_DFL, to: Int.self)
+        }
+        stoppable(leaves: "") { _ in for number in [SIGINT, SIGTERM] { XCTAssertFalse(isDefault(number)) } }
+        for number in [SIGINT, SIGTERM] { XCTAssertTrue(isDefault(number)) }
+    }
+
     func testDestination() throws {
         let here = URL(fileURLWithPath: fm.currentDirectoryPath).standardizedFileURL.path
         func check(_ path: String, _ expected: String, added: Bool) throws {
@@ -103,12 +136,13 @@ final class BackupCommandsTests: XCTestCase {
         }
         check(.newIdentity, "original", "can't be read", "MAC")
         check(.sharesLeftOut(["a", "b"]), "a, b", "share add work")
-        check(.externalFilesLeftOut(["/x.iso"]), "/x.iso")
+        check(.externalFilesLeftOut(["/x.iso"]), "/x.iso", "disk add work <image> [--ro]", "usb attach work <image> --ro")
         check(.networkReplaced(.network, name: "lab", by: .none), "\"lab\"", "no network now", "set work --network")
         check(.networkReplaced(.bridged, name: "en0", by: .nat), "bridged to en0", "NAT", "set work --network")
         check(.portForwardsKept([.init(hostPort: 8080, guestPort: 80)]), "tcp 127.0.0.1:8080 → guest 80", "port remove work")
         check(.portForwardsLeftOut([.init(proto: .udp, hostAddress: "0.0.0.0", hostPort: 53, guestPort: 54)]), "udp 0.0.0.0:53 → guest 54", "port add work")
-        check(.turnedOff([.microphone, .startWithVitrine, .connectNewUSBDevices, .gdbPort]), "microphone", "starting with Vitrine", "USB", "GDB")
+        check(.turnedOff([.microphone, .startWithVitrine, .connectNewUSBDevices]), "microphone", "Start when Vitrine opens", "When a USB device is connected", "Vitrine")
+        check(.turnedOff([.gdbPort]), "GDB", "vitrinectl set work --gdb <PORT>")
         check(.cpusReduced(from: 64, to: 8), "64 to 8")
         check(.memoryReduced(fromMiB: 9000, toMiB: 8000), "9000 MiB to 8000 MiB")
         check(.notProtected, "isn't protected")

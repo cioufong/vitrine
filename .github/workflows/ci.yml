@@ -30,6 +30,8 @@ jobs:
         run: PATH="$RUNNER_TEMP/vitrine-test-python/bin:$PATH" swift test
       - name: CLI lifecycle and migration fault regressions
         run: python3 scripts/tests/lifecycle-integrity.py "$(swift build -c release --show-bin-path)/vitrinectl"
+      - name: Backup export and import (boots no VM)
+        run: scripts/tests/backup-cli.sh "$(swift build -c release --show-bin-path)/vitrinectl"
       - name: Guest agent (Go) tests and cross builds
         working-directory: guest/linux-agent
         run: |

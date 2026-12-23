@@ -2,11 +2,14 @@
 # `vitrinectl export` and `import` of backups: round trips with and without a password, refusals, Ctrl-C in
 # both directions, and the password prompts through a pseudo-terminal. Uses made-up VMs in a throwaway
 # library; boots nothing. Takes under a minute and 1 GB of disk space.
+# Usage: backup-cli.sh [vitrinectl]; without the binary it makes a debug build.
 set -u
 unset LDFLAGS CPPFLAGS
+[ $# -eq 0 ] || E2E_BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 source "$(dirname "$0")/lib/e2e.sh"
 e2e_setup
 WORK=$(mktemp -d)
+e2e_check_folder "$WORK"
 E2E_CLEANUP="$WORK"
 LIB="$VITRINE_HOME"
 PW="correct-horse-1"
@@ -25,7 +28,7 @@ vm() { echo "$LIB/$1.vitrinevm"; }
 make_vm() {
     local dir; dir=$(vm "$1"); mkdir -p "$dir"
     dd if=/dev/urandom of="$dir/disk.img" bs=1m count="$2" 2>/dev/null
-    truncate -s 1G "$dir/disk.img"
+    python3 -c 'import os, sys; os.truncate(sys.argv[1], 1 << 30)' "$dir/disk.img"
     printf '%s' "$GUEST_PW" >"$dir/guest-account.secret"
     cat >"$dir/config.json" <<JSON
 {"version": 1, "id": "$(uuidgen)", "name": "$1", "guestOS": "linux", "cpuCount": 1, "memoryMiB": 2048,
@@ -81,19 +84,26 @@ mkdir "$WORK/folder"
 ctl "" export work folder
 check "a folder is no file name" '[ $rc -eq 1 ] && says "is a folder" && [ ! -e "$WORK/folder.vitrinebackup" ]'
 for words in "export work x --password $PW" "export work x --password" "export work x --password=$PW" "export work x --password=$PW y" \
-             "import open.vitrinebackup --password $PW" "import open.vitrinebackup --password=$PW" "import open.vitrinebackup --password=$PW y"; do
+             "import open.vitrinebackup --password $PW" "import open.vitrinebackup --password" "import open.vitrinebackup --password=$PW" "import open.vitrinebackup --password=$PW y"; do
     ctl "" $words
     check "refused: ${words//$PW/…}" '[ $rc -eq 1 ] && says "--password" && [ "$(vms)" = work.vitrinevm ] && [ ! -e "$WORK/x.vitrinebackup" ]'
-    case "$words" in *"password $PW" | *" y") check "  with the reason" 'says "shell"' ;; esac
+    check "  with the reason" 'says "the shell keeps it in its history" && ! says "$PW"'
 done
 ctl "" import open.vitrinebackup --cpus 2
 check "an option of other imports is refused by name" '[ $rc -eq 1 ] && says "--cpus" && [ "$(vms)" = work.vitrinevm ]'
+ctl "" import open.vitrinebackup --name
+check "a missing value is still an error" '[ $rc -eq 1 ] && says "missing value for --name" && [ "$(vms)" = work.vitrinevm ]'
+ctl "" import other.qcow2 --password=$PW
+check "also for the other formats" '[ $rc -eq 1 ] && says "missing value for --password" && ! says "$PW"'
 ctl "" import open.vitrinebackup --name work
 check "a taken name is refused" '[ $rc -eq 1 ] && says "already exists"'
 cp "$WORK/open.vitrinebackup" "$WORK/renamed.bak"
 ctl "" import renamed.bak --name renamed
 check "a backup is known by its contents" '[ $rc -eq 0 ] && [ -d "$(vm renamed)" ]'
 "$BIN" delete renamed >/dev/null
+cp "$WORK/locked.vitrinebackup" "$WORK/locked.bak"
+ctl $'wrong-password\n' import locked.bak --password-stdin
+check "says why an archive was taken for a backup" '[ $rc -eq 1 ] && says "password is wrong" && says "took locked.bak for a backup"'
 echo hello >"$WORK/text.vitrinebackup"
 ctl "" import text.vitrinebackup
 check "another file with the extension is refused" '[ $rc -eq 1 ] && says "not a Vitrine backup"'
@@ -101,17 +111,38 @@ check "another file with the extension is refused" '[ $rc -eq 1 ] && says "not a
 make_vm big 250
 # Through a pseudo-terminal: what is typed isn't shown, and Ctrl-C works.
 python3 - "$BIN" "$WORK" "$PW" >"$WORK/pty.log" 2>&1 <<'PY'
-import os, pty, select, sys, termios, time
+import os, pty, select, signal, sys, termios, time
 binary, work, password = sys.argv[1:]
 os.chdir(work)
 
-def run(args, steps):
-    pid, fd = pty.fork()
+def lead(args, report):
+    """In the terminal's own process, which outlives the command: its settings are gone once this one ends."""
+    signal.signal(signal.SIGINT, lambda *_: None) # the command gets the default back
+    pid = os.fork()
     if pid == 0:
         os.execv(binary, [binary] + args)
-    out, end = b"", time.time() + 20
-    steps = list(steps)
-    while time.time() < end:
+    end, ended = time.time() + 60, 0
+    while not ended and time.time() < end:
+        time.sleep(0.02)
+        ended, status = os.waitpid(pid, os.WNOHANG)
+    if not ended:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        os.write(report, b"still running after 60 s")
+    elif not termios.tcgetattr(0)[3] & termios.ECHO:
+        os.write(report, b"the terminal no longer shows what is typed")
+    else:
+        os.write(report, str(os.WEXITSTATUS(status) if os.WIFEXITED(status) else -os.WTERMSIG(status)).encode())
+
+def run(args, steps):
+    result, report = os.pipe()
+    pid, fd = pty.fork()
+    if pid == 0:
+        try: lead(args, report)
+        finally: os._exit(0)
+    os.close(report)
+    out = b""
+    while True:
         if select.select([fd], [], [], 0.05)[0]:
             try: data = os.read(fd, 65536)
             except OSError: break
@@ -121,9 +152,12 @@ def run(args, steps):
         if steps and steps[0][0] in out and (steps[0][1] == b"\x03" or not termios.tcgetattr(fd)[3] & termios.ECHO):
             os.write(fd, steps.pop(0)[1])
             time.sleep(0.1)
-    status = os.waitpid(pid, 0)[1]
-    assert password.encode() not in out, "the password was shown"
-    return (os.WEXITSTATUS(status) if os.WIFEXITED(status) else -os.WTERMSIG(status)), out.decode(errors="replace")
+    os.waitpid(pid, 0)
+    code, out = os.read(result, 100).decode(), out.decode(errors="replace")
+    os.close(result); os.close(fd)
+    assert password not in out, "the password was shown"
+    assert code.lstrip("-").isdigit(), "%s: %s\n%s" % (args, code, out)
+    return int(code), out
 
 typed = password.encode() + b"\n"
 code, out = run(["export", "work", "typed"], [(b"Password", typed), (b"again", typed)])
@@ -131,7 +165,7 @@ print(out); assert code == 0 and os.path.exists("typed.vitrinebackup") and "\r" 
 code, out = run(["import", "typed.vitrinebackup", "--name", "typed"], [(b"Password", typed)])
 print(out); assert code == 0 and "as typed " in out, code
 code, out = run(["export", "work", "differ"], [(b"Password", typed), (b"again", b"something-else\n")])
-print(out); assert code == 1 and "differ" in out and not os.path.exists("differ.vitrinebackup"), code
+print(out); assert code == 1 and "vitrinectl: the passwords differ; no backup was saved" in out and not os.path.exists("differ.vitrinebackup"), code
 code, out = run(["export", "work", "none"], [(b"Password", b"\n"), (b"again", b"\n")])
 print(out); assert code == 0 and "warning:" in out, code
 code, out = run(["export", "work", "stopped"], [(b"Password", b"\x03")])
@@ -149,8 +183,13 @@ check "password prompts" '[ $rc -eq 0 ]'
 stop() { # signal, repeat, glob to wait for, command…
     local signal="$1" times="$2" glob="$3"; shift 3
     (cd "$WORK" && exec "$BIN" "$@" >out 2>err </dev/null) & local pid=$!
-    until compgen -G "$glob" >/dev/null || ! kill -0 $pid 2>/dev/null; do :; done
+    local end=$((SECONDS + 60))
+    until compgen -G "$glob" >/dev/null || ! kill -0 $pid 2>/dev/null || [ $SECONDS -ge $end ]; do :; done
     for _ in $(seq "$times"); do kill -"$signal" $pid 2>/dev/null; done
+    while kill -0 $pid 2>/dev/null; do
+        if [ $SECONDS -ge $end ]; then echo "still running after 60 s"; kill -9 $pid; break; fi
+        sleep 0.05
+    done
     wait $pid; rc=$?
     cat "$WORK/out" "$WORK/err" >>"$WORK/all"
 }

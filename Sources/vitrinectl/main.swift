@@ -129,10 +129,13 @@ struct Args {
     var positional: [String] = []
     var options: [String: String] = [:]
     var flags: Set<String> = []
+    /// The last word when it is an option that lacks its value.
+    var withoutValue: String?
 
     static let flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]
 
-    init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames) {
+    /// An option without a value ends the process, unless `keepsTrailing`: then the caller has to look at `withoutValue`.
+    init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames, keepsTrailing: Bool = false) {
         var it = argv.makeIterator()
         while let a = it.next() {
             if a == "--" {
@@ -142,11 +145,17 @@ struct Args {
                 let key = String(a.dropFirst(2))
                 if flagNames.contains(key) { flags.insert(key) }
                 else if let v = it.next() { options[key] = v }
-                else { die("missing value for \(a.prefix { $0 != "=" })") } // after it may be a password
+                else { withoutValue = key }
             } else {
                 positional.append(a)
             }
         }
+        if !keepsTrailing { requireValues() }
+    }
+
+    func requireValues() {
+        // After "=" there may be a password.
+        if let withoutValue { die("missing value for --\(withoutValue.prefix { $0 != "=" })") }
     }
 
     func arg(_ i: Int, _ name: String) -> String {
@@ -336,9 +345,9 @@ guard argv.count >= 2 else { print(usage); exit(0) }
 let command = argv[1]
 // `--3d` is a flag for `drivers` only; `set --3d on|off` takes a value.
 // `exec` reads its own words (ExecRequest): what follows the VM's name belongs to the guest.
-// `export` refuses `--password` with the reason, also without a value.
-let ownFlagNames: Set<String> = command == "drivers" ? ["3d"] : command == "export" ? ["password"] : []
-let args = Args(command == "exec" ? [] : argv.dropFirst(2), flagNames: Args.flagNames.union(ownFlagNames))
+// `export` and `import` of a backup refuse `--password` with the reason, also without a value.
+let args = Args(command == "exec" ? [] : argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames,
+                keepsTrailing: ["export", "import"].contains(command))
 
 do {
     switch command {
@@ -596,11 +605,13 @@ do {
         try exportBackup(args)
 
     case "import":
+        if args.positional.isEmpty { args.requireValues() }
         let src = URL(fileURLWithPath: (args.arg(0, "path") as NSString).expandingTildeInPath).standardizedFileURL
         if isBackup(src) {
             try importBackup(src, args)
             break
         }
+        args.requireValues()
         let b: VMBundle
         if let format = try WholeVMImporter.detectFormat(src) {
             let plan = try WholeVMImporter.inspect(src, name: args.options["name"])
