@@ -49,12 +49,20 @@ Debian's text was four times too large on Retina displays in VMs made with 0.4.2
 newly created VMs only. Existing Debian VMs keep their settings; with the old text size (192 dpi, set by hand in the new VM) the agent
 still reports scale 2.
 
+Checked afterwards (18db71d and 8df3472, through `vitrinectl mcp`, two VMs at a time):
+
+- MCP's `create_status`, polled every one to two seconds, in Ubuntu and Fedora: `installing` from the first SSH login on and `done` at the end, nothing
+  else in between; after a restart no answer first, then `done`; mirrors out of reach and (Ubuntu) a power cut among the packages: `stopped`, then
+  `installing` during `sudo vitrine-install-desktop` and `done`. No `desktop` field in a headless Fedora.
+- Fedora: Thunar's windows are called "Thunar File Manager" (they were "Bulk Rename"). Read with a test program that uses the agent's own code.
+
 **Known**:
 
 - When Xfce's power settings were changed in the running session, `stop` right after a repair still cut the power after 30 to 35 s: the
   running power manager keeps the old values until the restart. With the settings Vitrine writes it stopped cleanly.
 - Debian's network icon in the panel shows "disconnected" although the network works, because NetworkManager doesn't manage it there.
-- The agent calls Xfce's file manager "Bulk Rename".
+- `create_status` says "done" for a Debian desktop from the guest's packages and `/etc/fstab`. That was only tested with stand-ins, not in a
+  real Debian guest.
 
 | Suite | Commit | Result |
 |---|---|---|
