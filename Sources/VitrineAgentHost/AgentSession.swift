@@ -202,6 +202,13 @@ public final class AgentSession {
                 close()
                 return
             }
+            if let old = guestHello, Self.isAnotherAgent(hello, than: old) {
+                // QEMU's serial port stays open when the guest starts another agent (a desktop came or went, an
+                // update). Nobody answers what the old one was asked, and its windows are gone: start over.
+                onLog?("the guest started another agent; reconnecting")
+                close()
+                return
+            }
             lastPong = now()
             state = .ready(hello)
         case .windowList(let list):
@@ -280,6 +287,11 @@ public final class AgentSession {
         case .execResult, .fileHeader, .fileChunk, .fileAck, .fileResult:
             onRemoteOp?(message)
         }
+    }
+
+    /// An agent says hello more than once (again for each hello of the host), always with the same abilities.
+    static func isAnotherAgent(_ new: Hello, than old: Hello) -> Bool {
+        new.agentVersion != old.agentVersion || Set(new.capabilities) != Set(old.capabilities)
     }
 
     private func reserveFrame(bytes: Int) -> Bool {

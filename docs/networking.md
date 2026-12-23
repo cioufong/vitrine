@@ -123,6 +123,8 @@ The relay itself handles about 209k packets/s (316 MB/s) in isolation.
   mode.
 - **Linux guests with an agent older than 0.6 report no address without a desktop.** Install the agent
   again (Actions ▸ Install Vitrine Agent, or `vitrinectl agent install`), or give such VMs a fixed address.
+- **On a network without a way out, Ubuntu lets nobody in for the first two minutes**, the agent included: its
+  own start waits that long for the network to be online.
 - **Duplicate MACs.** Cloned VMs get new MACs, but VMs copied by hand may not; two adapters with
   one MAC on the same network will break each other.
 - **Windows guests**: shared folders and drag and drop go through the NAT gateway, so they need the

@@ -165,7 +165,7 @@ public final class AgentRemoteOps {
 
     private func begin(_ capability: String) throws -> (UInt32, Op) {
         guard let hello = session.guestHello else {
-            throw RemoteOpsError.unavailable("the guest agent isn't connected (it runs once a user is logged in)")
+            throw RemoteOpsError.unavailable("the guest agent isn't connected (it may still be starting, or nobody is logged in)")
         }
         guard hello.capabilities.contains(capability) else {
             throw RemoteOpsError.unavailable("the guest agent is too old for this (no \"\(capability)\"); update it with `vitrinectl agent install`")

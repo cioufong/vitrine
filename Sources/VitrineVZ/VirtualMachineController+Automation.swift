@@ -135,7 +135,7 @@ extension VirtualMachineController {
         var via = "agent"
         try await automationInput.run(until: deadline) { [self] in
             guard state == .running, let agent, let hello = agent.guestHello else {
-                throw VitrineError.unsupported("\(bundle.name)'s guest agent isn't connected (it runs once a user is logged in)")
+                throw VitrineError.unsupported("\(bundle.name)'s guest agent isn't connected (it may still be starting, or nobody is logged in)")
             }
             if hello.capabilities.contains("input") {
                 for event in events where !agent.send(.key(event)) {
