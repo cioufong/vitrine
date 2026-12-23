@@ -6,15 +6,24 @@ import CryptoKit
 /// downloads the image, grows the disk, and builds a NoCloud seed ISO that creates the user, enables
 /// SSH and installs a desktop with clipboard support. No installer UI to click through.
 public enum CloudImageInstaller {
+    /// What a publisher's checksum list holds.
+    public enum Checksum: String, Sendable, Hashable {
+        case sha256 = "SHA-256", sha512 = "SHA-512"
+        /// Its name in lists of the form "SHA256 (file) = digest".
+        var tag: String { self == .sha256 ? "SHA256" : "SHA512" }
+        var hexLength: Int { self == .sha256 ? 64 : 128 }
+    }
+
     public struct Distro: Sendable, Identifiable, Hashable {
         public var id: String
         public var name: String
         public var url: URL
         /// File inside the archive that holds the raw disk (nil when `url` is already raw).
         public var rawMember: String?
-        /// The publisher's SHA512SUMS listing for `url` (same directory, over HTTPS). Checked on every
-        /// use, cached copy included: a "latest" image changes under the same URL.
+        /// The publisher's list of `checksum` digests for `url` (same directory, over HTTPS). Checked
+        /// on every use, cached copy included: a "latest" image changes under the same URL.
         public var checksums: URL
+        public var checksum: Checksum
         public var desktopPackages: [String]
         public var displayManagerSetup: [String]
     }
@@ -24,6 +33,7 @@ public enum CloudImageInstaller {
         url: URL(string: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-arm64.tar.xz")!,
         rawMember: "disk.raw",
         checksums: URL(string: "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS")!,
+        checksum: .sha512,
         desktopPackages: ["task-xfce-desktop", "lightdm", "spice-vdagent", "xserver-xorg-video-fbdev", "fonts-noto-cjk"],
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"])
 
@@ -137,26 +147,26 @@ public enum CloudImageInstaller {
 
     // MARK: Image integrity
 
-    /// Downloads (or reuses) the distro's image and checks it against the publisher's SHA512SUMS.
+    /// Downloads (or reuses) the distro's image and checks it against the publisher's checksum list.
     /// A cached copy that no longer matches (a newer "latest", or a damaged file) is downloaded again
     /// once; a fresh download that does not match is deleted and the install fails.
     static func verifiedDownload(_ distro: Distro, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         for attempt in 0..<2 {
             // Fetched per attempt: "latest" may have moved on while the first copy was checked.
-            let expected = try await expectedSHA512(for: distro)
+            let expected = try await expectedDigest(for: distro)
             let file = try await RestoreImages.downloadToCache(distro.url, subdirectory: "linux/\(distro.id)") { f, _, _ in
                 progress(f)
             }
-            if try sha512(of: file) == expected { return file }
+            if try digest(of: file, distro.checksum) == expected { return file }
             try FileManager.default.removeItem(at: file)
             if attempt == 1 {
-                throw VitrineError.backend("\(distro.url.lastPathComponent) does not match its published SHA-512 checksum; the download was deleted")
+                throw VitrineError.backend("\(distro.url.lastPathComponent) does not match its published \(distro.checksum.rawValue) checksum; the download was deleted")
             }
         }
         preconditionFailure("unreachable")
     }
 
-    static func expectedSHA512(for distro: Distro) async throws -> String {
+    static func expectedDigest(for distro: Distro) async throws -> String {
         guard distro.checksums.scheme == "https" else {
             throw VitrineError.invalidConfig("checksum list must be fetched over HTTPS")
         }
@@ -164,30 +174,48 @@ public enum CloudImageInstaller {
         guard (response as? HTTPURLResponse)?.statusCode == 200, let text = String(data: data, encoding: .utf8) else {
             throw VitrineError.backend("could not fetch \(distro.checksums.absoluteString)")
         }
-        guard let digest = sha512Entry(in: text, for: distro.url.lastPathComponent) else {
+        guard let digest = entry(in: text, for: distro.url.lastPathComponent, distro.checksum) else {
             throw VitrineError.backend("\(distro.checksums.absoluteString) lists no checksum for \(distro.url.lastPathComponent)")
         }
         return digest
     }
 
-    /// The digest for `file` in a `sha512sum` listing ("<128 hex>  name", optionally "*name").
-    static func sha512Entry(in listing: String, for file: String) -> String? {
-        for line in listing.split(whereSeparator: \.isNewline) {
-            let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-            guard parts.count == 2 else { continue }
-            var name = parts[1].trimmingCharacters(in: .whitespaces)
-            if name.hasPrefix("*") { name.removeFirst() }
-            let digest = parts[0].lowercased()
-            guard name == file, digest.count == 128, digest.allSatisfy(\.isHexDigit) else { continue }
+    /// The digest for `file` in a publisher's list: "<hex>  name" or "<hex> *name" (`sha256sum`), or
+    /// "SHA256 (name) = <hex>". Other lines, a signature around the list included, are skipped.
+    static func entry(in listing: String, for file: String, _ checksum: Checksum) -> String? {
+        let tagged = "\(checksum.tag) (\(file)) = "
+        for raw in listing.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            var digest: String
+            if line.hasPrefix(tagged) {
+                digest = String(line.dropFirst(tagged.count))
+            } else {
+                let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+                guard parts.count == 2 else { continue }
+                var name = parts[1].trimmingCharacters(in: .whitespaces)
+                if name.hasPrefix("*") { name.removeFirst() }
+                guard name == file else { continue }
+                digest = String(parts[0])
+            }
+            digest = digest.lowercased()
+            // The length tells the algorithms apart where the line doesn't name one.
+            guard digest.count == checksum.hexLength, digest.allSatisfy(\.isHexDigit) else { continue }
             return digest
         }
         return nil
     }
 
-    static func sha512(of file: URL) throws -> String {
+    static func digest(of file: URL, _ checksum: Checksum) throws -> String {
+        switch checksum {
+        case .sha256: return try digest(of: file, with: SHA256())
+        case .sha512: return try digest(of: file, with: SHA512())
+        }
+    }
+
+    private static func digest(of file: URL, with function: some HashFunction) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
-        var hasher = SHA512()
+        var hasher = function
         while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
