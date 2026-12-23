@@ -80,8 +80,20 @@ public enum CloudImageInstaller {
             // After an install that was cut short: a package that was just being unpacked can't be
             // configured, only installed again, and apt does that only when told which.
             "dpkg --configure -a || true",
-            // apt doesn't wait for the lock of the package lists, which the daily update may hold.
-            "for try in {1..60}; do apt update && break; sleep 5; done",
+            // apt doesn't wait for the lock of the package lists, which the daily update may hold. Nothing else
+            // gets better by waiting. Every error counts: by itself apt takes a mirror it can't reach for a
+            // warning, and the install would fail later for lack of lists. What apt said is logged once.
+            "{ set +x; } 2>/dev/null",
+            "updated=no",
+            "for try in {1..60}; do",
+            "if said=$(apt update --error-on=any 2>&1); then updated=yes; break; fi",
+            "case $said in */var/lib/apt/lists/lock*) ;; *) break ;; esac",
+            "[ $try -gt 1 ] || echo 'Waiting for another program to finish with the package lists'",
+            "sleep 5",
+            "done",
+            "printf '%s\\n' \"$said\"",
+            "[ $updated = yes ]",
+            "set -x",
             "broken=$(dpkg-query -W -f '${db:Status-Eflag} ${Package}\\n' | sed -n 's/^reinstreq //p')",
             "[ -z \"$broken\" ] || apt --fix-broken --reinstall install $broken",
             "apt --fix-broken install $packages",
@@ -183,7 +195,8 @@ public enum CloudImageInstaller {
             throw VitrineError.invalidConfig("\(shown) can't be used in Linux; use letters without accents, digits, '-', '_' and '.' (up to 32, not starting with '-' and not only digits)")
         }
         // "ALL" in sudo's settings is everybody.
-        let taken = Set(o.distro.systemNames.split(separator: " ").map(String.init)).union(["ALL"])
+        var taken: Set<String> = ["ALL"]
+        for used in o.distro.systemNames.split(separator: " ") { taken.insert(String(used)) }
         guard !taken.contains(name) else {
             throw VitrineError.invalidConfig("\(shown) can't be used: \(o.distro.name) has a user or group of that name itself")
         }
@@ -253,25 +266,16 @@ public enum CloudImageInstaller {
         var packages = ["openssh-server", "curl", "ca-certificates"]
         var runcmd: [String] = []
         var files = ""
-        // Shared folders: mount the "vitrine" virtiofs tag at boot (nofail so a VM without shares still boots).
-        let mountShares = "mkdir -p /mnt/vitrine && grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab && mount -a || true"
         if o.desktop {
-            var settings: [String] = desktopSettings(o)
-            if o.distro.powerButtonShutsDown { settings.append(shutDownOnPowerButton(o)) }
-            // The user's systemd instance started (first SSH login) before apt installed
-            // dbus-user-session, so it has no session bus; Xfce would come up without one.
-            let restartUser = "systemctl try-restart user@$(id -u \(o.username)).service || true"
             switch o.distro.desktopInstall {
             case .cloudInit:
                 packages += o.distro.desktopPackages
                 runcmd = o.distro.displayManagerSetup
-                runcmd += settings
-                runcmd += [restartUser, "systemctl restart lightdm || true", mountShares]
-            case .script(let commands):
-                // The packages last: the rest is in place even when the mirror can't be reached.
-                files = desktopInstallFiles(o.distro, commands, restartUser: restartUser, quote: q)
-                runcmd = settings
-                runcmd += [mountShares, desktopInstallCommand]
+                runcmd += desktopSettings(o)
+                runcmd += [restartUserCommand(o), "systemctl restart lightdm || true", mountShares]
+            case .script:
+                files = desktopInstallFiles(o, quote: q)
+                runcmd = [desktopInstallCommand]
             }
         } else {
             runcmd = [mountShares]
@@ -298,7 +302,16 @@ public enum CloudImageInstaller {
         """
     }
 
-    /// Automatic login and the size of everything on a Retina display.
+    /// Shared folders: mount the "vitrine" virtiofs tag at boot (nofail so a VM without shares still boots).
+    private static let mountShares = "mkdir -p /mnt/vitrine && grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab && mount -a || true"
+
+    /// The user's systemd instance started (first SSH login) before apt installed
+    /// dbus-user-session, so it has no session bus; Xfce would come up without one.
+    private static func restartUserCommand(_ o: Options) -> String {
+        "systemctl try-restart user@$(id -u \(o.username)).service || true"
+    }
+
+    /// Automatic login, the size of everything on a Retina display, and the power button.
     private static func desktopSettings(_ o: Options) -> [String] {
         // Autologin into an X11 session (the Linux agent needs X11).
         var commands = [
@@ -309,17 +322,22 @@ public enum CloudImageInstaller {
             // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2).
             commands.append("mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml && printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"\(o.distro.retinaTextDPI)\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml && chown -R \(o.username): /home/\(o.username)/.config")
         }
+        if o.distro.powerButtonShutsDown { commands.append(shutDownOnPowerButton(o)) }
         return commands
     }
 
     /// Stopping a VM presses its power button. Xfce would ask what to do, where nobody may see it, and
-    /// Vitrine would cut the power after half a minute.
+    /// Vitrine would cut the power after half a minute. logind may act on the button too, which Xfce prevents
+    /// by default: it does so in any state of the desktop, also while that is still starting.
     private static func shutDownOnPowerButton(_ o: Options) -> String {
         let folder = "/home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml"
         let lines = [
             #"<?xml version="1.0" encoding="UTF-8"?>"#,
             #"<channel name="xfce4-power-manager" version="1.0">"#,
-            #"  <property name="xfce4-power-manager" type="empty"><property name="power-button-action" type="uint" value="4"/></property>"#,
+            #"  <property name="xfce4-power-manager" type="empty">"#,
+            #"    <property name="power-button-action" type="uint" value="4"/>"#,
+            #"    <property name="logind-handle-power-key" type="bool" value="true"/>"#,
+            "  </property>",
             "</channel>",
         ]
         let quoted = lines.map { "'\($0)'" }.joined(separator: " ")
@@ -339,19 +357,28 @@ public enum CloudImageInstaller {
     /// quicker and the script runs already.
     private static let desktopInstallCommand: String = {
         let showPrompt = "sleep 10; pgrep -t tty1 agetty && systemctl restart getty@tty1; true"
-        return "\(desktopInstaller) || [ $? = \(desktopInstallRuns) ] || { systemd-run --no-block sh -c '\(showPrompt)'; exit 1; }"
+        return "\(desktopInstaller) first-boot || [ $? = \(desktopInstallRuns) ] || { systemd-run --no-block sh -c '\(showPrompt)'; exit 1; }"
     }()
-    /// The script's exit status when it is running already.
+    /// The script's exit status when it is running already, or cloud-init is about to run it.
     private static let desktopInstallRuns = 75
+    /// Whether the last part of cloud-init, which runs the script on the first boot, is waiting for its turn or
+    /// at work. On later boots that is a matter of seconds, and nothing is left when it failed.
+    private static let cloudInitIsBusy = "systemctl show -P Job cloud-final | grep -q '[1-9]'"
 
     /// Installs the desktop in the guest. Does nothing when that is done or going on: it would end the
-    /// session, reinstall packages and restart the network of a VM in use.
-    private static func desktopInstallScript(_ distro: Distro, _ commands: [String], restartUser: String) -> String {
+    /// session, reinstall packages and restart the network of a VM in use. During the first boot only
+    /// cloud-init runs it. The settings are in it, because cloud-init never repeats its own commands after a
+    /// first boot that was cut short, and before the packages, so they are there without a mirror too.
+    static func desktopInstallScript(_ o: Options) -> String {
+        guard case .script(let commands) = o.distro.desktopInstall else { return "" }
+        let distro: Distro = o.distro
+        let restartUser: String = restartUserCommand(o)
         let packages: String = distro.desktopPackages.joined(separator: " ")
         var script: [String] = [
             "#!/bin/bash",
             "# Installs the desktop. Vitrine runs this on the first boot; run it again if that was cut short.",
             "[ $(id -u) = 0 ] || exec sudo \(desktopInstaller)",
+            "[ \"$1\" = first-boot ] || ! \(cloudInitIsBusy) || { echo 'The VM is still starting and may install the desktop by itself. Try again when it is done; see \(desktopLog)' >&2; exit \(desktopInstallRuns); }",
             "exec 9> \(desktopLock)",
             // A second to spare: the note at login looks at the lock too.
             "flock -w 1 9 || { echo 'The desktop is being installed already; see \(desktopLog)' >&2; exit \(desktopInstallRuns); }",
@@ -363,6 +390,8 @@ public enum CloudImageInstaller {
             "in_use=$(systemctl is-active lightdm || true)",
             "packages='\(packages)'",
         ]
+        script += desktopSettings(o)
+        script.append(mountShares)
         script += commands
         script += distro.displayManagerSetup
         script += [
@@ -375,6 +404,7 @@ public enum CloudImageInstaller {
             "systemctl is-active --quiet lightdm || { echo 'LightDM does not run; see: journalctl -u lightdm'; exit 1; }",
             "sync", // the packages before the note that says they are missing
             "rm -f \(desktopLoginNote) \(desktopMarker)",
+            "[ \"$in_use\" != active ] || echo 'The desktop is complete now. Restart the VM to get all of it.'",
             "}",
             // Without the lock: a program the packages start would hold it for good.
             "install_desktop 9>&-",
@@ -384,8 +414,8 @@ public enum CloudImageInstaller {
 
     /// cloud-init's `write_files` for a desktop the guest installs itself: the script, and a note on the
     /// text console and at login that stays until the desktop runs.
-    private static func desktopInstallFiles(_ distro: Distro, _ commands: [String], restartUser: String, quote: (String) -> String) -> String {
-        let script: String = desktopInstallScript(distro, commands, restartUser: restartUser)
+    private static func desktopInstallFiles(_ o: Options, quote: (String) -> String) -> String {
+        let script: String = desktopInstallScript(o)
         let missing = "The desktop is not installed yet."
         let help = "If it does not appear, check the network and run: sudo vitrine-install-desktop"
         let log = "What went wrong is in \(desktopLog)"
@@ -394,8 +424,7 @@ public enum CloudImageInstaller {
             help, log, "", "",
         ]
         let login: [String] = [
-            // cloud-final is the part of the first boot that ends with the script.
-            "if [ \"$(systemctl is-active cloud-final)\" = activating ] || { [ -e \(desktopLock) ] && ! flock -n \(desktopLock) true; }; then",
+            "if \(cloudInitIsBusy) || { [ -e \(desktopLock) ] && ! flock -n \(desktopLock) true; }; then",
             "echo 'The desktop is being installed; it takes some minutes. Progress is in \(desktopLog)'",
             "else",
             "echo '\(missing) Check the network and run: sudo vitrine-install-desktop'",

@@ -86,9 +86,7 @@ final class CloudInitTests: XCTestCase {
             let last = try XCTUnwrap(runcmd.last)
             let installer: String = CloudImageInstaller.desktopInstaller
             // 75: the user started the script first.
-            XCTAssertTrue(last.hasPrefix(installer + " || [ $? = 75 ] ||"), last)
-            XCTAssertTrue(runcmd.joined().contains("autologin-user=tester"), distro.id)
-            XCTAssertTrue(runcmd.joined().contains("virtiofs"), distro.id)
+            XCTAssertTrue(last.hasPrefix(installer + " first-boot || [ $? = 75 ] ||"), last)
 
             let files = files(parsed)
             let script = try XCTUnwrap(files[installer])
@@ -166,8 +164,10 @@ final class CloudInitTests: XCTestCase {
                 o.username = name
                 o.display.pixelsPerInch = 254
                 XCTAssertNoThrow(try CloudImageInstaller.validateAccount(o), name)
-                let runcmd = try XCTUnwrap(parse(CloudImageInstaller.userData(o, hostname: "h"))["runcmd"] as? [String])
+                let parsed = try parse(CloudImageInstaller.userData(o, hostname: "h"))
+                let runcmd = try XCTUnwrap(parsed["runcmd"] as? [String])
                 for command in runcmd { XCTAssertEqual(try shellSyntax(command), "", command) }
+                XCTAssertEqual(try shellSyntax(files(parsed)[CloudImageInstaller.desktopInstaller] ?? ""), "", "\(distro.id) \(name)")
             }
         }
     }
@@ -190,9 +190,10 @@ final class CloudInitTests: XCTestCase {
     /// Vitrine stops a VM with its power button; Xfce would only ask what to do.
     func testPowerButtonShutsTheDesktopDown() throws {
         for distro in Self.selfInstalling {
-            let runcmd = try XCTUnwrap(parse(CloudImageInstaller.userData(options(distro), hostname: "h"))["runcmd"] as? [String])
-            let command = try XCTUnwrap(runcmd.first { $0.contains("xfce4-power-manager.xml") }, distro.id)
+            let command = try XCTUnwrap(script(distro).first { $0.contains("xfce4-power-manager.xml") }, distro.id)
             XCTAssertTrue(command.contains(#"<property name="power-button-action" type="uint" value="4"/>"#), command)
+            // Without this, Xfce keeps logind from acting on the button, also while the desktop isn't ready to.
+            XCTAssertTrue(command.contains(#"<property name="logind-handle-power-key" type="bool" value="true"/>"#), command)
             XCTAssertTrue(command.hasSuffix("chown -R tester: /home/tester/.config"), command)
         }
     }
@@ -213,8 +214,10 @@ final class CloudInitTests: XCTestCase {
             var o = options(distro)
             XCTAssertFalse(CloudImageInstaller.userData(o, hostname: "h").contains("WindowScalingFactor"), distro.id)
             o.display.pixelsPerInch = 254
-            let runcmd = try XCTUnwrap(parse(CloudImageInstaller.userData(o, hostname: "h"))["runcmd"] as? [String])
-            let command = try XCTUnwrap(runcmd.first { $0.contains("WindowScalingFactor") }, distro.id)
+            let parsed = try parse(CloudImageInstaller.userData(o, hostname: "h"))
+            var commands = try XCTUnwrap(parsed["runcmd"] as? [String])
+            commands += (files(parsed)[CloudImageInstaller.desktopInstaller] ?? "").components(separatedBy: "\n")
+            let command = try XCTUnwrap(commands.first { $0.contains("WindowScalingFactor") }, distro.id)
             // 192 on top of the 2× scaling makes the text four times as large.
             let dpi: String = distro.id == "debian-13" ? "192" : "96"
             let property: String = "name=\"DPI\" type=\"int\" value=\"\(dpi)\""
