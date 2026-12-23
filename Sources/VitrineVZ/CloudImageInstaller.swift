@@ -96,7 +96,8 @@ public enum CloudImageInstaller {
             root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc _apt nobody systemd-network \
             dhcpcd messagebus syslog systemd-resolve _chrony uuidd sshd tcpdump landscape fwupd-refresh polkitd adm tty disk \
             kmem dialout fax voice cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users \
-            nogroup systemd-journal crontab input sgx clock kvm render lxd _ssh rdma admin netdev lightdm
+            nogroup systemd-journal crontab input sgx clock kvm render lxd _ssh rdma admin netdev lightdm \
+            rtkit dnsmasq avahi usbmux saned scanner pipewire cups-browsed colord hplip ssl-cert bluetooth lpadmin
             """)
 
     public static let fedora45 = Distro(
