@@ -25,12 +25,18 @@ final class BackupTextTests: XCTestCase {
 
     private func texts(_ bundle: Bundle) -> [String] {
         let stages: [VMBackup.Progress.Stage] = [.preparing, .writing, .checking]
-        return notes.flatMap { BackupText.lines(for: $0, vm: "box", bundle: bundle) }
-            + [BackupText.reviewWarning(bundle: bundle), BackupText.clipboardNote(bundle: bundle), BackupText.acceleration3DNote(bundle: bundle)]
-            + errors.map { BackupText.message(for: $0, bundle: bundle) }
-            + VMBackup.Readable.allCases.map { BackupText.label(for: $0, bundle: bundle) }
-            + stages.flatMap { [BackupProgress.exportLabel($0, bundle: bundle), BackupProgress.restoreLabel($0, bundle: bundle)] }
-            + [VMExportSession.Blocker.inUse, .suspended, .unfinished].map { VMExportSession.text(for: $0, bundle: bundle) }
+        // One statement for each: Swift 6.2 can't type-check them as one sum.
+        var all: [String] = notes.flatMap { BackupText.lines(for: $0, vm: "box", bundle: bundle) }
+        all += [BackupText.reviewWarning(bundle: bundle), BackupText.clipboardNote(bundle: bundle), BackupText.acceleration3DNote(bundle: bundle)]
+        all += errors.map { BackupText.message(for: $0, bundle: bundle) }
+        all += VMBackup.Readable.allCases.map { BackupText.label(for: $0, bundle: bundle) }
+        for stage in stages {
+            all.append(BackupProgress.exportLabel(stage, bundle: bundle))
+            all.append(BackupProgress.restoreLabel(stage, bundle: bundle))
+        }
+        let blockers: [VMExportSession.Blocker] = [.inUse, .suspended, .unfinished]
+        all += blockers.map { VMExportSession.text(for: $0, bundle: bundle) }
+        return all
     }
 
     func testEverythingIsTranslated() throws {
