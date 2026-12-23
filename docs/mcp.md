@@ -48,7 +48,8 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `serial_console` | Send to and read from a Linux guest's serial console, waiting for a regular expression |
 | `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down) |
 
-There is no tool that deletes a VM. Tools that change or lose state (`stop_vm`, `exec`, file copies,
+There is no tool that deletes a VM. Nor can an agent export a VM to a backup or restore one: a backup holds the
+guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, file copies,
 `serial_console`, `restore_snapshot`, `delete_snapshot`) are marked destructive so clients can ask before running them.
 So are `click`, `type_text` and `press_keys`: keyboard and mouse input can do anything a user at the
 guest could, such as confirm a dialog or run a command in an open terminal. The server itself asks

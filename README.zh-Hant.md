@@ -63,6 +63,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13 Xfce |
 | Windows 11 on Arm／x64 | QEMU＋HVF／實驗性 TCG 模擬 |
 | 快照 | 以 APFS 複製套件內的磁碟，可選擇一併保存記憶體狀態；請見下方的快照安全性 |
+| 備份 | 將已關機的虛擬機器輸出成單一壓縮的 `.vitrinebackup` 檔案，可設定密碼；可在這台或另一台 Mac 上還原成新的虛擬機器。請見[備份與還原](#備份與還原) |
 | 休眠／繼續執行 | VZ 與 QEMU，包含 Windows on Arm |
 | 結束 App 時的行為 | 預設會讓執行中的虛擬機器休眠；失敗時會回報，而不是默默丟棄狀態 |
 | 剪貼簿 | macOS：文字、RTF、HTML、影像；Linux／Windows：文字與 PNG。透過 Vitrine agent 時，只有虛擬機器視窗（或其無縫模式視窗）在前景時才把 Mac 剪貼簿傳給它，客體系統也只能在此時或失焦後 2 秒內改寫 Mac 剪貼簿；密碼管理器標為隱藏或暫時的內容一律不分享。未由 Vitrine 安裝 agent 的 VZ 客體系統使用 VZ 的 SPICE 剪貼簿，隨時都會共享；Vitrine 裝好 agent 後，下次從磁碟開機（不是從休眠繼續）才會移除 |
@@ -110,7 +111,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   橋接（透過只需安裝一次的小型 root 輔助程式，以 root 執行前會先驗證其程式碼簽章）／無網路，兩種後端都支援 TCP 與 UDP 連接埠轉送
   （[docs/networking.md](docs/networking.md)）、
   共享資料夾（VZ 用 virtiofs、QEMU Linux 用 9p）、序列主控台（`vitrinectl console`，可寫成腳本）、
-  QEMU GDB stub、透過 SSH 推送／拉取檔案、匯入 VMware、Parallels、VirtualBox、UTM 的虛擬機器與 OVA/OVF 套件（或單一 qcow2/VMDK/VHDX/VDI 磁碟）、
+  QEMU GDB stub、透過 SSH 推送／拉取檔案、備份成單一檔案並從中還原、匯入 VMware、Parallels、VirtualBox、UTM 的虛擬機器與 OVA/OVF 套件（或單一 qcow2/VMDK/VHDX/VDI 磁碟）、
   用於自動化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虛擬機器執行時讓 Mac 保持喚醒，
   以及 x86_64 QEMU 客體系統使用 Microsoft 金鑰的 Secure Boot（已驗證 Debian 的已簽署 shim → GRUB；
   開啟 Secure Boot 的 Windows 尚未驗證）。
@@ -218,6 +219,8 @@ vitrinectl network create lab; vitrinectl set deb --network network:lab   # 虛�
 vitrinectl set deb --network bridged:en0                  # 在區域網路上擁有自己的位址（docs/networking.md）
 vitrinectl push deb ./notes /home/me/notes                # 複製進去（pull 則是複製出來）
 vitrinectl console deb                                    # 序列主控台；Ctrl-] 中斷連接
+vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 備份已關機的虛擬機器；會詢問密碼
+vitrinectl import ~/Desktop/deb.vitrinebackup --name deb2 # 還原成新的虛擬機器
 vitrinectl import old.utm                                 # 或 .vmwarevm/.pvm/.vbox/.ova，或 .qcow2/.vmdk/.vhdx/.vdi 磁碟
 open 'vitrine://start?vm=deb'                             # 從腳本 start/show/suspend/stop
 vitrinectl list
@@ -241,6 +244,33 @@ vitrinectl list
 舊版 Vitrine 寫入的 `config.json` 會以預設值補上之後新增的設定並正常載入。無法讀取的設定檔（已損壞，
 或來自較新的 Vitrine，例如本版不認得的網路模式）會保持原樣，並且仍會列在 App 與 `vitrinectl list` 中，
 標示為無法讀取並附上原因。
+
+### 備份與還原
+
+備份是單一壓縮檔，由已關機（不是休眠）的虛擬機器產生：
+
+- 在 App 中：在控制中心的虛擬機器選單中選擇 **輸出…**，再選擇檔案並設定密碼。要還原時，選擇 **檔案 ▸ 輸入…**，
+  或在 Finder 中打開 `.vitrinebackup` 檔案。
+- 在命令列：使用 `vitrinectl export <虛擬機器> <檔案>` 與 `vitrinectl import <檔案> [--name 名稱]`。在終端機中執行時，
+  兩者都會詢問密碼；腳本則以 `--password-stdin` 傳入。
+
+在 APFS 磁碟上，Vitrine 會先以 APFS 複製虛擬機器的檔案，因此寫入備份時，虛擬機器就可以再次啟動。備份會先完整讀回並檢查，
+之後才會取得正式的檔名；既有的檔案永遠不會被取代。存放虛擬機器的磁碟會一直保留至少 5 GB 的可用空間。
+
+**密碼** 可以不設，設定時至少要有 8 個字元。忘記的密碼無法找回：沒有密碼，任何人都無法還原此備份。沒有設定密碼時，
+任何取得檔案的人都能讀取虛擬機器磁碟上的所有內容，以及客體系統帳號的密碼（如果 Vitrine 有儲存）。每份備份也會記載
+虛擬機器共享了這台 Mac 的哪些資料夾，以及它使用了哪些套件以外的檔案；有設定密碼時，只有知道密碼的人才能讀取這些資訊。
+
+**備份不包含**：快照、休眠時儲存的記憶體、共享資料夾的內容，以及虛擬機器套件以外的檔案，例如安裝用的 ISO。
+目前只有完整備份，每次輸出都會寫入整台虛擬機器。
+
+**還原一律會建立新的虛擬機器**，不會取代現有的虛擬機器。如果原本的虛擬機器還在，新的虛擬機器會像複製時一樣取得自己的
+識別資訊（id、MAC 位址、機器識別碼），客體系統可能會把它當成另一台電腦；否則會沿用原本的識別資訊。有些設定不會沿用，
+Vitrine 會在還原後逐一列出：共享資料夾、套件以外的檔案、具名網路與橋接網路、不只對這台 Mac 開放的連接埠轉送、麥克風、
+隨 Vitrine 啟動、不詢問就連接新的 USB 裝置，以及 GDB 連接埠。CPU 數量與記憶體會減少到這台 Mac 所擁有的數量。
+
+**請只還原你信任的人所提供的備份。** 還原的虛擬機器會執行備份中的任何內容。如果剪貼板共享原本已開啟，便會保持開啟：
+虛擬機器視窗位於最前面時，客體系統可以讀取你在這台 Mac 上拷貝的內容，直到你在「組態」▸「選項」中關閉「共享剪貼板」。
 
 ### 測試
 
@@ -317,7 +347,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼簿支援 RTF 與 HTML（macOS 客體系統已支援）。
-- 備份與還原：把虛擬機器或快照匯出成單一可攜檔案，以及增量備份。
+- 備份：增量備份、排程備份，以及輸出快照（目前已可輸出整台虛擬機器）。
 - 匯出成其他格式，與匯入功能相對應。
 - 所有客體系統類型都支援範本，不只 Windows：安裝一次，建立多台。
 - 登入時自動啟動虛擬機器，以及排程啟動與停止。

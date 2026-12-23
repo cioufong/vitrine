@@ -8,6 +8,39 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Backup and restore round (2026-12-23)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, Homebrew QEMU 11.2.0, with other builds running on
+the Mac. `vitrinectl`, release build of 6b3e0d6 (branch `feat/vm-backup-export`), throwaway library, one VM at a time.
+Guest: the Debian 13 arm64 spike image imported onto the QEMU backend, 4 vCPU, 4 GB, agent 0.5.0, in a Weston session with
+Xwayland. In it: 4 × 100 MB of random data, a 2 GB sparse file and 4,001 small files, with their SHA-256. The 25.8 GB disk takes
+2.95 GB on the Mac. Sizes are decimal.
+
+| Check | Result |
+|---|---|
+| Export with a password | PASS: 10.3 s, 1.44 GB |
+| Export without one, the VM started again at once | PASS: 6.5 s, 1.43 GB. The VM ran 0.7 s after the export began, while it was still writing. The disk restored from that backup is bit for bit the disk before the export; the original's had changed since |
+| Restore next to the original | PASS: 4.2 s. Named `lin-2`, new id and MAC address. Boots, SSH after 12 s, the agent connects, `vitrinectl exec` works, all 4,006 checksums are right, the forced `e2fsck` at its first boot finds nothing to repair |
+| Restore after the original was deleted (from the backup with a password) | PASS: 7.8 s. Same name, id and MAC address; disk and firmware variables bit for bit the same, the guest account's password is back. Boots, agent, checksums and `e2fsck` as above |
+| Space of the restored disk | PASS: 2.93 GB, the original 2.95 GB (blocks of zeros are left out) |
+| What isn't taken over | PASS: the shared folder and a port forward on 0.0.0.0 are left out and named; the forward on 127.0.0.1 and clipboard sharing stay and are pointed out |
+| Wrong password; no password; one bit flipped in the middle; cut at 90 % (the last two with and without a password) | PASS: all six refused with a reason, exit 1, and the library stayed empty |
+| Export onto an existing file | PASS: refused |
+| Backup over 4 GB to a FAT32 disk image (4 disks of 1.2 GB random data) | PASS: stops at the format's limit after 11 s with "can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT"; nothing is left on it |
+| The same to an ExFAT disk image, and restored from it | PASS: 4.83 GB in 15.9 s, restored in 8.4 s, all disks bit for bit the same. macOS adds its small `._` file next to the backup there |
+| `scripts/tests/backup-cli.sh` | PASS |
+| Swift test suites | 921 tests run one after another, 0 failures, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
+
+**Not tested**:
+
+- Windows guests, so neither the TPM state nor Secure Boot after a restore with a real guest: installing one needs more
+  room than the Mac had (32 GB free; the test asks for 35 GB). Nothing was installed.
+- macOS guests: no installer (IPSW) on this Mac.
+- Guests on Virtualization.framework, and x86_64 guests.
+- macOS 14 and 15 as the host, and restoring on a different Mac.
+- Backups on network shares and in iCloud Drive.
+- The app's sheets with these VMs: this round used the command line.
+
 ## 0.4.2 round (2026-12-22)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. The only change since 0.4.1 is #46 (windows of VMs that
