@@ -75,6 +75,8 @@ public enum BackupError: Error, LocalizedError, Equatable {
     case readOnlyDisk(String)
     /// A file of the VM, or the disk in it, is larger than any that a backup may have.
     case diskTooLarge(String, size: UInt64)
+    /// macOS can't read the size of the VM's disk in this image, which a backup has to name.
+    case diskSizeUnknown(String)
 
     public var errorDescription: String? {
         switch self {
@@ -92,6 +94,7 @@ public enum BackupError: Error, LocalizedError, Equatable {
         case .noPermission(let folder): return "You have no permission to save files in \(folder)."
         case .readOnlyDisk(let folder): return "\(folder) is on a disk that can only be read."
         case .diskTooLarge(let name, let size): return "\(name) has a size of \(formatBytes(min(size, UInt64(Int64.max)))), but files and disks in a backup can have \(formatBytes(BackupArchive.maximumFileSize)) at most."
+        case .diskSizeUnknown(let name): return "macOS can't read the size of the disk image \(name), so the VM can't be exported. Try again. If that doesn't help, start the VM to see whether its disk still works, and install the updates for macOS."
         }
     }
 }

@@ -132,6 +132,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Whether the run lock was taken by this controller's run. The process holds it for others too: an export
     /// or a snapshot of the VM once it is shut down.
     private var ownsRunLock = false
+    /// How many runs there have been, with the one that goes on.
+    private(set) var runs = 0
     private func releaseRunLock() {
         if ownsRunLock { bundle.releaseRunLock() }
         ownsRunLock = false
@@ -149,6 +151,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         config = try bundle.loadConfig()
         try bundle.acquireRunLock()
         ownsRunLock = true
+        runs += 1
         do {
             try beginDisposableRunIfNeeded()
         } catch {
@@ -552,7 +555,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             return
         }
         guard let vz, state == .running || state == .paused else { return }
-        let vm = vz.vm
+        let vm = vz.vm, run = runs
         try checkUSBAllowsSuspend()
         let wasPaused = state == .paused
         state = .suspending
@@ -562,8 +565,14 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             throw error
         }
         do {
+            // Once forced off, the files may be another run's.
+            func checkCurrent() throws {
+                guard self.vz === vz else { throw VitrineError.backend("\(bundle.name) was forced off while it was being suspended") }
+            }
             if vm.state == .running { try await vm.pause() }
+            try checkCurrent()
             try await vm.saveMachineStateTo(url: bundle.savedStateURL)
+            try checkCurrent()
             // The marker and the attachment list are part of the saved state: if either can't be
             // written (e.g. the disk filled up saving RAM) the save is undone and the VM resumes.
             if vz.hasUSBController {
@@ -581,12 +590,13 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             didStop(error: nil)
             state = .suspended
         } catch {
-            try? FileManager.default.removeItem(at: bundle.savedStateURL)
-            try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
-            try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
-            try? FileManager.default.removeItem(at: bundle.suspendedUSBURL)
-            if vm.state == .paused { try? await vm.resume() }
             log.write("suspend failed: \(error.localizedDescription)")
+            guard self.vz === vz else {
+                removeUnfinishedSave(ofRun: run)
+                throw error
+            }
+            deleteSave()
+            if vm.state == .paused { try? await vm.resume() }
             guard self.vz === vz else {
                 refreshSavedState()
                 throw error
@@ -603,6 +613,22 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             }
             lastError = "Suspend failed: \(error.localizedDescription)"
             throw error
+        }
+    }
+
+    /// Deletes what a suspend has written that failed after its run was forced off, unless there has been
+    /// another run since: then the files are that one's. Whoever holds the lock may be one too, in any process.
+    func removeUnfinishedSave(ofRun run: Int) {
+        guard runs == run else { return }
+        do { try bundle.withExclusiveLock { deleteSave() } } catch {
+            log.write("an unfinished suspended state may be left: \(error.localizedDescription)")
+        }
+        refreshSavedState()
+    }
+
+    private func deleteSave() {
+        for file in [bundle.savedStateURL, bundle.savedStateUSBMarkerURL, bundle.savedStateSpiceMarkerURL, bundle.suspendedUSBURL] {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 

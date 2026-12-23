@@ -20,7 +20,7 @@ final class BackupTextTests: XCTestCase {
     private let errors: [BackupError] = [
         .notABackup, .needsPassword, .wrongPasswordOrDamaged, .damaged(""), .newerVersion(2), .passwordTooShort,
         .noSpace(needed: 5 << 30), .exists("/a/box.vitrinebackup"), .inUse("busy"), .suspended("box"), .tooBigForDisk("/Volumes/FAT"),
-        .noPermission("/a/Private"), .readOnlyDisk("/Volumes/Disc"), .diskTooLarge("huge.img", size: 65 << 40),
+        .noPermission("/a/Private"), .readOnlyDisk("/Volumes/Disc"), .diskTooLarge("huge.img", size: 65 << 40), .diskSizeUnknown("odd.img"),
     ]
 
     private func texts(_ bundle: Bundle) -> [String] {
@@ -42,7 +42,7 @@ final class BackupTextTests: XCTestCase {
                 XCTAssertNotEqual(a, b, "not in \(language)")
                 XCTAssertFalse(b.contains("%"), b)
                 // The values come along.
-                for value in ["docs", "/a/disk.img", "lab", "en0", "2222", "32", "64 GB", "8 GB", "--gdb", "box.vitrinebackup", "Private", "Disc", "huge.img", "65 TB", "64 TB"] where a.contains(value) {
+                for value in ["docs", "/a/disk.img", "lab", "en0", "2222", "32", "64 GB", "8 GB", "--gdb", "box.vitrinebackup", "Private", "Disc", "huge.img", "odd.img", "65 TB", "64 TB"] where a.contains(value) {
                     XCTAssertTrue(b.contains(value), "\(language): \(b)")
                 }
             }

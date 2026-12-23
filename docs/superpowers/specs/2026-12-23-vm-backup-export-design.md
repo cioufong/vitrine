@@ -54,7 +54,7 @@ the lowercase hex SHA-256 of `vitrine-backup-1\n` + the user's password (NFC, UT
 
 Entries, all with `TYP` = `F`:
 1. `PAT` `manifest.json`, `DAT`: version, created, Vitrine version, VM name, guest, architecture, backend,
-   installed OS, and per file: path, size, data bytes, and `virtualSize`, the size of the disk in an ASIF image. Sizes
+   installed OS, and per file: path, size, data bytes, and `virtualSize`, the size of the disk in an ASIF image (always there for one; an export stops when macOS can't read it). Sizes
    over 64 TB are refused, and a disk larger than described too: the review shows how large the disks can grow. For a VM on a named network also `networkGivesInternet`:
    whether that network leads to the internet, left out when that isn't known. A restore gives such a VM the
    shared network (NAT) only when it is true, and no network otherwise. A bridged VM gets the shared network.

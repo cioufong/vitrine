@@ -1582,6 +1582,28 @@
         }
       }
     },
+    "macOS can't read the size of the disk image “%@”, so the virtual machine can't be exported. Try again. If that doesn't help, start the virtual machine to see whether its disk still works, and install the updates for macOS.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS がディスクイメージ「%@」のサイズを読み取れないため、仮想マシンを書き出せません。もう一度試してください。解決しない場合は、仮想マシンを起動してディスクが正常に動作するか確認し、macOS をアップデートしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 无法读取磁盘映像“%@”的大小，因此无法导出虚拟机。请再试一次。如果仍然不行，请启动虚拟机，看看磁盘是否还能正常使用，并安装 macOS 更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 無法讀取磁碟映像檔「%@」的大小，因此無法輸出虛擬機器。請再試一次。如果仍然不行，請啟動虛擬機器，看看磁碟是否還能正常使用，並安裝 macOS 更新項目。"
+          }
+        }
+      }
+    },
     "Size once its disks are full": {
       "localizations": {
         "ja": {

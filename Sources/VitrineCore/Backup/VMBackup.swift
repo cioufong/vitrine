@@ -32,6 +32,8 @@ public enum VMBackup {
         var identityWait: TimeInterval = 30
         /// Waits before looking again for settings that couldn't be read.
         var beforeLookingAgain: () -> Void = { usleep(50_000) }
+        /// The size of the disk in an ASIF image; nil when macOS can't tell.
+        var virtualSize: (URL) -> UInt64? = DiskImage.virtualSize
     }
 
     /// Writes a backup of a VM that is shut down to `url`, which must not exist. Takes as long as reading
@@ -76,6 +78,8 @@ public enum VMBackup {
             ? config.network.networkName.flatMap { VirtualNetworks.givesInternet($0, in: library) } : nil
         // A backup that can't be restored is worth nothing.
         let virtualSizes = try review(config, files: paths, in: bundle.url, networkGivesInternet: givesInternet, hooks: hooks).virtualSizes
+        // Another Mac may be able to read the size, and wouldn't take a backup that doesn't name it.
+        if let path = paths.first(where: { virtualSizes[$0] == .some(nil) }) { throw BackupError.diskSizeUnknown(path) }
         try hooks.beforeClones()
 
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
@@ -99,7 +103,7 @@ public enum VMBackup {
         for path in paths {
             try cancellation.check()
             var file = try BackupArchive.file(path, in: root)
-            file.virtualSize = virtualSizes[path]
+            file.virtualSize = virtualSizes[path] ?? nil
             entries.append(file)
         }
         let manifest = BackupManifest(created: Date(), vitrineVersion: vitrineVersion, vmID: config.id, name: bundle.name,

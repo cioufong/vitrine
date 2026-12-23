@@ -106,12 +106,15 @@ extension VMBackup {
             let reviewed = try review(original, files: paths, in: unpacked, networkGivesInternet: manifest.networkGivesInternet, hooks: hooks)
             var config = reviewed.config
             notes += reviewed.notes
-            // It was shown before the restore.
-            for file in manifest.files {
-                guard let size = reviewed.virtualSizes[file.path], size > max(file.size, file.virtualSize ?? 0) else { continue }
-                throw BackupError.damaged("the disk \(printable(file.path, 100)) is larger than its description says")
-            }
             try checkDiskFormats(of: config, in: unpacked, hooks: hooks)
+            // Before the restore the user was told how large the disks can grow. An export always names the size;
+            // whether this Mac can read it is no fault of the backup.
+            for file in manifest.files {
+                guard let found = reviewed.virtualSizes[file.path] else { continue }
+                let name = printable(file.path, 100)
+                guard let told = file.virtualSize else { throw BackupError.damaged("its description doesn't say how large the disk \(name) is") }
+                if let found, found > max(file.size, told) { throw BackupError.damaged("the disk \(name) is larger than its description says") }
+            }
             config.rename(to: name)
 
             // Saved before looking: whoever restores the same backup at the same time finds this VM.
@@ -213,9 +216,10 @@ extension VMBackup {
         try checkBelongs(files, to: reviewed.config)
         for path in reviewed.config.disks.map(\.path) {
             let url = folder.appendingPathComponent(path)
-            guard DiskImage.format(of: url) == .asif, let size = DiskImage.virtualSize(of: url) else { continue }
-            try BackupArchive.checkSize(size, of: path)
-            reviewed.virtualSizes[path] = size
+            guard DiskImage.format(of: url) == .asif else { continue }
+            let size = hooks.virtualSize(url)
+            if let size { try BackupArchive.checkSize(size, of: path) }
+            reviewed.virtualSizes.updateValue(size, forKey: path)
         }
         // The name is another one after a restore.
         var config = reviewed.config
@@ -334,8 +338,8 @@ extension VMBackup {
     struct Reviewed {
         private(set) var config: VMConfig
         private(set) var notes: [Note] = []
-        /// The sizes of the disks in ASIF images, by path, where they can be read.
-        fileprivate(set) var virtualSizes: [String: UInt64] = [:]
+        /// The sizes of the disks in ASIF images, by path; nil for one that macOS can't read.
+        fileprivate(set) var virtualSizes: [String: UInt64?] = [:]
 
         /// `files` are those in the backup. `networkGivesInternet` is about the named network it is on.
         init(_ original: VMConfig, files: [String], networkGivesInternet: Bool?, hooks: Hooks) throws {

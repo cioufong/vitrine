@@ -44,6 +44,8 @@ enum BackupText {
             return String(localized: "“\((folder as NSString).lastPathComponent)” is on a disk that can only be read. Choose another folder.", bundle: bundle)
         case .diskTooLarge(let name, let size):
             return String(localized: "“\(VMBackup.printable(name, 100))” has a size of \(formatBytes(min(size, UInt64(Int64.max)))), but files and disks in a backup can have \(formatBytes(BackupArchive.maximumFileSize)) at most.", bundle: bundle)
+        case .diskSizeUnknown(let name):
+            return String(localized: "macOS can't read the size of the disk image “\(VMBackup.printable(name, 100))”, so the virtual machine can't be exported. Try again. If that doesn't help, start the virtual machine to see whether its disk still works, and install the updates for macOS.", bundle: bundle)
         }
     }
 

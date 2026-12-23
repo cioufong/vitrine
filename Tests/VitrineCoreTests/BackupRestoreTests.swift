@@ -543,9 +543,35 @@ final class BackupRestoreTests: XCTestCase {
         // One that says less than there is.
         try fm.removeItem(at: library.appendingPathComponent("copy.vitrinevm"))
         let image = try Data(contentsOf: bundle.resolve("disk.img"))
-        for size in [nil, 4 << 30] as [UInt64?] {
-            try pack(linux(), files: ["disk.img": image]) { $0.files[1].virtualSize = size }
-            try assertRefused("larger than its description says")
+        try pack(linux(), files: ["disk.img": image]) { $0.files[1].virtualSize = 4 << 30 }
+        try assertRefused("larger than its description says")
+    }
+
+    /// On some Macs macOS may not be able to read an image that it can read on others.
+    func testSizeOfADiskThatCannotBeRead() throws {
+        let image = Data("shdw and more".utf8)
+        let bundle = try VMBundle.create(at: root.appendingPathComponent("original.vitrinevm"), config: linux())
+        try put("disk.img", image, in: bundle.url)
+        func hooks(_ size: UInt64?, beforeClones: @escaping () throws -> Void = {}) -> VMBackup.Hooks {
+            .init(freeSpace: { _ in 1 << 40 }, beforeClones: beforeClones, supportsASIF: true, virtualSize: { _ in size })
+        }
+        func export(_ hooks: VMBackup.Hooks) throws {
+            try VMBackup.export(bundle, to: backup, password: nil, vitrineVersion: "", library: library, cancellation: .init(), hooks: hooks, progress: { _ in })
+        }
+        XCTAssertThrowsError(try export(hooks(nil) { XCTFail("cloned") })) { XCTAssertEqual($0 as? BackupError, .diskSizeUnknown("disk.img")) }
+        XCTAssertFalse(fm.fileExists(atPath: backup.path))
+        XCTAssertFalse(bundle.isLocked)
+
+        // What was exported can be restored where the size can be read, and where it can't.
+        try export(hooks(8 << 30))
+        for size in [8 << 30, nil] as [UInt64?] {
+            XCTAssertNoThrow(try restore(hooks: hooks(size)))
+            try? fm.removeItem(at: library.appendingPathComponent("work.vitrinevm"))
+        }
+        // No export leaves the size out, so whoever did wanted it not to be shown.
+        for size in [8 << 30, 1, nil] as [UInt64?] {
+            try pack(linux(), files: ["disk.img": image])
+            try assertRefused("doesn't say how large the disk disk.img is", hooks: hooks(size))
         }
     }
 
@@ -820,7 +846,7 @@ final class BackupRestoreTests: XCTestCase {
     }
 
     func testRefusesASIFBeforeMacOS26() throws {
-        try pack(linux(), files: ["disk.img": Data("shdw and more".utf8)])
+        try pack(linux(), files: ["disk.img": Data("shdw and more".utf8)]) { $0.files[1].virtualSize = 8 << 30 }
         try assertRefused("macOS 26", hooks: .init(freeSpace: { _ in 1 << 40 }, supportsASIF: false))
         XCTAssertNoThrow(try restore(hooks: .init(freeSpace: { _ in 1 << 40 }, supportsASIF: true)))
     }

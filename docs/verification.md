@@ -62,7 +62,7 @@ Microsoft Platform Crypto Provider. The disk takes 14.52 GB on the Mac. Shut dow
 
 | Check | Result |
 |---|---|
-| Export with a password | PASS: 56 s, 13.15 GB (Windows had compressed its system files itself, CompactOS); the original's files are unchanged |
+| Export with a password | PASS: 56 s, 13.15 GB, 91 % of what the disk takes (probably because Windows had compressed its system files itself, CompactOS; not measured); the original's files are unchanged |
 | Restore after the original was deleted | PASS: 42 s. Same name, id and MAC address; disk, firmware variables, TPM state and configuration bit for bit the same. The disk takes 14.44 GB |
 | First boot of the restored VM | PASS: the agent connects after 24 s, as before the export; all 402 files are right, `chkdsk C: /scan` finds nothing, the event log has no new kind of error, network and HTTPS work, MachineGuid is the same |
 | TPM | PASS: the key made before the export opens and gives the same signature. `Get-Tpm` fails with 0x80284001 and the TPM driver logs event 15, both exactly as before the export (see the 0.4.2 round) |
