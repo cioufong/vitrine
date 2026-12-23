@@ -13,6 +13,10 @@ struct NetworksSettingsView: View {
     @State private var helperInstalled = BridgeHelper.isInstalled
     @State private var helperBusy = false
 
+    static func networksHelp(bundle: Bundle = .main) -> String {
+        String(localized: "VMs on the same named network reach each other and this Mac, whether they run in Vitrine or in vitrinectl. Choose a network for a VM under Configuration ▸ Hardware ▸ Network. Changes apply once every VM on the network has stopped. Needs macOS 26 or later.", bundle: bundle)
+    }
+
     var body: some View {
         Form {
             Section {
@@ -28,7 +32,7 @@ struct NetworksSettingsView: View {
             } header: {
                 Text("Named networks")
             } footer: {
-                Text("VMs on the same named network reach each other and this Mac, whether they run in Vitrine or in vitrinectl. Choose a network for a VM under Configuration ▸ Network. Changes apply once every VM on the network has stopped. Needs macOS 26 or later.")
+                Text(Self.networksHelp())
                     .font(.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
             }

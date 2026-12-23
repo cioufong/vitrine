@@ -254,13 +254,14 @@ final class VMExportSessionTests: XCTestCase {
         let gate = DispatchSemaphore(value: 0)
         defer { for _ in 0..<9 { gate.signal() } }
         let isStopped = CurrentValueSubject<Bool, Never>(true)
+        var released = false
         let session = VMExportSession { _, _, _, _, progress in
             progress(.init(stage: .writing, fraction: 0.1))
             gate.wait()
             progress(.init(stage: .writing, fraction: 0.2))
             gate.wait()
         }
-        session.begin(try makeVM(in: root), isStopped: isStopped.eraseToAnyPublisher())
+        session.begin(try makeVM(in: root), isStopped: isStopped.handleEvents(receiveCancel: { released = true }).eraseToAnyPublisher())
         session.choose(file)
         session.usesPassword = false
         session.start()
@@ -275,6 +276,9 @@ final class VMExportSessionTests: XCTestCase {
         XCTAssertTrue(session.canStartVM)
         gate.signal()
         await waitUntil { !session.isBusy }
+        XCTAssertFalse(released)
+        session.close()
+        XCTAssertTrue(released)
     }
 
     func testProgressAfterTheEndIsIgnored() async throws {
@@ -360,19 +364,26 @@ final class VMExportSessionTests: XCTestCase {
         model.handle(url: file)
         XCTAssertFalse(model.importSession.isActive)
         var opened = 0
+        // One more meanwhile: only the first is kept.
+        model.handle(url: root.appendingPathComponent("b.vitrinebackup"))
+        XCTAssertEqual(alerts.value.count, 1)
+        XCTAssertTrue(alerts.value.last?.message.contains("b.vitrinebackup") == true)
         model.openControlCenter = { opened += 1 }
-        XCTAssertEqual(opened, 1)
+        // Not while the window that hands it over still appears.
+        XCTAssertEqual(opened, 0)
+        await waitUntil { opened == 1 }
         XCTAssertTrue(model.importSession.isActive)
         await waitUntil { !model.importSession.isBusy }
         model.importSession.close()
         // Only once.
         model.openControlCenter = { opened += 1 }
+        await Task.yield()
         XCTAssertEqual(opened, 1)
         XCTAssertFalse(model.importSession.isActive)
         model.handle(urls: [file])
         XCTAssertEqual(opened, 2)
         XCTAssertTrue(model.importSession.isActive)
-        XCTAssertEqual(alerts.value.count, 0)
+        XCTAssertEqual(alerts.value.count, 1)
         await waitUntil { !model.importSession.isBusy }
         model.importSession.close()
     }

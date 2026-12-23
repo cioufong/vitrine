@@ -374,7 +374,7 @@ private struct HardwarePane: View {
                 }
                 Toggle("Resize guest display with window", isOn: binding(\.display.autoResize))
                 if controller.config.guestOS == .windows && controller.config.effectiveBackend == .qemu {
-                    Toggle("Basic display", isOn: Binding(
+                    Toggle(UIName.basicDisplay.text(), isOn: Binding(
                         get: { controller.config.display.basicFramebuffer },
                         set: { on in
                             do { try controller.updateConfig { $0.setBasicFramebuffer(on) } } catch { model.report(error) }

@@ -1262,6 +1262,28 @@
         }
       }
     },
+    "“%@” wasn't imported. Open it again after the first one.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」は読み込まれませんでした。最初のファイルが終わってから、もう一度開いてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未导入“%@”。请在第一个文件处理完后重新打开它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未輸入「%@」。請在第一個檔案處理完後重新打開它。"
+          }
+        }
+      }
+    },
     "One compressed file, from which the virtual machine can be restored on this or another Mac. Snapshots aren't included.": {
       "localizations": {
         "ja": {
@@ -12832,24 +12854,24 @@
         }
       }
     },
-    "VMs on the same named network reach each other and this Mac, whether they run in Vitrine or in vitrinectl. Choose a network for a VM under Configuration ▸ Network. Changes apply once every VM on the network has stopped. Needs macOS 26 or later.": {
+    "VMs on the same named network reach each other and this Mac, whether they run in Vitrine or in vitrinectl. Choose a network for a VM under Configuration ▸ Hardware ▸ Network. Changes apply once every VM on the network has stopped. Needs macOS 26 or later.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "同じ名前付きネットワーク上の仮想マシンは、Vitrine と vitrinectl のどちらで実行していても、互いにこの Mac とも接続できます。仮想マシンの「構成」▸「ネットワーク」でネットワークを選んでください。変更は、そのネットワーク上のすべての仮想マシンが停止してから反映されます。macOS 26 以降が必要です。"
+            "value": "同じ名前付きネットワーク上の仮想マシンは、Vitrine と vitrinectl のどちらで実行していても、互いにこの Mac とも接続できます。仮想マシンの「構成」▸「ハードウェア」▸「ネットワーク」でネットワークを選んでください。変更は、そのネットワーク上のすべての仮想マシンが停止してから反映されます。macOS 26 以降が必要です。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "同一个命名网络上的虚拟机可以互相连接，也能连到这台 Mac，无论它们是在 Vitrine 还是 vitrinectl 中运行。请在虚拟机的“配置”▸“网络”中选择网络。更改会在该网络上的所有虚拟机都停止后生效。需要 macOS 26 或更高版本。"
+            "value": "同一个命名网络上的虚拟机可以互相连接，也能连到这台 Mac，无论它们是在 Vitrine 还是 vitrinectl 中运行。请在虚拟机的“配置”▸“硬件”▸“网络”中选择网络。更改会在该网络上的所有虚拟机都停止后生效。需要 macOS 26 或更高版本。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "同一個具名網路上的虛擬機器可以互相連線，也能連到這台 Mac，不論它們是在 Vitrine 還是 vitrinectl 中執行。請在虛擬機器的「組態」▸「網路」中選擇網路。變更會在該網路上的所有虛擬機器都停止後生效。需要 macOS 26 或以上版本。"
+            "value": "同一個具名網路上的虛擬機器可以互相連線，也能連到這台 Mac，不論它們是在 Vitrine 還是 vitrinectl 中執行。請在虛擬機器的「組態」▸「硬體」▸「網路」中選擇網路。變更會在該網路上的所有虛擬機器都停止後生效。需要 macOS 26 或以上版本。"
           }
         }
       }
@@ -13382,24 +13404,24 @@
         }
       }
     },
-    "Windows starts on a basic display at a fixed resolution and, on Arm, without network. Attach the driver disc under Configuration ▸ Hard Disk and run install.cmd from it in Windows, then turn off Basic display under Configuration ▸ Graphics.": {
+    "Windows starts on a basic display at a fixed resolution and, on Arm, without network. Attach the driver disc under Configuration ▸ Hardware ▸ Hard Disk and run install.cmd from it in Windows, then turn off Basic display under Configuration ▸ Hardware ▸ Graphics.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Windows は固定解像度の基本ディスプレイで起動し、Arm ではネットワークも使えません。「構成」▸「ハードディスク」でドライバディスクを接続し、Windows でその中の install.cmd を実行してから、「構成」▸「グラフィックス」で「基本ディスプレイ」をオフにしてください。"
+            "value": "Windows は固定解像度の基本ディスプレイで起動し、Arm ではネットワークも使えません。「構成」▸「ハードウェア」▸「ハードディスク」でドライバディスクを接続し、Windows でその中の install.cmd を実行してから、「構成」▸「ハードウェア」▸「グラフィックス」で「基本ディスプレイ」をオフにしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Windows 会以固定分辨率的基本显示启动，在 Arm 上还没有网络。请在“配置”▸“硬盘”连接驱动程序光盘，在 Windows 中运行其中的 install.cmd，然后在“配置”▸“图形”关闭“基本显示”。"
+            "value": "Windows 会以固定分辨率的基本显示启动，在 Arm 上还没有网络。请在“配置”▸“硬件”▸“硬盘”连接驱动程序光盘，在 Windows 中运行其中的 install.cmd，然后在“配置”▸“硬件”▸“图形”关闭“基本显示”。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Windows 會以固定解析度的基本顯示啟動，在 Arm 上還沒有網路。請在「組態」▸「硬碟」連接驅動程式光碟，在 Windows 中執行其中的 install.cmd，然後在「組態」▸「圖形」關閉「基本顯示」。"
+            "value": "Windows 會以固定解析度的基本顯示啟動，在 Arm 上還沒有網路。請在「組態」▸「硬體」▸「硬碟」連接驅動程式光碟，在 Windows 中執行其中的 install.cmd，然後在「組態」▸「硬體」▸「圖形」關閉「基本顯示」。"
           }
         }
       }

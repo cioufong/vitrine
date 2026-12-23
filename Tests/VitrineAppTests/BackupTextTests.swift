@@ -106,6 +106,11 @@ final class BackupTextTests: XCTestCase {
             check(off[1], options, quoted(.startWithVitrine))
             check(off[2], pane(.usb))
             check(off[3])
+            // Not about backups.
+            let basicDisplay = try XCTUnwrap(ImportIssueText.localized(.basicDisplay, plan: nil, bundle: b))
+            check(basicDisplay, pane(.disk), pane(.graphics))
+            XCTAssertTrue(basicDisplay.contains(UIName.basicDisplay.text(bundle: b)), basicDisplay)
+            check(NetworksSettingsView.networksHelp(bundle: b), pane(.network))
         }
     }
 }

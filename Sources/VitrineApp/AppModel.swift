@@ -46,7 +46,8 @@ final class AppModel: ObservableObject {
         didSet {
             guard openControlCenter != nil, let url = fileToImport else { return }
             fileToImport = nil
-            handle(url: url)
+            // Set while the Control Center appears: it can't show a sheet or open itself before that is over.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.handle(url: url) } }
         }
     }
     /// Opened in the Finder before `openControlCenter` was there.

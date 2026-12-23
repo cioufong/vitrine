@@ -23,7 +23,11 @@ final class VMExportSession: ObservableObject {
     @Published private(set) var step: Step? {
         didSet {
             switch step {
-            case .finished, nil: (password, repeated) = ("", "")
+            case .finished: (password, repeated) = ("", "")
+            case nil:
+                (password, repeated) = ("", "")
+                // It holds the VM's controller.
+                stoppedUpdates = nil
             case .setup, .exporting, .failed: break
             }
         }

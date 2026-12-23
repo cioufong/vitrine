@@ -59,7 +59,12 @@ extension AppModel {
         if url.isFileURL {
             // The sheet is on the Control Center: without it nobody would see the import.
             guard let openControlCenter else {
-                if fileToImport == nil { fileToImport = url } else { alert = Self.importRefusal(url) }
+                if fileToImport == nil {
+                    fileToImport = url
+                } else {
+                    alert = AlertItem(title: String(localized: "Vitrine imports one file at a time"),
+                                      message: String(localized: "“\(url.lastPathComponent)” wasn't imported. Open it again after the first one."))
+                }
                 return
             }
             openControlCenter()
