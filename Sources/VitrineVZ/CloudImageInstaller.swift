@@ -57,9 +57,14 @@ public enum CloudImageInstaller {
         desktopPackages: ["xubuntu-desktop-minimal", "lightdm", "xorg", "spice-vdagent", "fonts-noto-cjk"],
         desktopInstall: [
             "export DEBIAN_FRONTEND=noninteractive",
-            "dpkg --configure -a", // after an install that was cut short
-            "apt-get -o DPkg::Lock::Timeout=600 update",
-            "apt-get -o DPkg::Lock::Timeout=600 -y install $packages",
+            "apt() { apt-get -o DPkg::Lock::Timeout=600 -y \"$@\"; }",
+            // After an install that was cut short: a package that was just being unpacked can't be
+            // configured, only installed again, and apt does that only when told which.
+            "dpkg --configure -a || true",
+            "apt update",
+            "broken=$(dpkg-query -W -f '${db:Status-Eflag} ${Package}\\n' | sed -n 's/^reinstreq //p')",
+            "[ -z \"$broken\" ] || apt --fix-broken --reinstall install $broken",
+            "apt --fix-broken install $packages",
             // The server image's network belongs to systemd-networkd, so the desktop would show none.
             "printf 'network:\\n  version: 2\\n  renderer: NetworkManager\\n' > /etc/netplan/90-vitrine.yaml",
             "chmod 600 /etc/netplan/90-vitrine.yaml",
