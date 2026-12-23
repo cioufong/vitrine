@@ -116,7 +116,7 @@ public enum BackupArchive {
         return .init(path: path, size: UInt64(size), dataBytes: dataBytes)
     }
 
-    static func checkPassword(_ password: String?) throws {
+    public static func checkPassword(_ password: String?) throws {
         if let password, normalized(password).count < minimumPasswordLength { throw BackupError.passwordTooShort }
     }
 

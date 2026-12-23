@@ -2,6 +2,8 @@ import Foundation
 
 /// Exports a VM to one checked file, and restores it (`VMBackup+Restore.swift`). See docs/superpowers/specs/2026-12-23-vm-backup-export-design.md.
 public enum VMBackup {
+    public static let pathExtension = "vitrinebackup"
+
     public struct Progress: Equatable, Sendable {
         public enum Stage: Sendable { case preparing, writing, checking }
         public var stage: Stage
@@ -156,8 +158,8 @@ public enum VMBackup {
 
     // MARK: What is exported
 
-    /// The caller holds the VM's lock.
-    private static func checkCanExport(_ bundle: VMBundle) throws {
+    /// Throws the reason why the VM can't be exported as it is now. The caller holds its lock.
+    public static func checkCanExport(_ bundle: VMBundle) throws {
         if bundle.hasSavedState {
             throw VitrineError.invalidConfig("\(bundle.name) is suspended; shut it down (or discard its suspended state) before exporting it")
         }

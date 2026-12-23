@@ -10,6 +10,7 @@ import VitrineAgentHost
 /// deliberately no tool that deletes a VM.
 /// Everything runs as the current user with the same reach as `vitrinectl` itself.
 enum MCPServer {
+    static let version = "0.4.2"
     static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let output = DispatchQueue(label: "vitrine.mcp.output")
     static let work = DispatchQueue(label: "vitrine.mcp.work", attributes: .concurrent)
@@ -81,7 +82,7 @@ enum MCPServer {
             reply(id, result: [
                 "protocolVersion": supportedVersions.contains(asked) ? asked : supportedVersions[0],
                 "capabilities": ["tools": ["listChanged": false]],
-                "serverInfo": ["name": "vitrine", "title": "Vitrine", "version": "0.4.2"],
+                "serverInfo": ["name": "vitrine", "title": "Vitrine", "version": version],
                 "instructions": instructions,
             ])
         case "ping":
