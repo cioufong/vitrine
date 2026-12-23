@@ -124,9 +124,10 @@ final class ScreenTextTests: XCTestCase {
             .init(pieces: [.init(text: text, box: CGRect(x: x, y: y, width: 300, height: height))])
         }
         let rows = [line("first", 0, 100, 14), line("second", 0, 119, 14)]
-        XCTAssertEqual(ScreenText.overTwoRows([line("fseicrosntd", 50, 96, 42)] + rows), [0])
+        XCTAssertEqual(ScreenText.overTwoRows([line("fseicrosntd", 10, 96, 42)] + rows), [0])
         XCTAssertEqual(ScreenText.overTwoRows(rows + [line("Large", 400, 96, 42)]), [], "a heading beside small lines")
         XCTAssertEqual(ScreenText.overTwoRows([line("Large", 50, 96, 42), rows[0]]), [], "only one row")
+        XCTAssertEqual(ScreenText.overTwoRows([line("45%all hosts", -100, 96, 42)] + rows), [], "a large number with a caption")
         XCTAssertEqual(ScreenText.overTwoRows([]), [])
     }
 

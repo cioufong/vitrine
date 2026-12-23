@@ -292,17 +292,21 @@ enum ScreenText {
                 let middle = (low + high) / 2
                 if boxes[byRow[middle]].midY < box.minY { low = middle + 1 } else { high = middle }
             }
-            var first: CGRect?
+            var small: [CGRect] = []
             while low < byRow.count, boxes[byRow[low]].midY <= box.maxY {
                 let other = boxes[byRow[low]]
                 low += 1
-                guard other.height < 0.65 * box.height, other.maxX > box.minX, other.minX < box.maxX else { continue }
-                if let first, other.midY - first.midY > 0.7 * max(first.height, other.height) {
-                    found.insert(i)
-                    break
-                }
-                first = first ?? other
+                if other.height < 0.65 * box.height, other.maxX > box.minX, other.minX < box.maxX { small.append(other) }
             }
+            guard let first = small.first, small.contains(where: { $0.midY - first.midY > 0.7 * max(first.height, $0.height) })
+            else { continue }
+            // Text of its own beside two small rows, such as a large number with a caption, isn't in the rows: keep that.
+            var end = box.minX, widest: CGFloat = 0
+            for other in small.sorted(by: { $0.minX < $1.minX }) {
+                widest = max(widest, other.minX - end)
+                end = max(end, other.maxX)
+            }
+            if max(widest, box.maxX - end) < box.height / 2 { found.insert(i) }
         }
         return found
     }
