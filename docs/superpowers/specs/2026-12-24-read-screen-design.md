@@ -29,8 +29,11 @@ down, and it has to guess where to click. Models without vision can't use them a
   language correction stays off, as it is made for prose and a screen has commands, paths and names.
 - Vision shrinks a large image first, and 13-pixel text on a 2560×1600 screen came out as noise. In parts of 1400×840 it is read like on a
   small screen; whole-width strips were unreliable (30 to 65 % of the words, against 80 %). So the screen is read in overlapping
-  parts and the lines are put together again, about 2 s for a Retina display.
-- The first use of a new build takes about a minute, while macOS prepares the model; after that it loads in a fraction of a second.
+  parts and the lines are put together again, 2 to 3 s for a Retina display. A word longer than the overlap (a path, a hash) is cut in
+  both parts and is put together from its two ends by the characters they share.
+- For some cuts Vision finds nothing in a part full of text, each time again. The whole screen is read once more (0.15 s), only to fill
+  such gaps.
+- The first use of a new build takes one to two minutes, while macOS prepares the model, so the MCP server starts with that; after that it loads in a fraction of a second.
 
 ## Steps
 

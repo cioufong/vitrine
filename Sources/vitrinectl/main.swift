@@ -25,7 +25,7 @@ VMs
                                          Windows 11 on QEMU (Arm64 via HVF; x64 emulated)
   screenshot <name> <out.png>            Save the display of a running VM (full resolution PNG)
   read-screen <name> [--find TEXT]       Print the text on the display of a running VM and where it is ("x,y  text",
-                                         as click takes them; the first use can take a minute)
+                                         as click takes them; the first use can take one to two minutes)
   create-linux <name> --distro debian-13|ubuntu-26.04|fedora-45 --user NAME --password PW|--password-stdin
                       [--full-name "Full Name"] [--desktop no]
                                          One-click Linux from an official cloud image + cloud-init. The first
@@ -1017,6 +1017,7 @@ do {
 
     case "read-screen":
         let b = try VMLibrary.find(args.arg(0, "name"))
+        if let query = args.options["find"], query.allSatisfy(\.isWhitespace) { die("--find is empty") }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-read-\(UUID().uuidString).png")
         let lines = try {
             defer { try? FileManager.default.removeItem(at: file) }
