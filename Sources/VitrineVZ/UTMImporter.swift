@@ -8,6 +8,8 @@ import VitrineQEMU
 /// original bundle is not changed. Settings UTM keeps outside the bundle (external drives, shared
 /// folder paths) can't be imported and are reported.
 public enum UTMImporter {
+    static let sharedFolderNote = "UTM keeps the shared folder's path outside the bundle; add it again under Configuration ▸ Options"
+
     public struct Result {
         public var bundle: VMBundle
         public var notes: [String]
@@ -179,7 +181,7 @@ public enum UTMImporter {
                 notes.append("copied UTM's TPM state; this carry-over is untested, so BitLocker or Windows Hello may ask for recovery")
             }
             if let sharing = root["Sharing"] as? [String: Any], (sharing["DirectoryShareMode"] as? String ?? "None") != "None" {
-                notes.append("UTM keeps the shared folder's path outside the bundle; add it again under Configuration ▸ Sharing")
+                notes.append(sharedFolderNote)
             }
         default:
             throw VitrineError.unsupported("unknown UTM backend \(backend)")

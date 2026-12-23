@@ -55,7 +55,7 @@ func importBackup(_ url: URL, _ args: Args) throws {
     print("imported \(url.lastPathComponent) as \(b.name) (\(c.guestOS.rawValue), \(c.effectiveArchitecture.rawValue), \(c.effectiveBackend.rawValue)) → \(b.url.path)")
     for n in restored.notes { note(text(of: n, vm: b.name)) }
     if c.features.clipboard {
-        note("clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn it off in Vitrine, in the VM's configuration under Sharing")
+        note("clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off \"Share clipboard\" in Vitrine, in the VM's configuration under Options")
     }
 }
 
@@ -230,7 +230,7 @@ func text(of note: VMBackup.Note, vm: String) -> String {
     }
     switch note {
     case .newIdentity:
-        return "gave the VM a new identity (id, MAC address, machine identifier): the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer"
+        return "gave the VM a new identity (id, MAC address, machine identifier): the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer. If its network settings name the old MAC address, it may have no network until you change them"
     case .sharesLeftOut(let names):
         return "left out the shared folders: \(names.joined(separator: ", ")). Add those you want with `vitrinectl share add \(vm) <folder>`"
     case .externalFilesLeftOut(let paths):

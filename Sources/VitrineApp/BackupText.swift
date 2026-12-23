@@ -78,7 +78,7 @@ enum BackupText {
     static func lines(for note: VMBackup.Note, vm: String, bundle: Bundle = .main) -> [String] {
         switch note {
         case .newIdentity:
-            return [String(localized: "The VM got a new identity (ID, MAC address and machine identifier), because the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer. A restored VM keeps the old identity only when no other VM in the library may have it.", bundle: bundle)]
+            return [String(localized: "The VM got a new identity (ID, MAC address and machine identifier), because the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer. If its network settings name the old MAC address, it may have no network until you change them there. A restored VM keeps the old identity only when no other VM in the library may have it.", bundle: bundle)]
         case .sharesLeftOut(let names):
             return [String(localized: "Shared folders were left out: \(list(names)). Add the ones you want under Configuration ▸ Options.", bundle: bundle)]
         case .externalFilesLeftOut(let paths):

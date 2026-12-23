@@ -2,7 +2,7 @@ import SwiftUI
 import VitrineCore
 import VitrineVZ
 
-/// Configuration ▸ Network: ports on the Mac forwarded into the guest (applied at the next start).
+/// Configuration ▸ Hardware ▸ Network: ports on the Mac forwarded into the guest (applied at the next start).
 struct PortForwardsEditor: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: VirtualMachineController

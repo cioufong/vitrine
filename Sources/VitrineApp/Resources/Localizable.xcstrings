@@ -1890,24 +1890,24 @@
         }
       }
     },
-    "The VM got a new identity (ID, MAC address and machine identifier), because the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer. A restored VM keeps the old identity only when no other VM in the library may have it.": {
+    "The VM got a new identity (ID, MAC address and machine identifier), because the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer. If its network settings name the old MAC address, it may have no network until you change them there. A restored VM keeps the old identity only when no other VM in the library may have it.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "仮想マシンに新しい識別情報（ID、MAC アドレス、マシン識別子）を割り当てました。ライブラリに元の仮想マシンが残っているか、設定を読み取れず、元の仮想マシンの可能性があるものがあるためです。ゲストは別のコンピュータになったと判断することがあります。元の識別情報が維持されるのは、それを持つ可能性のある仮想マシンがライブラリにほかにない場合だけです。"
+            "value": "仮想マシンに新しい識別情報（ID、MAC アドレス、マシン識別子）を割り当てました。ライブラリに元の仮想マシンが残っているか、設定を読み取れず、元の仮想マシンの可能性があるものがあるためです。ゲストは別のコンピュータになったと判断することがあります。ゲストのネットワーク設定で以前の MAC アドレスを指定している場合は、ゲスト内で設定を変更するまでネットワークを使えないことがあります。元の識別情報が維持されるのは、それを持つ可能性のある仮想マシンがライブラリにほかにない場合だけです。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机获得了新的标识（ID、MAC 地址和机器标识符），因为 Vitrine 中仍有原始虚拟机，或有一个无法读取设置、可能就是原始虚拟机的虚拟机。客户机可能会认为这是另一台电脑。只有当 Vitrine 中没有其他虚拟机可能使用原标识时，恢复的虚拟机才会保留它。"
+            "value": "虚拟机获得了新的标识（ID、MAC 地址和机器标识符），因为 Vitrine 中仍有原始虚拟机，或有一个无法读取设置、可能就是原始虚拟机的虚拟机。客户机可能会认为这是另一台电脑。如果客户机的网络设置指定了原来的 MAC 地址，在客户机中更改设置之前可能没有网络。只有当 Vitrine 中没有其他虚拟机可能使用原标识时，恢复的虚拟机才会保留它。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛擬機器取得了新的識別資訊（ID、MAC 位址和機器識別碼），因為 Vitrine 中仍有原始虛擬機器，或有一部無法讀取設定、可能就是原始虛擬機器的虛擬機器。客體系統可能會認為這是另一台電腦。只有當 Vitrine 中沒有其他虛擬機器可能使用原識別資訊時，還原的虛擬機器才會保留它。"
+            "value": "虛擬機器取得了新的識別資訊（ID、MAC 位址和機器識別碼），因為 Vitrine 中仍有原始虛擬機器，或有一部無法讀取設定、可能就是原始虛擬機器的虛擬機器。客體系統可能會認為這是另一台電腦。如果客體系統的網路設定指定了原本的 MAC 位址，在客體系統中更改設定之前可能沒有網路。只有當 Vitrine 中沒有其他虛擬機器可能使用原識別資訊時，還原的虛擬機器才會保留它。"
           }
         }
       }

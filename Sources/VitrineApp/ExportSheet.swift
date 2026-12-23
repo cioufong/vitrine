@@ -39,6 +39,7 @@ struct ExportSheet: View {
             footer
         }
         .frame(width: 560)
+        .keepsItsHeight()
     }
 
     private func finished(_ url: URL, _ size: UInt64) -> some View {
@@ -183,10 +184,47 @@ struct FailureView: View {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 44)).foregroundStyle(.orange)
                 .accessibilityHidden(true)
             Text(title).font(.title2.weight(.semibold))
-            Text(message).textSelection(.enabled).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .frame(maxWidth: 500)
+            ScrollsWhenTall(maxHeight: 420) {
+                Text(message).textSelection(.enabled).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: 500)
         }
         .padding(30)
         .frame(maxWidth: .infinity, minHeight: 200)
+    }
+}
+
+extension View {
+    /// For a sheet: SwiftUI offers it the height of the window it is on, less a little, and what can do with that
+    /// (a scroll view, a text that can be cut) isn't given more.
+    func keepsItsHeight() -> some View { fixedSize(horizontal: false, vertical: true) }
+}
+
+/// As tall as its content whatever height is offered; scrolls when that is more than `maxHeight`.
+struct ScrollsWhenTall<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Height(max: maxHeight) {
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private struct Height: Layout {
+        let max: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let scrollView = subviews.first else { return .zero }
+            // The ideal height of a scroll view is that of its content.
+            let ideal = scrollView.sizeThatFits(.init(width: proposal.width, height: nil))
+            return .init(width: proposal.width ?? ideal.width, height: min(ideal.height, max))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
+        }
     }
 }

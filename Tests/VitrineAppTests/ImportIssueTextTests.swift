@@ -15,15 +15,6 @@ final class ImportIssueTextTests: XCTestCase {
         return p
     }
 
-    private func bundle(_ language: String) throws -> Bundle {
-        // SwiftPM compiles the string catalog into .lproj folders only with toolchains that support
-        // it (not every CI image does); the catalog's completeness is checked from its JSON below.
-        guard let path = Bundle.module.path(forResource: language, ofType: "lproj") else {
-            throw XCTSkip("this toolchain doesn't compile Localizable.xcstrings into \(language).lproj")
-        }
-        return try XCTUnwrap(Bundle(path: path))
-    }
-
     func testEnglishShowsTheEngineMessage() {
         let issue = ImportPlan.Issue(.diskMissing, "the disk foo.vmdk (sata0:0) is missing")
         let line = ImportIssueText.line(for: issue, plan: plan(), english: true)
@@ -36,7 +27,7 @@ final class ImportIssueTextTests: XCTestCase {
     func testEveryCodeIsTranslated() throws {
         let english = Bundle(for: Self.self) // has no strings: the catalog's English keys come back
         for language in languages {
-            let b = try bundle(language)
+            let b = try Catalog.bundle(language)
             for code in ImportPlan.Issue.Code.allCases {
                 let issue = ImportPlan.Issue(code, "engine message for \(code.rawValue)")
                 let line = ImportIssueText.line(for: issue, plan: plan(), english: false, bundle: b)
@@ -54,7 +45,7 @@ final class ImportIssueTextTests: XCTestCase {
     }
 
     func testValuesFromThePlanAppearInTheSentence() throws {
-        let ja = try bundle("ja")
+        let ja = try Catalog.bundle("ja")
         let cpus = ImportIssueText.line(for: .init(.cpusReduced, "reduced CPUs from 32 to 4"), plan: plan(), english: false, bundle: ja)
         XCTAssertTrue(cpus.text.contains("4"), cpus.text)
         let memory = ImportIssueText.line(for: .init(.memoryRaised, "raised memory"), plan: plan(), english: false, bundle: ja)

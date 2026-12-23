@@ -72,6 +72,7 @@ struct ImportSheet: View {
             footer
         }
         .frame(width: 600)
+        .keepsItsHeight()
     }
 
     private func busy(title: String, detail: String?) -> some View {
@@ -90,11 +91,7 @@ struct ImportSheet: View {
                 .font(.title3.weight(.semibold))
                 .symbolRenderingMode(.multicolor)
             Text("Check these before starting it:").foregroundStyle(.secondary)
-            ViewThatFits(in: .vertical) {
-                noteList(notes)
-                ScrollView { noteList(notes) }
-            }
-            .frame(maxHeight: 420)
+            ScrollsWhenTall(maxHeight: 420) { noteList(notes) }
         }
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)

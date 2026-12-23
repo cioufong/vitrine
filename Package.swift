@@ -57,7 +57,7 @@ let package = Package(
                     dependencies: ["vitrinectl", "VitrineVZ", "VitrineQEMU", "VitrineAgentHost", "VitrineAgentProtocol", "VitrineCore"],
                     swiftSettings: v5),
         // The app's non-UI logic (import source detection, import messages) in place (`@testable import VitrineApp`).
-        .testTarget(name: "VitrineAppTests", dependencies: ["VitrineApp", "VitrineVZ", "VitrineCore"], swiftSettings: v5),
+        .testTarget(name: "VitrineAppTests", dependencies: ["VitrineApp", "VitrineVZ", "VitrineQEMU", "VitrineCore"], swiftSettings: v5),
         .testTarget(name: "MacInputInjectorRegression", dependencies: ["vitrine-agent", "VitrineAgentProtocol"],
                     swiftSettings: v5),
         .testTarget(name: "MacAgentRemoteOpsTests", dependencies: ["vitrine-agent", "VitrineAgentProtocol"],

@@ -2,6 +2,8 @@ import Foundation
 import XCTest
 @testable import VitrineApp
 @testable import VitrineCore
+@testable import VitrineQEMU
+@testable import VitrineVZ
 
 /// What the sheets say about backups, in every language the app ships.
 final class BackupTextTests: XCTestCase {
@@ -35,10 +37,7 @@ final class BackupTextTests: XCTestCase {
         let source = texts(english)
         XCTAssertEqual(notes.flatMap { BackupText.lines(for: $0, vm: "box", bundle: english) }.count, notes.count + 3)
         for language in ["ja", "zh-Hans", "zh-Hant"] {
-            guard let path = Bundle.module.path(forResource: language, ofType: "lproj") else {
-                throw XCTSkip("this toolchain doesn't compile Localizable.xcstrings into \(language).lproj")
-            }
-            let translated = texts(try XCTUnwrap(Bundle(path: path)))
+            let translated = texts(try Catalog.bundle(language))
             for (a, b) in zip(source, translated) {
                 XCTAssertNotEqual(a, b, "not in \(language)")
                 XCTAssertFalse(b.contains("%"), b)
@@ -63,13 +62,7 @@ final class BackupTextTests: XCTestCase {
     /// Texts that send the user somewhere name the place as the window and the menu do.
     func testPlacesHaveTheNamesTheAppShows() throws {
         for language in ["en", "ja", "zh-Hans", "zh-Hant"] {
-            var b = english
-            if language != "en" {
-                guard let path = Bundle.module.path(forResource: language, ofType: "lproj") else {
-                    throw XCTSkip("this toolchain doesn't compile Localizable.xcstrings into \(language).lproj")
-                }
-                b = try XCTUnwrap(Bundle(path: path))
-            }
+            let b = language == "en" ? english : try Catalog.bundle(language)
             // How each language writes a way through the window.
             func way(_ names: String...) -> String {
                 switch language {
@@ -111,6 +104,12 @@ final class BackupTextTests: XCTestCase {
             check(basicDisplay, pane(.disk), pane(.graphics))
             XCTAssertTrue(basicDisplay.contains(UIName.basicDisplay.text(bundle: b)), basicDisplay)
             check(NetworksSettingsView.networksHelp(bundle: b), pane(.network))
+            // The engine's, which the app shows in English.
+            if language == "en" {
+                check(VMConfig.DisplayConfig.basicFramebufferImportNote, pane(.disk), pane(.graphics))
+                check(UTMImporter.sharedFolderNote, options)
+                check(QEMUMachine.missing3DRuntime(for: "box"), pane(.graphics))
+            }
         }
     }
 }

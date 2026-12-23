@@ -377,7 +377,10 @@ final class VMExportSessionTests: XCTestCase {
         model.importSession.close()
         // Only once.
         model.openControlCenter = { opened += 1 }
-        await Task.yield()
+        // What it put on the main queue has run then.
+        let ran = expectation(description: "main queue")
+        DispatchQueue.main.async { ran.fulfill() }
+        await fulfillment(of: [ran], timeout: 20)
         XCTAssertEqual(opened, 1)
         XCTAssertFalse(model.importSession.isActive)
         model.handle(urls: [file])
