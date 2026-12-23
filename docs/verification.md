@@ -29,7 +29,8 @@ the whole screen once more to fill such gaps, and use parts of 1000×600. With t
 | Drawn | Result |
 | --- | --- |
 | Windows with 11 to 15-point text in English and Chinese at random places, 1280×800 to 3024×1964, 1,097 lines | no line lost, 7 % of the characters misread |
-| Screens filled with random words and long paths, 13 to 26 pixels, 1280×800 to 5120×2880, 475 lines | 0.3 % of the characters misread or lost; 407 lines exact, 55 with one to three wrong characters, 13 with more |
+| Random words and long paths, lines of all lengths, 13 to 26 pixels, 1280×800 to 5120×2880, 900 lines | 22 lines with more than three wrong characters |
+| The same, every line as wide as the screen, 900 lines | 231 such lines, nearly all of them 13 or 16 pixels high: part of the line missing or misread |
 
 Misread: window and menu icons come out as stray characters (`*`, `®`, `>_`), the clock as `2026:12-24`, `l` as `1` in `wc -l`, and
 `[` as `I`. Small text on a large screen: a unit test draws 13-pixel text on 2560×1600, with a line wider than one part. Not run: a

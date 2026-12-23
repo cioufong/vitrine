@@ -119,6 +119,17 @@ final class ScreenTextTests: XCTestCase {
         XCTAssertEqual(lines.map(\.text), screen.map(\.text))
     }
 
+    func testTwoRowsReadAsOneLineAreLeftOut() {
+        func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ height: CGFloat) -> ScreenText.Line {
+            .init(pieces: [.init(text: text, box: CGRect(x: x, y: y, width: 300, height: height))])
+        }
+        let rows = [line("first", 0, 100, 14), line("second", 0, 119, 14)]
+        XCTAssertEqual(ScreenText.overTwoRows([line("fseicrosntd", 50, 96, 42)] + rows), [0])
+        XCTAssertEqual(ScreenText.overTwoRows(rows + [line("Large", 400, 96, 42)]), [], "a heading beside small lines")
+        XCTAssertEqual(ScreenText.overTwoRows([line("Large", 50, 96, 42), rows[0]]), [], "only one row")
+        XCTAssertEqual(ScreenText.overTwoRows([]), [])
+    }
+
     func testStitchingAWordReadDifferentlyAtTheCuts() {
         // 10 pixels a character; 20 are in both, of which each tile misreads the one at its edge.
         let start = piece("0123456789abcdefghijklmnopqrsX", 0, 300), end = piece("Ybcdefghijklmnopqrstuvwxyz", 100, 260)

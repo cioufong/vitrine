@@ -28,8 +28,9 @@ down, and it has to guess where to click. Models without vision can't use them a
 - Languages: Vision detects them. On drawn pages that was as good as naming them, for Chinese and Japanese, and better for English. Its
   language correction stays off, as it is made for prose and a screen has commands, paths and names.
 - Vision shrinks a large image first, and 13-pixel text on a 2560×1600 screen came out as noise. So the screen is read in overlapping parts
-  of 1000×600 and the lines are put together again, 2 to 3 s for a Retina display. Whole-width strips were unreliable, and parts of
-  1400×840 lost whole phrases on screens full of small text (7.1 % of the characters wrong or lost, against 1.2 %). A word longer than the overlap (a path, a hash) is cut in
+  of 1000×600 and the lines are put together again, 2 to 3 s for a Retina display. Whole-width strips were unreliable. Parts of
+  1400×840 are faster but had more bad lines (309 of 1,800, against 253). Now and then Vision takes two rows for one line; that
+  nonsense is dropped when the rows were also read one by one. A word longer than the overlap (a path, a hash) is cut in
   both parts and is put together from its two ends by the characters they share.
 - For some cuts Vision finds nothing in a part full of text, each time again. The whole screen is read once more (0.2 to 0.8 s), only to
   fill such gaps: on a large screen that look gives nonsense for small text, so it never touches what the parts have read.

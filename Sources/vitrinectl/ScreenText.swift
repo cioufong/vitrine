@@ -232,6 +232,8 @@ enum ScreenText {
                 lines.append(line)
             }
         }
+        let nonsense = overTwoRows(lines)
+        candidates.removeAll { nonsense.contains($0.line) }
         var taken = lines.map { [Bool](repeating: false, count: $0.pieces.count) }
         typealias Place = (box: CGRect, line: Int, piece: Int)
         var rows: [Int: [Place]] = [:] // what is taken, by the 64-pixel rows it touches
@@ -278,6 +280,33 @@ enum ScreenText {
         return result
     }
 
+    /// Vision sometimes takes two rows for one line, which gives nonsense: the lines that lie over two that were also
+    /// read one by one.
+    static func overTwoRows(_ lines: [Line]) -> Set<Int> {
+        let boxes = lines.map(\.box)
+        let byRow = boxes.indices.sorted { boxes[$0].midY < boxes[$1].midY }
+        var found: Set<Int> = []
+        for (i, box) in boxes.enumerated() where box.height > 0 {
+            var low = 0, high = byRow.count
+            while low < high { // the first whose middle is in the box
+                let middle = (low + high) / 2
+                if boxes[byRow[middle]].midY < box.minY { low = middle + 1 } else { high = middle }
+            }
+            var first: CGRect?
+            while low < byRow.count, boxes[byRow[low]].midY <= box.maxY {
+                let other = boxes[byRow[low]]
+                low += 1
+                guard other.height < 0.65 * box.height, other.maxX > box.minX, other.minX < box.maxX else { continue }
+                if let first, other.midY - first.midY > 0.7 * max(first.height, other.height) {
+                    found.insert(i)
+                    break
+                }
+                first = first ?? other
+            }
+        }
+        return found
+    }
+
     static func joined(_ lines: [Line]) -> [Line] {
         var result: [Line] = []
         for line in lines.sorted(by: { $0.box.minX < $1.box.minX }) {
@@ -285,7 +314,7 @@ enum ScreenText {
             let before = result.lastIndex { left in
                 let l = left.box, height = min(l.height, box.height), gap = box.minX - l.maxX
                 // Vision also ends a line for no reason, but then the rest is as close as the next word.
-                return abs(l.midY - box.midY) < height / 2 && gap > -height && gap < (left.cutRight || line.cutLeft ? 1.5 : 0.6) * height
+                return abs(l.midY - box.midY) < height / 2 && gap > -height && gap < (left.cutRight || line.cutLeft ? 1.5 : 0.8) * height
             }
             guard let before else { result.append(line); continue }
             var rest = line.pieces
