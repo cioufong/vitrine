@@ -83,7 +83,7 @@ final class ScreenTextTests: XCTestCase {
         let screen = [(text: words.joined(separator: " "), x: CGFloat(40), y: CGFloat(100))] // 40 to 2430
         let lines = ScreenText.read(width: 2560, height: 800) { rect in rect.minX > 0 ? [] : seen(screen, advance: 20, in: rect) }
         XCTAssertEqual(lines.count, 1)
-        XCTAssertTrue(lines.first?.text.hasPrefix(words.prefix(16).joined(separator: " ")) ?? false, "up to the end of the tile")
+        XCTAssertTrue(lines.first?.text.hasPrefix(words.prefix(12).joined(separator: " ")) ?? false, "up to the end of the tile")
     }
 
     func testTheWholeScreenFillsOnlyWhatTheTilesMissed() {
@@ -94,6 +94,29 @@ final class ScreenTextTests: XCTestCase {
             }
             XCTAssertEqual(lines.map(\.text), ["right", "missed"])
         }
+    }
+
+    /// On a large screen the look at the whole gives misplaced nonsense for small text.
+    func testTheWholeScreenChangesNothingThatTheTilesRead() {
+        let screen = (0..<40).map { i in
+            (text: (0..<40).map { "w\(i)x\($0 * 7919 % 997)" }.joined(separator: " "), x: CGFloat(40), y: CGFloat(20 + i * 24))
+        }
+        let lines = ScreenText.read(width: 3840, height: 1000) { rect in
+            guard rect.minX < 0 else { return seen(screen, advance: 8, in: rect) }
+            return stride(from: CGFloat(10), to: 960, by: 48).map { y in
+                .init(pieces: (0..<4).map { .init(text: "zoraevedu", box: CGRect(x: 20 + CGFloat($0) * 520, y: y, width: 500, height: 40), spaceBefore: true) })
+            }
+        }
+        XCTAssertEqual(lines.map(\.text), screen.map(\.text))
+    }
+
+    func testTheWholeScreenReplacesAWordOfWhichThereIsOnlyAPart() {
+        let screen = [(text: "see " + String(repeating: "abcdefghij", count: 4) + " end", x: CGFloat(640), y: CGFloat(100))] // the word: 680 to 1080
+        let lines = ScreenText.read(width: 2320, height: 800) { rect in
+            rect.minX > 0 ? [] : rect.minX == 0 ? seen(screen, advance: 10, in: rect)
+                : [.init(pieces: [piece("see", 640, 30), piece(String(repeating: "abcdefghij", count: 4), 680, 400, space: true), piece("end", 1090, 30, space: true)])]
+        }
+        XCTAssertEqual(lines.map(\.text), screen.map(\.text))
     }
 
     func testStitchingAWordReadDifferentlyAtTheCuts() {

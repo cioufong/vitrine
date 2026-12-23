@@ -13,6 +13,8 @@ enum ScreenText {
         /// In pixels of the image, origin top left.
         var box: CGRect
         var spaceBefore = false
+        /// Put together from two tiles, but its start is still missing.
+        var startCut = false
     }
 
     struct Line: Equatable {
@@ -30,9 +32,9 @@ enum ScreenText {
     // MARK: Tiles
 
     /// Vision shrinks large images before it reads them, and small text is lost. It gets parts of this size instead.
-    static let tile = CGSize(width: 1400, height: 840)
+    static let tile = CGSize(width: 1000, height: 600)
     /// Neighbors share this much. A word up to this width is whole in one of them; a longer one is put together (`stitched`).
-    static let overlap = CGSize(width: 480, height: 120)
+    static let overlap = CGSize(width: 400, height: 120)
 
     struct Span: Equatable {
         var start: Int, length: Int
@@ -138,6 +140,7 @@ enum ScreenText {
                 if character.isWhitespace { space = true; continue }
                 let next = best.string.index(after: i)
                 let box = place(((try? best.boundingBox(for: i..<next)) ?? nil)?.boundingBox ?? found.boundingBox)
+                guard [box.minX, box.minY, box.width, box.height].allSatisfy(\.isFinite), rect.intersects(box) else { continue }
                 if !space, let last = pieces.last, last.box == box {
                     pieces[pieces.count - 1].text.append(character)
                 } else {
@@ -161,8 +164,8 @@ enum ScreenText {
         var onlyFills = false
 
         /// Whether a box ends where the tile does and the screen goes on, so that it may be only a part of a word.
-        func cutsLeft(_ box: CGRect) -> Bool { rect.minX > 0 && abs(box.minX - rect.minX) < ScreenText.edge }
-        func cutsRight(_ box: CGRect) -> Bool { rect.maxX < screen.width && abs(box.maxX - rect.maxX) < ScreenText.edge }
+        func cutsLeft(_ box: CGRect) -> Bool { rect.minX > 0 && abs(box.minX - rect.minX) < ScreenText.edge(box) }
+        func cutsRight(_ box: CGRect) -> Bool { rect.maxX < screen.width && abs(box.maxX - rect.maxX) < ScreenText.edge(box) }
         func cutsRow(_ box: CGRect) -> Bool {
             (rect.minY > 0 && box.minY < rect.minY + ScreenText.edge) || (rect.maxY < screen.height && box.maxY > rect.maxY - ScreenText.edge)
         }
@@ -170,19 +173,23 @@ enum ScreenText {
 
     /// How close to a tile's edge Vision places a word that the edge cuts.
     static let edge: CGFloat = 12
+    /// Sideways it can leave out the character that is cut, which is at most about as wide as the line is high.
+    static func edge(_ box: CGRect) -> CGFloat { max(edge, box.height) }
 
     /// Words that both edges cut, as they are longer than what the tiles share: puts them together in `right`, where the
     /// next tile can continue them.
     static func stitch(_ left: inout Tile, _ right: inout Tile) {
         for l in left.lines.indices {
-            guard let start = left.lines[l].pieces.last, left.cutsRight(start.box), start.box.minX < right.rect.minX + edge else { continue }
+            guard let start = left.lines[l].pieces.last, left.cutsRight(start.box), start.box.minX < right.rect.minX + edge(start.box) else { continue }
             let match = right.lines.indices.first { r in
                 guard let end = right.lines[r].pieces.first, right.cutsLeft(end.box) else { return false }
                 return abs(end.box.midY - start.box.midY) < min(end.box.height, start.box.height) / 2
+                    && end.box.maxX > start.box.maxX - edge(start.box) // else the right tile has split the word
             }
             guard let match else { continue }
             let end = right.lines[match].pieces[0]
-            right.lines[match].pieces[0] = Piece(text: stitched(start, end), box: start.box.union(end.box), spaceBefore: start.spaceBefore)
+            right.lines[match].pieces[0] = Piece(text: stitched(start, end), box: start.box.union(end.box), spaceBefore: start.spaceBefore,
+                                                  startCut: start.startCut || left.cutsLeft(start.box))
             right.lines[match].cutLeft = left.lines[l].pieces.count > 1 || left.lines[l].cutLeft
             left.lines[l].pieces.removeLast()
             left.lines[l].cutRight = true
@@ -219,8 +226,8 @@ enum ScreenText {
                 if !ownRow && tile.cutsRow(line.box) { continue }
                 for (i, piece) in line.pieces.enumerated() {
                     let own = ownRow && tile.x.contains(piece.box.midX)
-                    let whole = !tile.cutsLeft(piece.box) && !tile.cutsRight(piece.box)
-                    candidates.append((tile.onlyFills ? 4 : whole ? (own ? 0 : 1) : (own ? 2 : 3), lines.count, i))
+                    let whole = !piece.startCut && !tile.cutsLeft(piece.box) && !tile.cutsRight(piece.box)
+                    candidates.append((whole ? (tile.onlyFills ? 2 : own ? 0 : 1) : (own ? 3 : 4), lines.count, i))
                 }
                 lines.append(line)
             }
@@ -231,18 +238,26 @@ enum ScreenText {
         for rank in 0...4 {
             for candidate in candidates where candidate.rank == rank {
                 let box = lines[candidate.line].pieces[candidate.piece].box
+                // The whole screen is read small, so its boxes are rough, over the next lines too, and its text can be
+                // nonsense. It counts only where there is nothing.
+                let fills = rank == 2
                 let touched = Int(box.minY / 64)...Int(max(box.minY, box.maxY) / 64)
                 var there: [Place] = []
                 for row in touched {
                     for other in rows[row] ?? [] where taken[other.line][other.piece] {
-                        guard abs(other.box.midY - box.midY) < min(other.box.height, box.height) / 2,
+                        guard fills ? min(other.box.maxY, box.maxY) > max(other.box.minY, box.minY)
+                                : abs(other.box.midY - box.midY) < min(other.box.height, box.height) / 2,
                               min(other.box.maxX, box.maxX) > max(other.box.minX, box.minX),
                               !there.contains(where: { $0.line == other.line && $0.piece == other.piece }) else { continue }
                         there.append(other)
                     }
                 }
                 func shared(_ other: Place) -> CGFloat { min(other.box.maxX, box.maxX) - max(other.box.minX, box.minX) }
-                if there.reduce(0, { $0 + shared($1) }) > box.width / 2 { continue }
+                if fills && !there.isEmpty { continue }
+                let covered = there.reduce(0) { $0 + shared($1) }
+                if covered > box.width / 2 { continue }
+                // What is left of a cut word next to the whole one, as two tiles place it slightly differently.
+                if rank > 2 && covered > 0 && box.width - covered < box.height / 3 { continue }
                 // One tile can take several words as one, so this may have words that are taken already.
                 for other in there where shared(other) > other.box.width / 2 { taken[other.line][other.piece] = false }
                 taken[candidate.line][candidate.piece] = true

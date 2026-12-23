@@ -22,13 +22,14 @@ Fedora 45 VMs with the Xfce desktop at 1920×1200, on Virtualization.framework (
 | A screen without text (black or white while the desktop installs): says so | PASS | PASS |
 | Before any system runs: the UEFI messages and boot menu of an empty QEMU VM, in 8×19-pixel letters | — | PASS, every entry (`PXEv4` as `PXE04`) |
 
-Gaps: for one real screen Vision found nothing at all in one of the four parts, each time again; the others had its text. 14 more
-screens of `f1`, a line of output added each time: the window title, desktop icons and the terminal's lines were in every result.
-1,097 lines drawn at random places in windows: 4 lost, 2 with the look at the whole screen that fills gaps since then.
+Gaps: for one real screen Vision found nothing at all in one of the parts, each time again; the others had its text. Later calls read
+the whole screen once more to fill such gaps, and use parts of 1000×600. With the real recognition on drawn screens, compared line by line
+(`l` and `1`, `O` and `0` taken as the same):
 
-Long words over the parts of a screen, with the real recognition: 493 drawn lines with paths, URLs and hashes, 13 and 26 pixels, from
-1280×800 to 5120×2880, compared one by one (`l` and `1`, `O` and `0` taken as the same). 452 exact, 36 with one to three wrong
-characters, 4 with more, 1 missed; in the last 5 every part of the screen had been read that way.
+| Drawn | Result |
+| --- | --- |
+| Windows with 11 to 15-point text in English and Chinese at random places, 1280×800 to 3024×1964, 1,097 lines | no line lost, 7 % of the characters misread |
+| Screens filled with random words and long paths, 13 to 26 pixels, 1280×800 to 5120×2880, 475 lines | 0.3 % of the characters misread or lost; 407 lines exact, 55 with one to three wrong characters, 13 with more |
 
 Misread: window and menu icons come out as stray characters (`*`, `®`, `>_`), the clock as `2026:12-24`, `l` as `1` in `wc -l`, and
 `[` as `I`. Small text on a large screen: a unit test draws 13-pixel text on 2560×1600, with a line wider than one part. Not run: a
