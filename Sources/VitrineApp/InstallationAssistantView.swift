@@ -48,7 +48,7 @@ struct InstallationAssistantView: View {
             Divider()
             footer
         }
-        .frame(width: 720, height: 520)
+        .frame(width: 920, height: 580) // four tiles in a row: a third row would push the buttons out
         .navigationTitle("Installation Assistant")
         .task { if latest == nil { latest = try? await RestoreImages.latestSupported() } }
     }
@@ -171,13 +171,12 @@ struct InstallationAssistantView: View {
                         TextField("Account name", text: $username)
                         SecureField("Password", text: $password)
                     } header: { Text("Your account in the VM") } footer: {
-                        Text(isWindows ? "Windows installs unattended with this local account, skips the out-of-box setup and signs in automatically."
-                             : "Created on first boot — no Setup Assistant. Logs in automatically and enables SSH so Vitrine can install the Vitrine Agent.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if isCloud {
-                            Text("The first boot downloads the desktop: it needs a network and takes some minutes.")
-                                .font(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(isWindows ? "Windows installs unattended with this local account, skips the out-of-box setup and signs in automatically."
+                                 : "Created on first boot — no Setup Assistant. Logs in automatically and enables SSH so Vitrine can install the Vitrine Agent.")
+                            if isCloud { Text("The first boot downloads the desktop: it needs a network and takes some minutes.") }
                         }
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Toggle("Customize settings before installation", isOn: $customize)
@@ -444,9 +443,10 @@ private struct SourceTile: View {
                 Spacer()
                 Text(title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true) // rather than one line cut off
             }
             .padding(14)
-            .frame(height: 130)
+            .frame(height: 140)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(hovering && !disabled ? 0.07 : 0.04)))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
             .contentShape(RoundedRectangle(cornerRadius: 12))
