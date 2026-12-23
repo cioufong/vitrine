@@ -101,3 +101,38 @@ func TestLaunchRefusesOutsideDirs(t *testing.T) {
 		t.Fatal("path traversal accepted")
 	}
 }
+
+// Thunar's windows say "Thunar". Its bulk rename tool is the same program and comes first by name.
+func TestBestMatch(t *testing.T) {
+	d := t.TempDir()
+	entry := func(file, name, exec, more string) {
+		write(t, filepath.Join(d, file), "[Desktop Entry]\nType=Application\nName="+name+"\nExec="+exec+"\n"+more)
+	}
+	entry("thunar-bulk-rename.desktop", "Bulk Rename", "thunar --bulk-rename %F", "")
+	entry("thunar.desktop", "Thunar File Manager", "thunar %U", "")
+	// Only the program's name matches these.
+	entry("a.desktop", "A Private Window", "/usr/bin/browser --private %u", "")
+	entry("b.desktop", "Browser Window", "/usr/bin/browser %u", "")
+	entry("c.desktop", "Second Browser Window", "/usr/bin/browser", "")
+	entry("d.desktop", "Editor Tool", "editor --tool", "")
+	entry("e.desktop", "Zed", "sh -c zed", "StartupWMClass=editor\n")
+	entry("f.desktop", "Only With Arguments", "python3 /opt/tool.py", "")
+	entry("org.example.Viewer.desktop", "Pictures", "viewer-bin", "")
+	es := Entries([]string{d})
+	for class, want := range map[string]string{
+		"Thunar":  "Thunar File Manager",
+		"browser": "Browser Window",
+		"Editor":  "Zed",
+		"python3": "Only With Arguments",
+		"Viewer":  "Pictures",
+	} {
+		if e, ok := Best(es, class); !ok || e.Name != want {
+			t.Errorf("%s: got %q, want %q", class, e.Name, want)
+		}
+	}
+	for _, class := range []string{"", "bulk", "unknown"} {
+		if e, ok := Best(es, class); ok {
+			t.Errorf("%q matches %q", class, e.Name)
+		}
+	}
+}

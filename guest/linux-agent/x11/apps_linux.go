@@ -25,10 +25,8 @@ func (b *Backend) AppCatalog(iconSize int) (protocol.AppCatalog, error) {
 
 // AppIcon implements agent.AppProvider: key is a window's WM_CLASS class.
 func (b *Backend) AppIcon(key string) ([]byte, error) {
-	for _, e := range desktop.Entries(desktop.Dirs()) {
-		if e.Matches(key) {
-			return desktop.IconPNG(e.Icon, 256)
-		}
+	if e, ok := desktop.Best(desktop.Entries(desktop.Dirs()), key); ok {
+		return desktop.IconPNG(e.Icon, 256)
 	}
 	return nil, errors.New("no application entry matches " + key)
 }

@@ -121,23 +121,48 @@ func (e Entry) Key() string {
 	return e.Name
 }
 
-// Matches reports whether a window whose WM_CLASS class is key belongs to e.
-func (e Entry) Matches(key string) bool {
-	k := strings.ToLower(key)
+// How sure it is that a window belongs to an entry, by what its WM_CLASS class equals.
+const (
+	noMatch                  = iota
+	sameProgramWithArguments // another tool of the program, like "thunar --bulk-rename"
+	sameProgram
+	sameApp // StartupWMClass, the file's id or the name
+)
+
+func (e Entry) match(class string) int {
+	k := strings.ToLower(class)
 	if k == "" {
-		return false
+		return noMatch
 	}
-	cands := []string{e.StartupWMClass, e.Name, strings.TrimSuffix(filepath.Base(e.Path), ".desktop")}
-	if args := SplitExec(e.Exec); len(args) > 0 {
-		cands = append(cands, filepath.Base(args[0]))
-	}
-	for _, c := range cands {
+	is := func(c string) bool {
 		c = strings.ToLower(c)
-		if c != "" && (c == k || strings.HasSuffix(c, "."+k)) {
-			return true
+		return c == k || strings.HasSuffix(c, "."+k)
+	}
+	if is(e.StartupWMClass) || is(e.Name) || is(strings.TrimSuffix(filepath.Base(e.Path), ".desktop")) {
+		return sameApp
+	}
+	args := SplitExec(e.Exec)
+	switch {
+	case len(args) == 0 || !is(filepath.Base(args[0])):
+		return noMatch
+	case len(args) > 1:
+		return sameProgramWithArguments
+	}
+	return sameProgram
+}
+
+// Matches reports whether a window whose WM_CLASS class is key belongs to e.
+func (e Entry) Matches(key string) bool { return e.match(key) != noMatch }
+
+// Best returns the entry a window with this WM_CLASS class belongs to: the surest match, the first of equals.
+func Best(entries []Entry, class string) (best Entry, ok bool) {
+	surest := noMatch
+	for _, e := range entries {
+		if m := e.match(class); m > surest {
+			best, surest = e, m
 		}
 	}
-	return false
+	return best, surest != noMatch
 }
 
 // SplitExec splits an Exec value into arguments (desktop-entry quoting) and
@@ -380,13 +405,7 @@ func (n *Names) Lookup(class string) string {
 	if name, ok := n.byKey[class]; ok {
 		return name
 	}
-	name := ""
-	for _, e := range n.entries {
-		if e.Matches(class) {
-			name = e.Name
-			break
-		}
-	}
-	n.byKey[class] = name
-	return name
+	e, _ := Best(n.entries, class)
+	n.byKey[class] = e.Name
+	return e.Name
 }
