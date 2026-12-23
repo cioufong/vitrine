@@ -44,6 +44,7 @@ final class MCPCreateTextTests: XCTestCase {
             // No answer: neither finished nor stopped.
             XCTAssertFalse(next(desktop, nil).contains("Set up"))
             XCTAssertFalse(next(desktop, nil).contains("stopped"))
+            XCTAssertTrue(next(desktop, nil).contains("If it stays that way, look with screenshot"), "polling has an end")
             XCTAssertEqual(next(desktop, nil, agent: false), next(nil, nil, agent: false))
         }
         XCTAssertTrue(next(script, .stopped).contains("sudo vitrine-install-desktop"))

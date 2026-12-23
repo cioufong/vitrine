@@ -47,7 +47,10 @@ final class GuestDesktopTests: XCTestCase {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", command]
-        p.environment = ["ROOT": root.path, "PATH": root.path + "/bin:/usr/bin:/bin"].merging(environment) { $1 }
+        var variables: [String: String] = environment
+        variables["ROOT"] = root.path
+        variables["PATH"] = "\(root.path)/bin:/usr/bin:/bin"
+        p.environment = variables
         let out = Pipe()
         p.standardOutput = out
         try p.run()
@@ -73,15 +76,17 @@ final class GuestDesktopTests: XCTestCase {
 
     func testDebian() throws {
         let debian = CloudImageInstaller.debian13
-        let installed = ["TASK": "installed", "LIGHTDM": "installed"]
-        let busy = ["JOB": "123"]
+        let installed: [String: String] = ["TASK": "installed", "LIGHTDM": "installed"]
+        let busy: [String: String] = ["JOB": "123"]
+        let installedAndBusy: [String: String] = ["TASK": "installed", "LIGHTDM": "installed", "JOB": "123"]
         XCTAssertEqual(try ask(debian, busy), .installing)
         XCTAssertEqual(try ask(debian), .stopped, "no network")
         XCTAssertEqual(try ask(debian, ["TASK": "unpacked", "LIGHTDM": "installed"]), .stopped, "cut short")
-        XCTAssertEqual(try ask(debian, installed.merging(busy) { $1 }), .installing, "the settings are still to come")
+        XCTAssertEqual(try ask(debian, installedAndBusy), .installing, "the settings are still to come")
         XCTAssertEqual(try ask(debian, installed), .done)
+        XCTAssertEqual(try ask(debian, ["LIGHTDM": "installed"]), .stopped, "cut short before the task package's turn")
         try write("etc/fstab", "vitrine /mnt/vitrine virtiofs rw,nofail 0 0\n")
-        XCTAssertEqual(try ask(debian, installed.merging(busy) { $1 }), .done, "a later boot")
+        XCTAssertEqual(try ask(debian, installedAndBusy), .done, "a later boot")
         XCTAssertEqual(try ask(debian, busy), .installing)
         XCTAssertEqual(try ask(debian, ["LIGHTDM": "installed"]), .done, "the user removed the task package")
         XCTAssertEqual(try ask(debian), .stopped, "the settings came without the packages")

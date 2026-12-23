@@ -70,13 +70,15 @@ VM library unless you allow it (see [Security](#security)). VM names are letters
 characters, end up in `autounattend.xml` and cloud-init: for Windows and macOS they are lowercase letters,
 digits, `-` and `_`, starting with a letter or `_`, and not a built-in account name such as
 `administrator` or `root`; for Linux letters, digits, `-`, `_` and `.`, not starting with `-`, not only
-digits, and not a user or group the system has itself, such as `root` or `lightdm`.
+digits, and not a user or group the system has itself, such as `root` or `lightdm`. Ubuntu also refuses
+names only in capitals, such as `LEO`: its `sudo` would take them for something else.
 
 After `create_status` says `running`, the guest is still finishing setup: Linux installs its
 packages (and Xfce) on first boot, Windows runs Setup and restarts by itself, macOS creates the
 account. `exec` works once the guest's SSH server is up or a user is logged in with the agent running, and `agentInstalled` turns true when
 Vitrine's agent is in. The agent is in minutes before a Linux desktop is complete, so wait for `desktop` to
-say `done`; `create_status` asks the guest for it and leaves it out when the guest doesn't answer. `stopped`
+say `done`; `create_status` asks the guest for it and leaves it out when the guest doesn't answer.
+While a running guest doesn't answer, a call can take up to about 18 seconds; if that goes on, look with `screenshot`. `stopped`
 means the first boot was interrupted or had no network: in Ubuntu and Fedora run `sudo vitrine-install-desktop`
 in the guest (its log is `/var/log/vitrine-install-desktop.log`); Debian doesn't try again, a new VM does. A failed job can leave a partial VM behind; delete it with
 `vitrinectl delete <name>` before trying the same name again (the MCP server has no delete tool).

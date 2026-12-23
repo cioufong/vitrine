@@ -48,23 +48,24 @@ public struct GuestDesktop: Equatable, Sendable {
         switch install {
         case .script:
             let marker = CloudImageInstaller.desktopMarker, lock = CloudImageInstaller.desktopLock
-            return [
+            let lines: [String] = [
                 say,
                 "[ -e \(marker) ] || say done",
                 "\(busy) && say installing",
                 "[ -e \(lock) ] && ! flock -n \(lock) true && say installing",
                 "[ -e \(marker) ] || say done", // it may have ended since the first look
                 "say stopped",
-            ].joined(separator: "\n")
+            ]
+            return lines.joined(separator: "\n")
         case .cloudInit:
-            return [
+            let lines: [String] = [
                 say,
                 "state() { dpkg-query -W -f '${db:Status-Status}' $1 2>/dev/null; }",
                 "complete() {",
                 "case \"$(state task-xfce-desktop)\" in",
                 "installed) true ;;",
-                // Never installed, or removed by the user, who still has the rest then.
-                "''|not-installed|config-files) [ \"$(state lightdm)\" = installed ] ;;",
+                // Never installed, or removed by the user, who still has the rest then, the share too.
+                "''|not-installed|config-files) [ \"$(state lightdm)\" = installed ] && grep -q virtiofs /etc/fstab ;;",
                 "*) false ;;",
                 "esac",
                 "}",
@@ -73,7 +74,8 @@ public struct GuestDesktop: Equatable, Sendable {
                 "\(busy) && say installing",
                 "complete && say done",
                 "say stopped",
-            ].joined(separator: "\n")
+            ]
+            return lines.joined(separator: "\n")
         }
     }
 

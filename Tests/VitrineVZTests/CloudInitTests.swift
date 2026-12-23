@@ -292,7 +292,10 @@ final class CloudInitTests: XCTestCase {
         ]
         for distro in CloudImageInstaller.all {
             var o = options(distro)
-            for name in common + distro.groups + (desktops[distro.id] ?? []) {
+            var names: [String] = common
+            names += distro.groups
+            names += desktops[distro.id] ?? []
+            for name in names {
                 o.username = name
                 XCTAssertThrowsError(try CloudImageInstaller.validateAccount(o), "\(distro.id) \(name)") {
                     XCTAssertTrue($0.localizedDescription.contains("\"\(name)\""), $0.localizedDescription)

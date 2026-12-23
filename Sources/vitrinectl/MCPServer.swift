@@ -308,7 +308,7 @@ enum MCPServer {
                           "arch": ["type": "string", "enum": ["arm64", "x64"], "description": "Windows: arm64 (default, fast) or x64 (emulated, slow)"],
                           "image": ["type": "string", "description": "Windows: installer ISO path (default: the newest cached one). macOS: IPSW path or latest"],
                           "locale": ["type": "string", "description": "Windows: Setup language such as zh-TW (default: the ISO's own)"],
-                          "username": ["type": "string", "description": "Guest account (default vitrine), up to 32 characters. Windows and macOS: lowercase letters, digits, - and _, starting with a letter or _, not a built-in account name. Linux: letters, digits, -, _ and ., not starting with -, not only digits, not a user or group of the system itself"],
+                          "username": ["type": "string", "description": "Guest account (default vitrine), up to 32 characters. Windows and macOS: lowercase letters, digits, - and _, starting with a letter or _, not a built-in account name. Linux: letters, digits, -, _ and ., not starting with -, not only digits, not a user or group of the system itself; Ubuntu also refuses names only in capitals"],
                           "cpus": ["type": "integer", "minimum": 1, "maximum": 64],
                           "memory": ["type": "string", "description": "e.g. 8G"],
                           "disk": ["type": "string", "description": "e.g. 80G"],
@@ -642,7 +642,7 @@ enum MCPServer {
                 case .done where agent:
                     return "Set up, with the desktop and Vitrine's agent installed. Once it has booted, \(tools)"
                 case nil where agent:
-                    return "Vitrine's agent is installed, but the guest didn't say whether its desktop is; it may be booting. Call create_status again."
+                    return "Vitrine's agent is installed, but the guest didn't say whether its desktop is; it may be booting. Call create_status again in a minute. If it stays that way, look with screenshot."
                 case .done, nil:
                     break
                 }
