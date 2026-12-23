@@ -514,6 +514,116 @@
         }
       }
     },
+    "Desktop not installed": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップ未インストール"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面未安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面未安裝"
+          }
+        }
+      }
+    },
+    "Installing the desktop…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップをインストール中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装桌面…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安裝桌面…"
+          }
+        }
+      }
+    },
+    "The first boot downloads and installs the desktop. This takes some minutes, and it appears by itself; you don't need to log in.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初回起動時にデスクトップをダウンロードしてインストールします。数分かかり、終わると自動で表示されます。ログインは不要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次启动时会下载并安装桌面，需要几分钟，完成后会自动出现，不需要登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第一次開機時會下載並安裝桌面，需要幾分鐘，完成後會自動出現，不需要登入。"
+          }
+        }
+      }
+    },
+    "The installation stopped. Check the guest's network, log in and run: sudo vitrine-install-desktop": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストールが中断しました。ゲストのネットワークを確認し、ログインして次を実行してください: sudo vitrine-install-desktop"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装已中断。请检查虚拟机的网络，登录后运行：sudo vitrine-install-desktop"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝已中斷。請檢查虛擬機器的網路，登入後執行：sudo vitrine-install-desktop"
+          }
+        }
+      }
+    },
+    "The installation stopped. Debian doesn't try again by itself; create a new virtual machine if you need the desktop.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストールが中断しました。Debian は自動では再試行しません。デスクトップが必要な場合は、新しい仮想マシンを作成してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装已中断。Debian 不会自动重试；如果需要桌面，请新建一台虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝已中斷。Debian 不會自動重試；如果需要桌面，請新建一台虛擬機器。"
+          }
+        }
+      }
+    },
     "“%@” already exists, and Vitrine never replaces a file. Choose another name.": {
       "localizations": {
         "ja": {

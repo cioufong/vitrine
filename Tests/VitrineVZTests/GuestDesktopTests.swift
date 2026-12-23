@@ -132,4 +132,46 @@ final class GuestDesktopTests: XCTestCase {
                                        ssh: { _, _ in XCTFail("asked already"); return "" })
         XCTAssertNil(late)
     }
+
+    // MARK: Following it in the window
+
+    /// What the window shows for these answers of the guest, one after the other; `done` in the end stops the questions.
+    @MainActor private func shown(_ distro: CloudImageInstaller.Distro, _ answers: [GuestDesktop.State?]) async throws -> [GuestDesktop.State?] {
+        var left = answers, shown: [GuestDesktop.State?] = []
+        await (try desktop(distro)).watch(ask: { left.isEmpty ? .done : left.removeFirst() }, pause: { _ in }, report: { shown.append($0) })
+        XCTAssertTrue(left.isEmpty, "stopped asking too early")
+        return shown
+    }
+
+    @MainActor func testShowsTheInstallUntilItIsDone() async throws {
+        let states = try await shown(CloudImageInstaller.ubuntu2604, [nil, .installing, nil, .installing])
+        XCTAssertEqual(states, [.installing, nil])
+    }
+
+    @MainActor func testShowsNothingForAFinishedDesktop() async throws {
+        let states = try await shown(CloudImageInstaller.fedora45, [nil, nil])
+        XCTAssertEqual(states, [])
+    }
+
+    @MainActor func testShowsAStoppedInstallAndItsRepair() async throws {
+        let states = try await shown(CloudImageInstaller.fedora45, [.stopped, .stopped, .installing])
+        XCTAssertEqual(states, [.stopped, .installing, nil])
+    }
+
+    /// Debian reads "stopped" too when the user removed the desktop, and "installing" for some seconds of every start.
+    @MainActor func testDebianShowsAStopOnlyAfterItWasSeenInstalling() async throws {
+        let removed = try await shown(CloudImageInstaller.debian13, [.installing, .stopped])
+        XCTAssertEqual(removed, [.installing, nil])
+        let cut = try await shown(CloudImageInstaller.debian13, Array(repeating: .installing, count: 6) + [.stopped])
+        XCTAssertEqual(cut, [.installing, .stopped, nil])
+    }
+
+    /// SSH may be off, or the password changed in the guest.
+    @MainActor func testStopsAskingAGuestThatNeverAnswers() async throws {
+        var asked = 0, shown: [GuestDesktop.State?] = []
+        await (try desktop(CloudImageInstaller.ubuntu2604)).watch(ask: { asked += 1; return asked == 1 ? .installing : nil }, pause: { _ in },
+                                              report: { shown.append($0) })
+        XCTAssertEqual(asked, 31)
+        XCTAssertEqual(shown, [.installing, nil])
+    }
 }

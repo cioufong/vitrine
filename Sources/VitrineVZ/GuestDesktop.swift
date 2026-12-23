@@ -103,4 +103,43 @@ public struct GuestDesktop: Equatable, Sendable {
         case .ssh: return (try? await ssh(command, 8)).flatMap(Self.state(in:))
         }
     }
+
+    // MARK: Following it in the window
+
+    /// Whether the guest has a script of ours that finishes a stopped install.
+    public var canBeRepaired: Bool { install == .script }
+
+    /// Asks until the desktop is done, or the guest hasn't answered for minutes. `report` gets every change of what
+    /// the user should see: installing, stopped, or nil for nothing.
+    @MainActor
+    public func watch(ask: () async -> State?,
+                      pause: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+                      report: (State?) -> Void) async {
+        var shown: State?
+        var installing = 0, unanswered = 0
+        func show(_ state: State?) {
+            if state != shown { report(state) }
+            shown = state
+        }
+        while !Task.isCancelled {
+            let state = await ask()
+            if Task.isCancelled { return }
+            unanswered = state == nil ? unanswered + 1 : 0
+            switch state {
+            case .done:
+                return show(nil)
+            case .installing:
+                installing += 1
+                show(.installing)
+                await pause(5)
+            case .stopped:
+                // Debian without a desktop: stopped, or removed by the user, when cloud-init is busy only for a moment.
+                show(canBeRepaired || installing > 5 ? .stopped : nil)
+                await pause(15)
+            case nil:
+                if unanswered == 30 { return show(nil) }
+                await pause(10)
+            }
+        }
+    }
 }

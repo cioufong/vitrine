@@ -14,12 +14,14 @@ struct VMStatusBar: View {
     @ObservedObject var controller: VirtualMachineController
     @State private var guestIP: String?
     @State private var cableBusy = false
+    @State private var desktop: GuestDesktop.State?
 
     private var config: VMConfig { controller.config }
 
     var body: some View {
         HStack(spacing: 14) {
             stateItem
+            desktopItem
             agentItem
             if let ip = guestIP, !controller.networkCableDisconnected {
                 Button { copy(ip) } label: { Label(ip, systemImage: "network") }
@@ -48,6 +50,16 @@ struct VMStatusBar: View {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
+        .task(id: agentConnected) {
+            let bundle = bundle
+            guard let install = GuestDesktop(of: bundle, config) else { return }
+            await install.watch(ask: { await Task.detached { await install.state(in: bundle) }.value }, report: { desktop = $0 })
+        }
+    }
+
+    private var agentConnected: Bool {
+        if case .connected = controller.agentConnection { return true }
+        return false
     }
 
     // MARK: Status
@@ -61,6 +73,29 @@ struct VMStatusBar: View {
             } else if let since = controller.runningSince, controller.state == .running {
                 Text(since, style: .timer).monospacedDigit().help("Time since the VM started")
             }
+        }
+    }
+
+    /// The first boot shows a text console with a login prompt for minutes, which looks as if nothing happened.
+    @ViewBuilder private var desktopItem: some View {
+        switch desktop {
+        case .installing:
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.mini)
+                Text("Installing the desktop…")
+            }
+            .fixedSize()
+            .foregroundStyle(.primary)
+            .help("The first boot downloads and installs the desktop. This takes some minutes, and it appears by itself; you don't need to log in.")
+        case .stopped:
+            Label("Desktop not installed", systemImage: "exclamationmark.triangle.fill")
+                .fixedSize()
+                .foregroundStyle(.orange)
+                .help(GuestDesktop(of: bundle, config)?.canBeRepaired == true
+                    ? "The installation stopped. Check the guest's network, log in and run: sudo vitrine-install-desktop"
+                    : "The installation stopped. Debian doesn't try again by itself; create a new virtual machine if you need the desktop.")
+        case .done, nil:
+            EmptyView()
         }
     }
 
