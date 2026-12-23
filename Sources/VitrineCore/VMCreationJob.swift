@@ -5,14 +5,24 @@ import Foundation
 /// create_status can report progress after the server that started it has exited.
 public struct VMCreationJob: Sendable {
     public enum Kind: String, CaseIterable, Sendable {
-        case debian = "debian-13", windows = "windows-11", macOS = "macos"
+        case debian = "debian-13", ubuntu = "ubuntu-26.04", fedora = "fedora-45", windows = "windows-11", macOS = "macos"
+
+        /// The account names a Linux kind takes; nil for the others.
+        public var linuxAccountNames: LinuxAccountNames? {
+            switch self {
+            case .debian: return .debian13
+            case .ubuntu: return .ubuntu2604
+            case .fedora: return .fedora45
+            case .windows, .macOS: return nil
+            }
+        }
     }
 
     public struct Request: Sendable {
         public var name: String
         public var kind: Kind
         public var username = "vitrine"
-        /// Debian: install the Xfce desktop (default) or stay headless.
+        /// Linux: install the Xfce desktop (default) or stay headless.
         public var desktop = true
         /// Windows: x64 (emulated) instead of Arm64.
         public var x64 = false
@@ -23,7 +33,7 @@ public struct VMCreationJob: Sendable {
         public var cpus: Int?
         public var memory: String?
         public var disk: String?
-        /// Boot the new VM right after creating it, so Debian's and Windows' unattended setup and
+        /// Boot the new VM right after creating it, so Linux' and Windows' unattended setup and
         /// macOS's account creation finish without another call.
         public var start = true
 
@@ -57,8 +67,8 @@ public struct VMCreationJob: Sendable {
         s.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"#, options: .regularExpression) != nil
     }
 
-    /// Usernames are written into cloud-init shell commands and autounattend.xml, so only the
-    /// portable POSIX subset; Windows' built-in account names are refused.
+    /// Usernames of Windows and macOS VMs. They are written into autounattend.xml, so only the portable
+    /// POSIX subset; Windows' built-in account names are refused. Linux has `LinuxAccountNames`.
     public static func isValidUsername(_ s: String) -> Bool {
         guard s.range(of: #"^[a-z_][a-z0-9_-]{0,31}$"#, options: .regularExpression) != nil else { return false }
         return !["administrator", "guest", "defaultaccount", "wdagutilityaccount", "root"].contains(s.lowercased())
@@ -86,13 +96,15 @@ public struct VMCreationJob: Sendable {
         guard isValidVMName(r.name) else {
             throw VitrineError.invalidConfig("VM names use letters, digits, '.', '-' and '_' (up to 64, starting with a letter or digit)")
         }
-        guard isValidUsername(r.username) else {
+        if let names = r.kind.linuxAccountNames {
+            try names.check(r.username)
+        } else if !isValidUsername(r.username) {
             throw VitrineError.invalidConfig("usernames use lowercase letters, digits, '-' and '_' (up to 32), and not a built-in account name")
         }
         var args: [String]
         switch r.kind {
-        case .debian:
-            args = ["create-linux", r.name, "--distro", "debian-13"]
+        case .debian, .ubuntu, .fedora:
+            args = ["create-linux", r.name, "--distro", r.kind.rawValue]
             if !r.desktop { args += ["--desktop", "no"] }
         case .windows:
             guard let iso = windowsISO else { throw VitrineError.invalidConfig("no Windows 11 ISO") }

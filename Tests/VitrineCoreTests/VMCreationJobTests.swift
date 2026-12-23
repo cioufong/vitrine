@@ -48,6 +48,42 @@ final class VMCreationJobTests: XCTestCase {
         }
     }
 
+    func testArgumentsNameTheLinuxSystem() throws {
+        let ids: [(VMCreationJob.Kind, String)] = [(.debian, "debian-13"), (.ubuntu, "ubuntu-26.04"), (.fedora, "fedora-45")]
+        for (kind, id) in ids {
+            var r = VMCreationJob.Request(name: "box", kind: kind)
+            let account: [String] = ["--user", "vitrine", "--password-stdin"]
+            let create: [String] = ["create-linux", "box", "--distro", id]
+            XCTAssertEqual(try VMCreationJob.arguments(for: r, windowsISO: nil), create + account)
+            r.desktop = false
+            XCTAssertEqual(try VMCreationJob.arguments(for: r, windowsISO: nil), create + ["--desktop", "no"] + account)
+        }
+    }
+
+    /// Linux VMs take the names the app and the CLI take; the others keep the narrower rule.
+    func testUsernamesFollowTheSystem() throws {
+        func accepts(_ kind: VMCreationJob.Kind, _ name: String) -> Bool {
+            var r = VMCreationJob.Request(name: "box", kind: kind)
+            r.username = name
+            let args = try? VMCreationJob.arguments(for: r, windowsISO: URL(fileURLWithPath: "/tmp/Win11_arm64.iso"))
+            if let args { XCTAssertEqual(Array(args.suffix(3)), ["--user", name, "--password-stdin"]) }
+            return args != nil
+        }
+        let linux: [VMCreationJob.Kind] = [.debian, .ubuntu, .fedora]
+        for name in ["Leo", "john.doe", "1a", "guest", "administrator"] {
+            for kind in linux { XCTAssertTrue(accepts(kind, name), "\(kind) \(name)") }
+            XCTAssertFalse(accepts(.windows, name), name)
+            XCTAssertFalse(accepts(.macOS, name), name)
+        }
+        for name in ["", "-x", "--gui", "a b", "a;b", "$HOME", "a\n", "a\nb", "12", "..", "王小明", "root", "lightdm"] {
+            for kind in linux { XCTAssertFalse(accepts(kind, name), "\(kind) \(name.debugDescription)") }
+        }
+        XCTAssertTrue(accepts(.debian, "wheel"))
+        XCTAssertFalse(accepts(.fedora, "wheel"), "Fedora has that group")
+        XCTAssertFalse(accepts(.ubuntu, "LEO"), "an alias for Ubuntu's sudo")
+        for kind in VMCreationJob.Kind.allCases { XCTAssertTrue(accepts(kind, "vitrine"), "\(kind)") }
+    }
+
     func testArgumentsRejectUnsafeInput() {
         var r = VMCreationJob.Request(name: "deb", kind: .debian)
         r.username = "x; reboot"

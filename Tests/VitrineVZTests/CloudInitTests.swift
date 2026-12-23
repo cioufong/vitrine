@@ -69,6 +69,14 @@ final class CloudInitTests: XCTestCase {
         }
     }
 
+    /// The MCP server offers what the app and the CLI do.
+    func testEveryDistributionCanBeCreatedOverMCP() {
+        let linux = VMCreationJob.Kind.allCases.filter { $0.linuxAccountNames != nil }
+        XCTAssertEqual(linux.map(\.rawValue), CloudImageInstaller.all.map(\.id))
+        XCTAssertEqual(linux.map(\.linuxAccountNames), CloudImageInstaller.all.map(\.accountNames))
+        XCTAssertEqual(CloudImageInstaller.all.map(\.name), CloudImageInstaller.all.map(\.accountNames.system))
+    }
+
     func testAdministratorGroupIsTheDistributions() throws {
         let ubuntu = try user(parse(CloudImageInstaller.userData(options(CloudImageInstaller.ubuntu2604), hostname: "h")))
         XCTAssertEqual(ubuntu["groups"] as? [String], ["sudo", "adm", "audio", "video", "input"])

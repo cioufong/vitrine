@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """End-to-end check of creating a VM through `vitrinectl mcp`.
 
-usage: mcp-create-e2e.py <vitrinectl> <new-vm-name> [debian-13|windows-11|macos] [timeout-minutes] [image]
+usage: mcp-create-e2e.py <vitrinectl> <new-vm-name> [debian-13|ubuntu-26.04|fedora-45|windows-11|macos] [timeout-minutes] [image]
 
-Speaks MCP over stdio: rejects bad requests inline, then create_vm (headless Debian by default),
+Speaks MCP over stdio: rejects bad requests inline, then create_vm (headless Debian by default; the Linux systems are always headless),
 polls create_status until the VM runs, waits for exec to answer, checks the password never reached
 the process list, then shuts the VM down and exercises clone_vm and create/delete_snapshot on the
 clone. The VMs it makes are left in place; delete them with `vitrinectl delete`."""
@@ -11,6 +11,7 @@ import json, subprocess, sys, time
 
 exe, vm = sys.argv[1], sys.argv[2]
 os_kind = sys.argv[3] if len(sys.argv) > 3 else "debian-13"
+LINUX = ("debian-13", "ubuntu-26.04", "fedora-45")
 timeout = 60 * float(sys.argv[4] if len(sys.argv) > 4 else 30)
 image = sys.argv[5] if len(sys.argv) > 5 else None  # installer ISO or IPSW; default: cached/latest
 proc = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -45,13 +46,19 @@ def check(cond, what):
 
 call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "mcp-create-e2e", "version": "1"}})
 proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
-names = {t["name"] for t in call("tools/list")["tools"]}
+tools = {t["name"]: t for t in call("tools/list")["tools"]}
+names = set(tools)
 check({"create_vm", "create_status", "clone_vm", "delete_snapshot"} <= names, "tools/list has the creation tools")
+offered = tools["create_vm"]["inputSchema"]["properties"]["os"]["enum"]
+check(set(LINUX) | {"windows-11", "macos"} == set(offered), "create_vm offers every system")
 
 err, text = tool("create_vm", expect_error=True, name="../x", os="debian-13")
 check(err, "a path-like VM name is refused")
 err, text = tool("create_vm", expect_error=True, name=vm, os="debian-13", username="x; reboot")
 check(err, "a shell-unsafe username is refused")
+for system in LINUX:
+    err, text = tool("create_vm", expect_error=True, name=vm, os=system, username="-x")
+    check(err, f"a username that looks like an option is refused for {system}")
 err, text = tool("create_vm", expect_error=True, name=vm, os="debian-13", memory="lots")
 check(err, "a bad memory size is refused before anything starts")
 _, text = tool("create_status", name=vm)
@@ -59,7 +66,7 @@ check(json.loads(text)["state"] == "unknown", "create_status knows no job yet")
 
 start = time.time()
 args = {"name": vm, "os": os_kind}
-if os_kind == "debian-13":
+if os_kind in LINUX:
     args["desktop"] = False
 if image:
     args["image"] = image

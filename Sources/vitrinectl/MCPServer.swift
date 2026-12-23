@@ -210,7 +210,7 @@ enum MCPServer {
 
     static let instructions = """
     Vitrine runs macOS, Linux and Windows virtual machines on this Mac. Start with list_vms. \
-    create_vm installs a new Debian 13, Windows 11 or macOS VM unattended (with a guest account \
+    create_vm installs a new Debian 13, Ubuntu 26.04, Fedora 45, Windows 11 or macOS VM unattended (with a guest account \
     whose password Vitrine keeps) and boots it; follow it with create_status. \
     Look at a guest with screenshot, then click (coordinates are pixels of the last screenshot), \
     type_text and press_keys; these act as a USB keyboard and mouse, so they also work at login \
@@ -296,19 +296,19 @@ enum MCPServer {
     static let tools: [Tool] = [
         Tool(name: "create_vm", title: "Create VM",
              description: """
-             Creates a VM and installs its OS unattended, in the background: Debian 13 (Xfce desktop, or headless with desktop=false; a few \
-             minutes), Windows 11 (Arm64 by default, from a cached or given ISO; about 20 minutes, x64 emulated about 2 hours) or macOS \
+             Creates a VM and installs its OS unattended, in the background: Debian 13, Ubuntu 26.04 LTS or Fedora 45 (Xfce \
+             desktop, downloaded on the first boot, or headless with desktop=false; some minutes; Ubuntu and Fedora come without a web browser), Windows 11 (Arm64 by default, from a cached or given ISO; about 20 minutes, x64 emulated about 2 hours) or macOS \
              (the latest IPSW this Mac supports; needs a macOS 27 host). A guest account is created with a random password that Vitrine \
              keeps for exec, push_file and pull_file; it is never shown. With start=true (default) the VM boots as soon as it is created \
              and finishes setup by itself. Returns at once; poll create_status.
              """,
              properties: ["name": ["type": "string", "description": "New VM name (letters, digits, . - _)"],
                           "os": ["type": "string", "enum": VMCreationJob.Kind.allCases.map(\.rawValue)],
-                          "desktop": ["type": "boolean", "description": "Debian: Xfce desktop (default true)"],
+                          "desktop": ["type": "boolean", "description": "Linux: Xfce desktop (default true)"],
                           "arch": ["type": "string", "enum": ["arm64", "x64"], "description": "Windows: arm64 (default, fast) or x64 (emulated, slow)"],
                           "image": ["type": "string", "description": "Windows: installer ISO path (default: the newest cached one). macOS: IPSW path or latest"],
                           "locale": ["type": "string", "description": "Windows: Setup language such as zh-TW (default: the ISO's own)"],
-                          "username": ["type": "string", "description": "Guest account (default vitrine): lowercase letters, digits, - and _, up to 32, not a built-in account name"],
+                          "username": ["type": "string", "description": "Guest account (default vitrine): lowercase letters, digits, - and _, up to 32, not a built-in account name. Linux also takes capitals and ."],
                           "cpus": ["type": "integer", "minimum": 1, "maximum": 64],
                           "memory": ["type": "string", "description": "e.g. 8G"],
                           "disk": ["type": "string", "description": "e.g. 80G"],
@@ -586,14 +586,19 @@ enum MCPServer {
         if status.state == .failed {
             throw VitrineError.backend("creating \(name) failed:\n" + status.log.joined(separator: "\n"))
         }
-        let how: String
-        switch kind {
-        case .debian: how = "Debian's cloud image downloads (cached after the first time)\(r.desktop ? " and Xfce installs on first boot" : ""): a few minutes"
-        case .windows: how = r.x64 ? "Windows 11 x64 setup is emulated and takes about two hours" : "Windows 11 setup takes about 20 minutes and restarts by itself"
-        case .macOS: how = "macOS downloads its restore image if needed and installs in about 10 minutes"
-        }
-        return "creating \(name) (\(kind.rawValue), account \(r.username)). \(how). Poll create_status; " +
+        return "creating \(name) (\(kind.rawValue), account \(r.username)). \(installNote(r)). Poll create_status; " +
             (r.start ? "the VM boots by itself once it is created." : "then start it with start_vm.")
+    }
+
+    /// What happens after create_vm, and how long it takes.
+    static func installNote(_ r: VMCreationJob.Request) -> String {
+        switch r.kind {
+        case .debian, .ubuntu, .fedora:
+            let image = "The system's cloud image downloads (cached after the first time)"
+            return r.desktop ? "\(image) and Xfce is downloaded and installed on the first boot: some minutes" : "\(image): a few minutes"
+        case .windows: return r.x64 ? "Windows 11 x64 setup is emulated and takes about two hours" : "Windows 11 setup takes about 20 minutes and restarts by itself"
+        case .macOS: return "macOS downloads its restore image if needed and installs in about 10 minutes"
+        }
     }
 
     static func creationStatus(_ name: String) throws -> String {

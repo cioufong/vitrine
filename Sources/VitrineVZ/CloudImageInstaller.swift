@@ -36,11 +36,8 @@ public enum CloudImageInstaller {
         public var retinaTextDPI = 96
         /// Whether Xfce is told to shut down when Vitrine presses the power button. Debian's never was.
         public var powerButtonShutsDown = true
-        /// Whether sudo takes a user name in capitals for an alias, which leaves that user without rights.
-        public var sudoReadsCapitalsAsAlias = false
-        /// Users and groups of the image and the desktop, separated by spaces. An account can't have their
-        /// names: useradd or the desktop's packages would fail.
-        public var systemNames: String
+        /// The names an account can have.
+        public var accountNames: LinuxAccountNames
     }
 
     /// Who installs `desktopPackages`.
@@ -53,7 +50,7 @@ public enum CloudImageInstaller {
     }
 
     public static let debian13 = Distro(
-        id: "debian-13", name: "Debian 13 “Trixie” (Xfce)",
+        id: "debian-13", name: LinuxAccountNames.debian13.system,
         url: URL(string: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-arm64.tar.xz")!,
         rawMember: "disk.raw",
         checksums: URL(string: "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS")!,
@@ -61,15 +58,10 @@ public enum CloudImageInstaller {
         desktopPackages: ["task-xfce-desktop", "lightdm", "spice-vdagent", "xserver-xorg-video-fbdev", "fonts-noto-cjk"],
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"],
         retinaTextDPI: 192, powerButtonShutsDown: false,
-        systemNames: """
-            root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc _apt nobody systemd-network \
-            systemd-timesync dhcpcd uuidd messagebus tcpdump systemd-resolve sshd polkitd adm tty disk kmem dialout fax voice \
-            cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users nogroup systemd-journal \
-            input sgx clock kvm render _ssh lightdm
-            """)
+        accountNames: .debian13)
 
     public static let ubuntu2604 = Distro(
-        id: "ubuntu-26.04", name: "Ubuntu 26.04 LTS (Xfce)",
+        id: "ubuntu-26.04", name: LinuxAccountNames.ubuntu2604.system,
         url: URL(string: "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-arm64.img")!,
         checksums: URL(string: "https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS")!,
         checksum: .sha256,
@@ -103,17 +95,10 @@ public enum CloudImageInstaller {
             "netplan apply || true",
         ]),
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"],
-        sudoReadsCapitalsAsAlias: true,
-        systemNames: """
-            root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc _apt nobody systemd-network \
-            dhcpcd messagebus syslog systemd-resolve _chrony uuidd sshd tcpdump landscape fwupd-refresh polkitd adm tty disk \
-            kmem dialout fax voice cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users \
-            nogroup systemd-journal crontab input sgx clock kvm render lxd _ssh rdma admin netdev lightdm \
-            rtkit dnsmasq avahi usbmux saned scanner pipewire cups-browsed colord hplip ssl-cert bluetooth lpadmin
-            """)
+        accountNames: .ubuntu2604)
 
     public static let fedora45 = Distro(
-        id: "fedora-45", name: "Fedora 45 (Xfce)",
+        id: "fedora-45", name: LinuxAccountNames.fedora45.system,
         url: URL(string: "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2")!,
         checksums: URL(string: "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-45-1.4-aarch64-CHECKSUM")!,
         checksum: .sha256,
@@ -131,12 +116,7 @@ public enum CloudImageInstaller {
             "dnf -y --exclude=initial-setup-gui,abrt-desktop,dnfdragora-updater install $packages",
         ]),
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable --force lightdm"],
-        systemNames: """
-            root bin daemon adm lp sync shutdown halt mail operator games ftp nobody dbus tss systemd-oom systemd-coredump \
-            systemd-timesync systemd-network systemd-resolve unbound sssd dhcpcd sshd chrony sys tty disk mem kmem wheel cdrom \
-            man dialout floppy utmp tape kvm video lock audio users clock input render sgx empower systemd-journal printadmin polkitd rtkit \
-            openvpn nm-openvpn nm-openconnect pcscd wsdd geoclue pipewire usbmuxd rdma dip utempter lightdm
-            """)
+        accountNames: .fedora45)
 
     public static let all = [debian13, ubuntu2604, fedora45]
 
@@ -186,24 +166,7 @@ public enum CloudImageInstaller {
     /// Linux can't have these accounts: useradd would refuse them on the first boot, where nobody sees it,
     /// and leave a VM without any account.
     static func validateAccount(_ o: Options) throws {
-        let name = o.username
-        let shown = "the account name \(name.debugDescription)"
-        let allowed = name.range(of: #"^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31}\z"#, options: .regularExpression) != nil
-        // Only digits would be taken for a user's number.
-        let number = name.range(of: #"^[0-9]+\z"#, options: .regularExpression) != nil
-        guard allowed, !number, name != ".", name != ".." else {
-            throw VitrineError.invalidConfig("\(shown) can't be used in Linux; use letters without accents, digits, '-', '_' and '.' (up to 32, not starting with '-' and not only digits)")
-        }
-        // "ALL" in sudo's settings is everybody.
-        var taken: Set<String> = ["ALL"]
-        for used in o.distro.systemNames.split(separator: " ") { taken.insert(String(used)) }
-        guard !taken.contains(name) else {
-            throw VitrineError.invalidConfig("\(shown) can't be used: \(o.distro.name) has a user or group of that name itself")
-        }
-        let capitals = name.range(of: #"^[A-Z][A-Z0-9_]*\z"#, options: .regularExpression) != nil
-        guard !(capitals && o.distro.sudoReadsCapitalsAsAlias) else {
-            throw VitrineError.invalidConfig("\(shown) can't be used: in \(o.distro.name) a name only in capitals can't become an administrator; add a small letter")
-        }
+        try o.distro.accountNames.check(o.username)
         guard !o.fullName.unicodeScalars.contains(where: isRefusedInFullName) else {
             throw VitrineError.invalidConfig("the full name can't contain ':', line breaks or other control characters in Linux")
         }
