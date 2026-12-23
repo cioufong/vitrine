@@ -1,6 +1,7 @@
 package x11
 
 import (
+	"encoding/binary"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,47 @@ func parseXftDPI(resources string) float64 {
 			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 				return f
 			}
+		}
+	}
+	return 0
+}
+
+// xsettingsInt finds an integer in a _XSETTINGS_SETTINGS property (0 if it is
+// absent or the data is damaged). Format: byte order, 3 unused, serial, count;
+// then per setting type, 1 unused, name length, name, serial, value, with names
+// and strings padded to 4 bytes.
+func xsettingsInt(data []byte, name string) int32 {
+	if len(data) < 12 {
+		return 0
+	}
+	var order binary.ByteOrder = binary.LittleEndian
+	if data[0] == 1 {
+		order = binary.BigEndian
+	}
+	padded := func(n uint64) uint64 { return (n + 3) &^ 3 }
+	size := uint64(len(data))
+	at := uint64(12)
+	for i := order.Uint32(data[8:]); i > 0; i-- {
+		if at+4 > size {
+			return 0
+		}
+		kind, length := data[at], uint64(order.Uint16(data[at+2:]))
+		value := at + 4 + padded(length) + 4
+		if value+4 > size {
+			return 0
+		}
+		switch kind {
+		case 0: // integer
+			if string(data[at+4:at+4+length]) == name {
+				return int32(order.Uint32(data[value:]))
+			}
+			at = value + 4
+		case 1: // string
+			at = value + 4 + padded(uint64(order.Uint32(data[value:])))
+		case 2: // color
+			at = value + 8
+		default:
+			return 0
 		}
 	}
 	return 0

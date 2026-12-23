@@ -1,6 +1,7 @@
 package x11
 
 import (
+	"encoding/binary"
 	"testing"
 
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
@@ -13,6 +14,48 @@ func TestParseXftDPI(t *testing.T) {
 	}
 	if got := parseXftDPI("Xft.hinting: 1"); got != 0 {
 		t.Fatalf("absent: %v", got)
+	}
+}
+
+func TestXSettingsInt(t *testing.T) {
+	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+		first := byte(0)
+		if order == binary.AppendByteOrder(binary.BigEndian) {
+			first = 1
+		}
+		data := order.AppendUint32([]byte{first, 0, 0, 0}, 7)
+		data = order.AppendUint32(data, 4)
+		setting := func(kind byte, name string) {
+			data = order.AppendUint16(append(data, kind, 0), uint16(len(name)))
+			data = append(data, name...)
+			for len(data)%4 != 0 {
+				data = append(data, 0)
+			}
+			data = order.AppendUint32(data, 1)
+		}
+		setting(1, "Net/ThemeName")
+		data = append(order.AppendUint32(data, 5), "Grey!\x00\x00\x00"...)
+		setting(2, "Some/Color")
+		data = append(data, 1, 2, 3, 4, 5, 6, 7, 8)
+		setting(0, "Xft/DPI")
+		data = order.AppendUint32(data, 98304)
+		setting(0, "Gdk/WindowScalingFactor")
+		data = order.AppendUint32(data, 2)
+
+		if got := xsettingsInt(data, "Gdk/WindowScalingFactor"); got != 2 {
+			t.Errorf("scaling %d", got)
+		}
+		if got := xsettingsInt(data, "Xft/DPI"); got != 98304 {
+			t.Errorf("dpi %d", got)
+		}
+		if got := xsettingsInt(data, "Net/ThemeName"); got != 0 {
+			t.Errorf("a string is no integer: %d", got)
+		}
+		for n := range data {
+			if got := xsettingsInt(data[:n], "Gdk/WindowScalingFactor"); got != 0 {
+				t.Errorf("cut at %d: %d", n, got)
+			}
+		}
 	}
 }
 

@@ -176,7 +176,7 @@ Flags: `--unix PATH`, `--tcp ADDR`, `--serial PATH`, `--port N` (vsock),
 - 24/32-bit TrueColor root visual (the default everywhere).
 - RandR 1.2+ for following the host display size (the `xrandr` binary is only
   needed for the fallback path).
-- HiDPI: if `Xft.dpi` ≥ 192 the agent reports scale 2 and points = pixels / 2;
+- HiDPI: if Xfce's window scaling is 2× or `Xft.dpi` ≥ 192 the agent reports scale 2 and points = pixels / 2;
   override with `--scale`.
 - With a compositing window manager everything still works because the whole
   root is captured, but disabling compositing reduces damage traffic.
