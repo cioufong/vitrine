@@ -21,7 +21,7 @@ Only Debian 13 can be installed without an installer. Ubuntu and Fedora are what
   - `https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2`, with `Fedora-Cloud-45-1.4-aarch64-CHECKSUM` next to it (lines like `SHA256 (file) = digest`). Fixed file.
 - **Checksums**: SHA-256 for these two, SHA-512 for Debian as before; on every use, cached copy included; a wrong file is deleted and never used. The signatures on the lists aren't checked, as with Debian.
 - **Format**: both are qcow2 version 3, 64 KiB clusters, zlib. Vitrine converts them to a sparse raw image itself, so QEMU isn't needed. The converter takes only what it knows: no backing file, no encryption, no external data file, no unknown incompatible feature, zlib only. Everything read from the file is checked against its size before use.
-- **First boot**: the differences between the distributions (package names and tool, administrator group, display manager and its configuration, SELinux) belong to the distribution's definition, not to conditions spread over the code. Debian's user-data stays byte for byte what it is.
+- **First boot**: the differences between the distributions (package names and tool, administrator group, display manager and its configuration, SELinux) belong to the distribution's definition, not to conditions spread over the code. Debian's user-data stays byte for byte what it is. (Superseded: new Debian VMs get the text size and power button fixes; existing VMs keep their settings.)
 - **Defaults**: 4 GB of memory and a 32 GB disk, as for Debian.
 - **Headless** (`--desktop no`) works for both.
 

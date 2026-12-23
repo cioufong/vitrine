@@ -16,9 +16,10 @@ Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, with other wor
 from nothing and left alone until it was done. Account `John.Doe`; in Fedora and Debian also a full name with Chinese, quotes, `$HOME` and
 backslashes.
 
-- Commits: the undisturbed Ubuntu was created with ac642ca, through MCP; the undisturbed Fedora with c680333, with `vitrinectl`; Debian and
-  the runs that were cut or had no network with 0b1fd47. Between ac642ca and c680333 one line of the script changed (the group of the
-  Xfce settings), between c680333 and 0b1fd47 only Debian's settings.
+- The branch changed during the round. Its commits aren't named here because it is merged as one. The undisturbed Ubuntu was created through
+  MCP with the script as it was before its last fix, which changed one line (the group of the Xfce settings); the undisturbed Fedora with
+  `vitrinectl` right after that fix; Debian and the runs that were cut or had no network once Debian's text size and power button were
+  fixed too, which changed only Debian's settings.
 - `vitrinectl` can't set a Retina display while creating, and Debian's cached image was older than the published list. For
   Retina, for Debian and for the unreachable mirrors a separate build had a temporary patch of the installer (pixels per inch, no
   checksum for the cached image, mirrors pointed at 127.0.0.1). It was not committed.
@@ -49,7 +50,7 @@ Debian's text was four times too large on Retina displays in VMs made with 0.4.2
 newly created VMs only. Existing Debian VMs keep their settings; with the old text size (192 dpi, set by hand in the new VM) the agent
 still reports scale 2.
 
-Checked afterwards (18db71d and 8df3472, through `vitrinectl mcp`, two VMs at a time):
+Checked afterwards (once `create_status` told the desktop's state and the agent the right window names, through `vitrinectl mcp`, two VMs at a time):
 
 - MCP's `create_status`, polled every one to two seconds, in Ubuntu and Fedora: `installing` from the first SSH login on and `done` at the end, nothing
   else in between; after a restart no answer first, then `done`; mirrors out of reach and (Ubuntu) a power cut among the packages: `stopped`, then
@@ -64,12 +65,12 @@ Checked afterwards (18db71d and 8df3472, through `vitrinectl mcp`, two VMs at a 
 - `create_status` says "done" for a Debian desktop from the guest's packages and `/etc/fstab`. That was only tested with stand-ins, not in a
   real Debian guest.
 
-| Suite | Commit | Result |
+| Suite | State | Result |
 |---|---|---|
-| `swift test --no-parallel` | 7beaaed | 1024 passed, 0 failed, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
-| `go test`, `go vet` (guest agents) | 7beaaed | 10 packages ok |
+| `swift test --no-parallel` | the branch's final code | 1036 passed, 0 failed, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
+| `go test`, `go vet` (Linux and Windows guest agents) | the same, with the fix of the window names | 10 packages ok |
 
-**In the app's window** (test build of 7beaaed, Fedora):
+**In the app's window** (test build from before the fix of the window names, Fedora):
 
 - Assistant: all seven choices fit, the buttons stay visible at the smallest height (488 pt), the suggested name and the memory follow the
   choice, and a name typed by hand is kept.
