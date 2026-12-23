@@ -4,7 +4,8 @@ import IOKit.pwr_mgt
 /// Settings shared by the app and `vitrinectl` (one defaults domain, so both honour them).
 public enum VitrinePreferences {
     public static let suiteName = "io.github.cioufong.vitrine"
-    static var defaults: UserDefaults { UserDefaults(suiteName: suiteName) ?? .standard }
+    /// Tests put a store of their own here.
+    nonisolated(unsafe) static var defaults = UserDefaults(suiteName: suiteName) ?? .standard
 
     /// Keep the Mac from idle-sleeping while any VM runs (the display may still sleep). On by
     /// default: a sleeping host freezes guests mid-work and drops their network connections.

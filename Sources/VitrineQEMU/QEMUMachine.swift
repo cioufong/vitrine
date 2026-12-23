@@ -87,6 +87,10 @@ public final class QEMUMachine: @unchecked Sendable {
         public var workingDirectory: URL?
     }
 
+    static func missing3DRuntime(for vm: String) -> String {
+        "the 3D runtime \(Runtime3D.version) isn't installed — turn 3D acceleration off and on again in Configuration ▸ Hardware ▸ Graphics, or run `vitrinectl set \"\(vm)\" --3d on`, to download it (or set VITRINE_QEMU3D_PREFIX)"
+    }
+
     /// `logDirectory`: the VM's folder, for the 3D runtime's own logs.
     public static func launchPlan(config: VMConfig, env: QEMUEnvironment, runtime: Runtime3D?,
                                   base: [String: String], logDirectory: URL? = nil) throws -> LaunchPlan {
@@ -96,7 +100,7 @@ public final class QEMUMachine: @unchecked Sendable {
         guard let runtime else {
             // The switch already shows on (e.g. a new Mac, or an app update that needs a newer runtime):
             // turning it off and on, or `set --3d on` (which installs even when 3D is on), downloads it.
-            throw VitrineError.unsupported("the 3D runtime \(Runtime3D.version) isn't installed — turn 3D acceleration off and on again in Configuration ▸ Graphics, or run `vitrinectl set \"\(config.name)\" --3d on`, to download it (or set VITRINE_QEMU3D_PREFIX)")
+            throw VitrineError.unsupported(missing3DRuntime(for: config.name))
         }
         return LaunchPlan(executable: runtime.qemu,
                           environment: runtime.processEnvironment(guest: config.guestOS, base: base, logDirectory: logDirectory),

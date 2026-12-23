@@ -16,7 +16,7 @@ become CoreBluetooth connections, GATT reads, writes and notifications are relay
 Classic Bluetooth (BR/EDR: audio, keyboards over HID, serial ports) isn't possible this way,
 because CoreBluetooth only speaks LE. To use a classic device, or an LE device with features
 CoreBluetooth hides, pass a USB Bluetooth dongle through to a QEMU VM instead (Configuration ▸
-USB & Bluetooth).
+Hardware ▸ USB & Bluetooth).
 
 ## Using it
 

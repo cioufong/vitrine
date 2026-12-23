@@ -69,7 +69,18 @@ public struct VMBundle: Sendable, Hashable {
     /// Present while the VM is being created (files copied, macOS installing). Its creator holds
     /// the lock meanwhile; with nobody holding it, the creation was interrupted.
     public var installingMarkerURL: URL { url.appendingPathComponent(".installing") }
-    public var isInstalling: Bool { FileManager.default.fileExists(atPath: installingMarkerURL.path) }
+    /// An empty folder counts too, see `isEmpty`.
+    public var isInstalling: Bool { hasInstallingMarker || isEmpty }
+
+    private var hasInstallingMarker: Bool { FileManager.default.fileExists(atPath: installingMarkerURL.path) }
+
+    /// Nothing is there yet but the lock: the creator is about to write the marker or the settings, or it
+    /// died before that, or in `abandonCreation` after deleting the marker.
+    private var isEmpty: Bool {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: configURL.path), let names = try? fm.contentsOfDirectory(atPath: url.path) else { return false }
+        return Set(names).isSubset(of: [lockURL.lastPathComponent, logURL.lastPathComponent])
+    }
 
     /// Whether the VM is suspended: a saved state from either backend is waiting to be resumed.
     public var hasSavedState: Bool {
@@ -114,9 +125,14 @@ public struct VMBundle: Sendable, Hashable {
         do { data = try Data(contentsOf: configURL) } catch {
             throw VitrineError.fileNotFound(configURL.path)
         }
+        return try config(from: data)
+    }
+
+    /// The config in `data`, the contents of a config.json. Messages say `source` instead of where the bundle has it.
+    func config(from data: Data, source: String? = nil) throws -> VMConfig {
         let config: VMConfig
         do { config = try JSONDecoder().decode(VMConfig.self, from: data) } catch {
-            throw VitrineError.invalidConfig("\(Self.describe(error)) in \(configURL.path)")
+            throw VitrineError.invalidConfig("\(Self.describe(error)) in \(source ?? configURL.path)")
         }
         if config.version > VMConfig.currentVersion {
             throw VitrineError.unsupported("config version \(config.version) is newer than this Vitrine build")
@@ -179,15 +195,28 @@ public struct VMBundle: Sendable, Hashable {
 
     /// Deletes a bundle whose creation failed in this process (its creator still holds the lock).
     public func abandonCreation() {
-        try? FileManager.default.removeItemForcibly(at: url) // may hold files copied off read-only media
+        let fm = FileManager.default
+        fm.makeWritable(url) // may hold files copied off read-only media
+        // The marker last: if this is cut short or a file can't be deleted, the rest stays hidden.
+        do {
+            for name in try fm.contentsOfDirectory(atPath: url.path) where ![installingMarkerURL, lockURL].map(\.lastPathComponent).contains(name) {
+                try fm.removeItem(at: url.appendingPathComponent(name))
+            }
+            try fm.removeItem(at: url)
+        } catch {}
         releaseRunLock()
     }
 
     /// Moves a bundle whose creation was interrupted (marker present, nobody holding the lock) to
     /// the Trash, so it can still be recovered. Nil when it isn't one; throws while its creator runs.
+    /// An empty folder only once it is 10 minutes old: until then its creator may be about to lock it.
     @discardableResult
     public func trashAbandonedCreation() throws -> URL? {
-        try withExclusiveLock {
+        if !hasInstallingMarker {
+            var info = stat()
+            guard isEmpty, lstat(url.path, &info) == 0, info.st_mtimespec.tv_sec < time(nil) - 600 else { return nil }
+        }
+        return try withExclusiveLock {
             guard isInstalling else { return nil } // re-checked under the lock
             return try trashWhileLocked() // as deleteSafely(trash: true)
         }
@@ -280,7 +309,8 @@ public struct VMBundle: Sendable, Hashable {
             appendToLog("could not undo an interrupted snapshot restore: \(error.localizedDescription)")
         }
         if effectiveRole != .operation {
-            if isInstalling {
+            // The marker alone: a folder that is still empty has no settings to start with anyway.
+            if hasInstallingMarker {
                 close(fd)
                 throw VitrineError.backend("VM \(name) was never finished being created (its creation was interrupted); remove it and create it again")
             }

@@ -8,6 +8,79 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Backup and restore round (2026-12-23)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, Homebrew QEMU 11.2.0, with other builds running on
+the Mac. `vitrinectl`, release build of 6b3e0d6 (branch `feat/vm-backup-export`), throwaway library, one VM at a time.
+Guest: the Debian 13 arm64 spike image imported onto the QEMU backend, 4 vCPU, 4 GB, agent 0.5.0, in a Weston session with
+Xwayland. In it: 4 × 100 MB of random data, a 2 GB sparse file and 4,001 small files, with their SHA-256. The 25.8 GB disk takes
+2.95 GB on the Mac. Sizes are decimal.
+
+The guest was prepared by hand before the export, so not everything below is what a plain import gives:
+
+- The image's network settings (netplan, written by cloud-init) matched the adapter by its MAC address. They were changed
+  to match the interface name. **A guest whose network settings name its MAC address has no network after a restore with
+  a new identity, until those settings are changed in the guest.** That follows from how netplan works; a restore with
+  the image's own settings was not run. The restore says so in its notes (since 53a6e6c, where the text was seen).
+- In the VM's `config.json`, `backend: qemu` and the image's old MAC address were set by hand (the import had chosen
+  Virtualization.framework and a new address).
+- The file with the guest account's password was put into the VM's package by hand; Vitrine writes one only for the guests
+  it installs itself.
+
+| Check | Result |
+|---|---|
+| Export with a password | PASS: 10.3 s, 1.44 GB |
+| Export without one, the VM started again at once | PASS: 6.5 s, 1.43 GB. The VM ran 0.7 s after the export began, while it was still writing. The disk restored from that backup is bit for bit the disk before the export; the original's had changed since |
+| Restore next to the original | PASS: 4.2 s. Named `lin-2`, new id and MAC address. With the network settings prepared as above, it boots, SSH after 12 s, the agent connects, `vitrinectl exec` works, all 4,006 checksums are right, the forced `e2fsck` at its first boot finds nothing to repair |
+| Restore after the original was deleted (from the backup with a password) | PASS: 7.8 s. Same name, id and MAC address; disk and firmware variables bit for bit the same, the file with the guest account's password (put there by hand) is back. Boots, agent, checksums and `e2fsck` as above |
+| Space of the restored disk | PASS: 2.93 GB, the original 2.95 GB (blocks of zeros are left out) |
+| What isn't taken over | PASS: the shared folder and a port forward on 0.0.0.0 are left out and named; the forward on 127.0.0.1 and clipboard sharing stay and are pointed out |
+| One bit flipped in the middle; cut at 90 % (each with and without a password) | PASS: all four refused with a reason, exit 1, and the library stayed empty |
+| Wrong password; no password | PASS: both refused with a reason, exit 1. That the library stays empty was checked again with the release build of 53a6e6c and the backup of a VM that has a 5 MB disk and never boots |
+| Export onto an existing file | PASS: refused |
+| Backup over 4 GB to a FAT32 disk image (4 disks of 1.2 GB random data) | PASS: stops at the format's limit after 11 s with "can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT"; nothing is left on it |
+| The same to an ExFAT disk image, and restored from it | PASS: 4.83 GB in 15.9 s, restored in 8.4 s, all disks bit for bit the same. macOS adds its small `._` file next to the backup there |
+| `scripts/tests/backup-cli.sh` | PASS |
+| Swift test suites | At 075840b, after the last changes: 934 tests run one after another, 0 failures, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
+
+**Not tested**:
+
+- With a real VM: an export without clones (the VMs not on APFS, or 5 GB or less free), where the VM stays locked until the
+  file is written; and cancelling an export or a restore. `scripts/tests/backup-cli.sh` and the unit tests do both with
+  small disks and no guest.
+- macOS guests: no installer (IPSW) on this Mac.
+- Guests on Virtualization.framework, and x86_64 guests.
+- macOS 14 and 15 as the host, and restoring on a different Mac.
+- Backups on network shares and in iCloud Drive.
+- The app's sheets with these VMs: this round used the command line.
+
+### Windows 11 on Arm
+
+Same Mac, QEMU 11.2.0, swtpm 0.10.2. Two scratch VMs, one after the other, from the zh-TW Windows 11 ISO, build 26300.9457, installed with `create-windows`, agent 0.5.0, 4 vCPU, 64 GB disk:
+the first with 8 GB of memory (`vitrinectl` of 1f3ca0b), the second with 4 GB (379156a). In each: one random file (300 MB, 50 MB), 400 small files with Chinese names and an empty one, with their SHA-256, and an
+RSA key in the Microsoft Platform Crypto Provider. Shut down from Windows. A restored VM is compared with a normal boot before the export.
+
+For the restore next to the original the Mac had too little room for two disks and a backup. So the second VM was made smaller (most Store apps, Edge and the recovery image removed, Windows Update off, page file limited to 1 GB), and the original's disk image was
+deleted after the export, with the rest of its package left in place. Before the first boot it was put back by hand as an APFS clone of the restored disk; its SHA-256 is that of the disk that was exported.
+
+| Check | Result |
+|---|---|
+| Export with a password | PASS: 56 s, 13.15 GB from a disk that takes 14.52 GB (probably because Windows had compressed its system files itself, CompactOS; not measured); the original's files are unchanged. The smaller VM: 43 s, 8.59 GB from 9.85 GB |
+| Restore after the original was deleted | PASS: 42 s. Same name, id and MAC address; disk, firmware variables, TPM state and configuration bit for bit the same. The disk takes 14.44 GB |
+| First boot of that VM | PASS: the agent connects after 24 s, as before the export; all 402 files are right, `chkdsk C: /scan` finds nothing, the event log has no new kind of error, network and HTTPS work, MachineGuid is the same |
+| Restore next to the original | PASS: 30 s. New id and MAC address, and a note says so; disk, firmware variables and TPM state bit for bit the same. The rest of the original's package wasn't changed |
+| First boot of the VM with the new identity | PASS: agent after 31 s, all 402 files right, `chkdsk` clean, no new kind of error. The network works at once with the new MAC address (DHCP); Windows sees no new adapter and no new network. Computer name and MachineGuid stay those of the original |
+| Original and restored VM at the same time | PASS: both agents connect, each VM has its own files, HTTPS works in both, no address conflict. Both have 10.0.2.15, because each has a NAT network of its own |
+| TPM | PASS: the key made before the export opens and gives the same signature in both restored VMs, also with the new identity and while the original runs. `Get-Tpm` fails with 0x80284001 and the TPM driver logs event 15, as before the export (see the 0.4.2 round) |
+| Wrong password | PASS: refused, exit 1, no VM |
+
+**Not tested** with Windows:
+
+- Original and restored VM on one network (named or bridged). They have the same computer name there, until one is renamed in Windows.
+- An activated Windows (these never were), so also not whether a new identity costs the activation; and BitLocker (off).
+- Secure Boot: Arm guests have none. x64 guests weren't tried.
+- A backup without a password, and starting the VM while the export is still writing (both done with Linux).
+
 ## 0.4.2 round (2026-12-22)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. The only change since 0.4.1 is #46 (windows of VMs that

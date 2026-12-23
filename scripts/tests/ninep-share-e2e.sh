@@ -10,6 +10,7 @@ ISO=$(e2e_iso "alpine/alpine-virt-*-$ARCH.iso")
 [ -n "$ISO" ] || { echo "SKIP: no cached Alpine ISO (run scripts/smoke-qemu.sh once)"; exit 0; }
 e2e_setup ninep
 SHARE=$(mktemp -d)
+e2e_check_folder "$SHARE"
 E2E_CLEANUP="$SHARE"
 echo "hello from the mac $RANDOM" > "$SHARE/host.txt"
 "$BIN" create-linux ninep --iso "$ISO" --backend qemu --arch "$ARCH" --cpus 2 --memory 2G --disk 1G >/dev/null

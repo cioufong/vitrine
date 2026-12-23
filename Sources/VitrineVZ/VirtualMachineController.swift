@@ -129,6 +129,15 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     }
     private struct StoppedWhileStarting: Error {}
     private var starting: StartAttempt?
+    /// Whether the run lock was taken by this controller's run. The process holds it for others too: an export
+    /// or a snapshot of the VM once it is shut down.
+    private var ownsRunLock = false
+    /// How many runs there have been, with the one that goes on.
+    private(set) var runs = 0
+    private func releaseRunLock() {
+        if ownsRunLock { bundle.releaseRunLock() }
+        ownsRunLock = false
+    }
 
     /// Ends a run, or leaves that to the `start` still under way.
     private func whenStarted(_ end: @escaping () -> Void) {
@@ -141,10 +150,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         lastError = nil
         config = try bundle.loadConfig()
         try bundle.acquireRunLock()
+        ownsRunLock = true
+        runs += 1
         do {
             try beginDisposableRunIfNeeded()
         } catch {
-            bundle.releaseRunLock()
+            releaseRunLock()
             throw error
         }
         let attempt = StartAttempt()
@@ -511,11 +522,13 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             state = .suspending
             let unplugged: [USBAttachment]
             do { unplugged = try await unplugAllUSB() } catch {
-                await recoverFromAbortedSuspend(error, wasPaused: wasPaused)
+                await recoverFromAbortedSuspend(error, of: q, wasPaused: wasPaused)
                 throw error
             }
             do {
                 try await q.suspend()
+                // Forced off meanwhile: `forceStop` has ended the run, and another may have begun.
+                guard qemu === q else { return }
                 do { try saveSuspendedUSB(unplugged) } catch {
                     // Not fatal for QEMU (its state doesn't depend on it): the drives just stay out.
                     log.write("could not record the USB attachments to plug back in: \(error.localizedDescription)")
@@ -524,8 +537,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 didStop(error: nil)
                 state = .suspended
             } catch {
-                lastError = "Suspend failed: \(error.localizedDescription)"
                 log.write("suspend failed: \(error.localizedDescription)")
+                guard qemu === q else { throw error }
+                lastError = "Suspend failed: \(error.localizedDescription)"
                 if q.isRunning {
                     switch q.suspendFailureState {
                     case .running: state = .running
@@ -541,18 +555,24 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             return
         }
         guard let vz, state == .running || state == .paused else { return }
-        let vm = vz.vm
+        let vm = vz.vm, run = runs
         try checkUSBAllowsSuspend()
         let wasPaused = state == .paused
         state = .suspending
         let unplugged: [USBAttachment]
         do { unplugged = try await unplugAllUSB() } catch {
-            await recoverFromAbortedSuspend(error, wasPaused: wasPaused)
+            await recoverFromAbortedSuspend(error, of: vz, wasPaused: wasPaused)
             throw error
         }
         do {
+            // Once forced off, the files may be another run's.
+            func checkCurrent() throws {
+                guard self.vz === vz else { throw VitrineError.backend("\(bundle.name) was forced off while it was being suspended") }
+            }
             if vm.state == .running { try await vm.pause() }
+            try checkCurrent()
             try await vm.saveMachineStateTo(url: bundle.savedStateURL)
+            try checkCurrent()
             // The marker and the attachment list are part of the saved state: if either can't be
             // written (e.g. the disk filled up saving RAM) the save is undone and the VM resumes.
             if vz.hasUSBController {
@@ -565,16 +585,22 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             try bundle.recordSavedStateSpiceClipboard(spiceClipboardThisRun)
             try saveSuspendedUSB(unplugged)
             if vm.canStop { try await vm.stop() }
+            guard self.vz === vz else { return refreshSavedState() } // forced off meanwhile, which ended the run
             log.write("suspended")
             didStop(error: nil)
             state = .suspended
         } catch {
-            try? FileManager.default.removeItem(at: bundle.savedStateURL)
-            try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
-            try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
-            try? FileManager.default.removeItem(at: bundle.suspendedUSBURL)
-            if vm.state == .paused { try? await vm.resume() }
             log.write("suspend failed: \(error.localizedDescription)")
+            guard self.vz === vz else {
+                removeUnfinishedSave(ofRun: run)
+                throw error
+            }
+            deleteSave()
+            if vm.state == .paused { try? await vm.resume() }
+            guard self.vz === vz else {
+                refreshSavedState()
+                throw error
+            }
             switch Self.outcomeOfFailedSuspend(vm.state) {
             case .running:
                 state = .running
@@ -587,6 +613,22 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             }
             lastError = "Suspend failed: \(error.localizedDescription)"
             throw error
+        }
+    }
+
+    /// Deletes what a suspend has written that failed after its run was forced off, unless there has been
+    /// another run since: then the files are that one's. Whoever holds the lock may be one too, in any process.
+    func removeUnfinishedSave(ofRun run: Int) {
+        guard runs == run else { return }
+        do { try bundle.withExclusiveLock { deleteSave() } } catch {
+            log.write("an unfinished suspended state may be left: \(error.localizedDescription)")
+        }
+        refreshSavedState()
+    }
+
+    private func deleteSave() {
+        for file in [bundle.savedStateURL, bundle.savedStateUSBMarkerURL, bundle.savedStateSpiceMarkerURL, bundle.suspendedUSBURL] {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 
@@ -604,7 +646,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// After a suspend was abandoned while unplugging USB: back to running (or, if the backend died
     /// meanwhile — its exit handler ignores exits while suspending — a normal stop), and only then
     /// are the devices that were already unplugged plugged back in.
-    private func recoverFromAbortedSuspend(_ error: Error, wasPaused: Bool) async {
+    private func recoverFromAbortedSuspend(_ error: Error, of suspended: MachineBackend, wasPaused: Bool) async {
+        guard backend === suspended else { return } // forced off meanwhile, which ended the run
         lastError = "Suspend failed: \(error.localizedDescription)"
         let alive = qemu?.isRunning ?? (virtualMachine.map { $0.state == .running || $0.state == .paused } ?? false)
         guard alive else {
@@ -1217,8 +1260,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         networkCableDisconnected = false
         vz = nil
         qemu = nil
-        endDisposableRun()
-        bundle.releaseRunLock()
+        if ownsRunLock { endDisposableRun() }
+        releaseRunLock()
         if let error {
             fail(error)
         } else {
@@ -1236,8 +1279,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         log.write("error: \(error.localizedDescription)")
         vz = nil
         qemu = nil
-        if bundle.holdsRunLock { endDisposableRun() }
-        bundle.releaseRunLock()
+        if ownsRunLock { endDisposableRun() }
+        releaseRunLock()
         // A VM whose start failed but still has its saved memory stays resumable (or discardable).
         state = hasSavedState ? .suspended : .error
         finishWindows3DDriverRemovalAtStop()

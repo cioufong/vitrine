@@ -33,7 +33,7 @@ struct VitrineApp: App {
         Window("Software Update", id: "update") { UpdateView() }
             .windowResizability(.contentSize)
 
-        WindowGroup("Configuration", id: "config", for: String.self) { $path in
+        WindowGroup(UIName.configuration.text(), id: "config", for: String.self) { $path in
             if let path {
                 ConfigurationView(bundle: VMBundle(url: URL(fileURLWithPath: path))).environmentObject(model)
             }
@@ -55,6 +55,8 @@ struct VitrineApp: App {
             StatusMenu().environmentObject(model)
         } label: {
             Image(systemName: model.coherenceActive.isEmpty ? "square.on.square" : "square.on.square.fill")
+                // There from the launch on, also when the Control Center isn't.
+                .modifier(WindowOpener(model: model))
         }
     }
 }
@@ -93,7 +95,7 @@ struct VitrineCommands: Commands {
             }
         }
         CommandGroup(replacing: .appTermination) {
-            // Not the stock item: AppKit refuses to quit while the import sheet is up (see requestQuit).
+            // Not the stock item: AppKit refuses to quit while the import or export sheet is up (see requestQuit).
             Button("Quit Vitrine") { model.requestQuit() }.keyboardShortcut("q")
         }
         CommandGroup(after: .windowArrangement) {
@@ -136,7 +138,7 @@ struct VitrineCommands: Commands {
                 Text("No virtual machine selected")
             }
         }
-        CommandMenu("Devices") {
+        CommandMenu(UIName.devicesMenu.text()) {
             if let b = bundle, let c = model.controller(for: b) {
                 USBMenuItems(bundle: b, controller: c)
             } else {
@@ -197,7 +199,7 @@ private struct StatusMenuItem: View {
 
     var body: some View {
         Menu("\(bundle.name) — \(controller.state.label)") {
-            VMActionsMenu(bundle: bundle, controller: controller)
+            VMActionsMenu(bundle: bundle, controller: controller, runsElsewhere: model.runsElsewhere(bundle))
         }
     }
 }
@@ -205,6 +207,8 @@ private struct StatusMenuItem: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var demo: (SyntheticGuest, CoherenceController)?
     private var guestAppObserver: NSObjectProtocol?
+    /// Replaced by tests.
+    var replyToTerminate: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -236,12 +240,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// vitrine://launch URLs from guest app launchers (sent when Vitrine wasn't running).
+    /// vitrine://launch URLs from guest app launchers (sent when Vitrine wasn't running), and backups opened in
+    /// the Finder.
     func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor in
             // On a cold launch the model may not exist yet.
             for _ in 0..<40 where AppModel.shared == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
-            for url in urls { AppModel.shared?.handle(url: url) }
+            AppModel.shared?.handle(urls: urls)
         }
     }
 
@@ -275,10 +280,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let model = AppModel.shared else { return .terminateNow }
         // Dock icons go only once quitting is certain (the user may still cancel below).
         let removeDockIcons = { MainActor.assumeIsolated { for b in model.bundles { GuestAppDock.shared.removeAll(b) } } }
-        // An import under way is stopped (its half-made VM removed) before quitting, once the user agrees.
-        let importing = MainActor.assumeIsolated { model.importSession.isBusy }
-        if importing, !MainActor.assumeIsolated({ AppModel.confirmStoppingImport() }) { return .terminateCancel }
-        guard importing || !model.liveControllers.isEmpty else { removeDockIcons(); return .terminateNow }
+        // An import or export under way is stopped (its half-made VM or file removed) before quitting, once the user agrees.
+        let transferring = MainActor.assumeIsolated { model.isTransferring }
+        if transferring, !MainActor.assumeIsolated({ model.askBeforeStopping() }) { return .terminateCancel }
+        guard transferring || !model.liveControllers.isEmpty else { removeDockIcons(); return .terminateNow }
         // VMs with a drive attached can't be suspended safely: ask before shutting them down.
         let blocked = MainActor.assumeIsolated { model.activeControllers.filter { $0.suspendBlocker != nil } }
         if !blocked.isEmpty {
@@ -291,10 +296,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         }
         Task { @MainActor in
-            if importing { await model.importSession.cancelAndWait() }
+            if transferring { await model.stopTransfers() }
             let quit = model.liveControllers.isEmpty ? true : await model.prepareVMsForQuit()
             if quit { removeDockIcons() }
-            NSApp.reply(toApplicationShouldTerminate: quit)
+            replyToTerminate(quit)
         }
         return .terminateLater
     }

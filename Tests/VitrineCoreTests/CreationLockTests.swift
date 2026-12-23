@@ -73,6 +73,27 @@ final class CreationLockTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: trashed.appendingPathComponent("config.json").path))
     }
 
+    /// Without marker and settings: its creator may have made the folder a moment ago, or died there.
+    func testAnEmptyFolderIsHiddenAndOnlyTrashedWhenOld() throws {
+        let bundle = VMBundle(url: VMLibrary.bundleURL(named: "Empty \(UUID().uuidString.prefix(6))"))
+        try fm.createDirectory(at: bundle.url, withIntermediateDirectories: true)
+        func setAge(_ seconds: Int) {
+            var times = [timeval(tv_sec: time(nil) - seconds, tv_usec: 0), timeval(tv_sec: time(nil) - seconds, tv_usec: 0)]
+            XCTAssertEqual(utimes(bundle.url.path, &times), 0)
+        }
+        for age in [0, 500, -5000] {
+            setAge(age)
+            XCTAssertFalse(VMLibrary.list().contains(bundle), "\(age)")
+            XCTAssertNil(try bundle.trashAbandonedCreation(), "\(age)")
+            // Not even touched: its creator may be about to lock it.
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: bundle.url.path), [], "\(age)")
+        }
+        setAge(700)
+        let trashed = try XCTUnwrap(try bundle.trashAbandonedCreation())
+        defer { try? fm.removeItem(at: trashed) }
+        XCTAssertFalse(fm.fileExists(atPath: bundle.url.path))
+    }
+
     func testACreationInProgressIsNotTrashed() throws {
         _ = try VMBundle.create(at: VMLibrary.bundleURL(named: "busy"), config: VMConfig(name: "busy", guestOS: .linux)) { bundle, _ in
             XCTAssertThrowsError(try VMBundle(url: bundle.url).trashAbandonedCreation())

@@ -17,7 +17,7 @@ Apple 框架做不到的部分（Windows 11、x86_64 模擬）則交給 QEMU。�
   一台乾淨的機器，可以拿來測試 App、重現 bug，或讓 agent 在裡面工作，而不是直接在你的 Mac 上動手。
   一切都在本機執行，不會傳到任何雲端服務。
 - **給你**：那些別人要付費才有的整合功能：客體系統的 App 以一般視窗出現在你的桌面上（無縫模式）、
-  共享剪貼簿、共享資料夾、即時快照、休眠／繼續執行，以及一鍵安裝。
+  共享剪貼板、共享資料夾、即時快照、休眠／繼續執行，以及一鍵安裝。
 
 ![Windows 11 的記事本、檔案總管和小算盤以獨立視窗顯示在 Mac 上，旁邊是 Vitrine 的控制中心](docs/images/seamless-windows.png)
 
@@ -63,15 +63,16 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13 Xfce |
 | Windows 11 on Arm／x64 | QEMU＋HVF／實驗性 TCG 模擬 |
 | 快照 | 以 APFS 複製套件內的磁碟，可選擇一併保存記憶體狀態；請見下方的快照安全性 |
+| 備份 | 將已關機的虛擬機器輸出成單一壓縮的 `.vitrinebackup` 檔案，可設定密碼；可在這台或另一台 Mac 上還原成新的虛擬機器。請見[備份與還原](#備份與還原) |
 | 休眠／繼續執行 | VZ 與 QEMU，包含 Windows on Arm |
 | 結束 App 時的行為 | 預設會讓執行中的虛擬機器休眠；失敗時會回報，而不是默默丟棄狀態 |
-| 剪貼簿 | macOS：文字、RTF、HTML、影像；Linux／Windows：文字與 PNG。透過 Vitrine agent 時，只有虛擬機器視窗（或其無縫模式視窗）在前景時才把 Mac 剪貼簿傳給它，客體系統也只能在此時或失焦後 2 秒內改寫 Mac 剪貼簿；密碼管理器標為隱藏或暫時的內容一律不分享。未由 Vitrine 安裝 agent 的 VZ 客體系統使用 VZ 的 SPICE 剪貼簿，隨時都會共享；Vitrine 裝好 agent 後，下次從磁碟開機（不是從休眠繼續）才會移除 |
+| 剪貼板 | macOS：文字、RTF、HTML、影像；Linux／Windows：文字與 PNG。透過 Vitrine agent 時，只有虛擬機器視窗（或其無縫模式視窗）在前景時才把 Mac 剪貼板傳給它，客體系統也只能在此時或失焦後 2 秒內改寫 Mac 剪貼板；密碼管理器標為隱藏或暫時的內容一律不分享。未由 Vitrine 安裝 agent 的 VZ 客體系統使用 VZ 的 SPICE 剪貼板，隨時都會共享；Vitrine 裝好 agent 後，下次從磁碟開機（不是從休眠繼續）才會移除 |
 | 把檔案拖進虛擬機器 | macOS 與 Windows 客體系統；Linux 客體系統接收檔案仍在開發藍圖上 |
 | 共享資料夾 | VZ 客體系統用 virtiofs；Windows 客體系統用 Samba |
-| GPU | macOS 客體系統用 Metal。QEMU 上的 Arm（aarch64）Linux 客體系統可自行開啟 3D：OpenGL（virgl）與 Vulkan（Venus），影片編碼／解碼不加速。QEMU 上的 Windows 11 Arm 客體系統也可自行開啟 3D（實驗性）：經 DXMT 的 D3D11，不支援 D3D12。3D 驅動程式（utmapp 的 viogpu3d 0.6）在客體系統執行時透過「安裝 3D 驅動程式」或 `vitrinectl drivers <vm> --3d` 安裝；關閉 3D 時會自動移除。Windows 3D 虛擬機的畫面僅在使用 Vitrine Agent 0.5 或更新版本時才會跟隨視窗大小（採用驅動程式提供的最接近的模式）。在設定中開啟，或用 `vitrinectl set --3d on`；首次啟用時會下載執行環境（約 28 MB），變更時虛擬機必須先關機，且 3D 虛擬機無法休眠（關閉視窗時會關機，除非關閉動作設為「在背景保持執行」或「詢問要如何處理」；結束 Vitrine 時會關機）。3D 虛擬機以設定的解析度啟動，但 Windows 3D 虛擬機在安裝 3D 驅動程式後以 1024×768 啟動，Vitrine Agent 0.5 或更新版本連線後會切換到驅動程式提供的、最接近視窗大小的模式；要讓畫面跟隨視窗大小，請在 Linux 客體系統中安裝 spice-vdagent。其他客體系統使用 2D 顯示 |
+| GPU | macOS 客體系統用 Metal。QEMU 上的 Arm（aarch64）Linux 客體系統可自行開啟 3D：OpenGL（virgl）與 Vulkan（Venus），影片編碼／解碼不加速。QEMU 上的 Windows 11 Arm 客體系統也可自行開啟 3D（實驗性）：經 DXMT 的 D3D11，不支援 D3D12。3D 驅動程式（utmapp 的 viogpu3d 0.6）在客體系統執行時透過「安裝 3D 驅動程式」或 `vitrinectl drivers <vm> --3d` 安裝；關閉 3D 時會自動移除。Windows 3D 虛擬機的畫面僅在使用 Vitrine Agent 0.5 或更新版本時才會跟隨視窗大小（採用驅動程式提供的最接近的模式）。在「組態」▸「硬體」▸「圖形」中開啟，或用 `vitrinectl set --3d on`；首次啟用時會下載執行環境（約 28 MB），變更時虛擬機必須先關機，且 3D 虛擬機無法休眠（關閉視窗時會關機，除非關閉動作設為「在背景保持執行」或「詢問要如何處理」；結束 Vitrine 時會關機）。3D 虛擬機以設定的解析度啟動，但 Windows 3D 虛擬機在安裝 3D 驅動程式後以 1024×768 啟動，Vitrine Agent 0.5 或更新版本連線後會切換到驅動程式提供的、最接近視窗大小的模式；要讓畫面跟隨視窗大小，請在 Linux 客體系統中安裝 spice-vdagent。其他客體系統使用 2D 顯示 |
 | USB 直通 | QEMU 主機 USB；VZ 主機 USB 需要 macOS 27 和 Apple 的受限 entitlement |
 | 客體系統 App 出現在 Mac Dock | Agent 的 App 目錄與 Dock 代理啟動器 |
-| 虛擬機器視窗狀態列 | 由 agent 提供客體系統的 CPU、記憶體、磁碟、開機時間與 IP；網路線、剪貼簿、調整顯示大小、相機、藍牙與 USB 的開關（顯示方式 ▸ 顯示狀態列（View ▸ Show Status Bar），⌘/） |
+| 虛擬機器視窗狀態列 | 由 agent 提供客體系統的 CPU、記憶體、磁碟、開機時間與 IP；網路線、剪貼板、調整顯示大小、相機、藍牙與 USB 的開關（顯示方式 ▸ 顯示狀態列（View ▸ Show Status Bar），⌘/） |
 | 在客體系統中使用 Mac 相機 | Linux 客體系統：狀態列開關開啟時，agent 會把 Mac 的相機變成 v4l2loopback 網路攝影機；macOS 客體系統：agent 的 *Vitrine Camera* 延伸功能，需搭配團隊簽署的 agent；Windows 11 客體系統：Media Foundation 虛擬相機（[docs/camera.md](docs/camera.md)） |
 | 在客體系統中使用 Mac 藍牙（實驗性） | Linux 客體系統會得到一個模擬的低功耗藍牙控制器（`hci0`），它的掃描、連線與 GATT 流量都經由 Mac 的藍牙進行（[docs/bluetooth.md](docs/bluetooth.md)） |
 | 網路 | NAT、僅限主機、具名的虛擬機器互連網路、橋接（root 輔助程式）、TCP/UDP 連接埠轉送——[docs/networking.md](docs/networking.md) |
@@ -85,7 +86,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 
 - **macOS 客體系統**：下載 IPSW → 安裝 → 第一次開機就建立你的帳號（不經過「設定輔助程式」）、
   啟用 SSH，Vitrine 自動安裝它的 agent；無縫模式提供清晰的 1:1 Retina 視窗、
-  滑鼠、鍵盤（含快速鍵與合成文字）、雙向剪貼簿；可從 Finder 把檔案拖到虛擬機器上
+  滑鼠、鍵盤（含快速鍵與合成文字）、雙向剪貼板；可從 Finder 把檔案拖到虛擬機器上
   （檔案會出現在客體系統的桌面）；休眠／繼續執行；APFS 快照。
 - **Linux 客體系統（VZ）**：UEFI＋ISO 安裝、直接核心開機（自動解開 gzip 與 EFI-zboot 核心）、
   透過 cloud-init 一鍵安裝 **Debian 13 Xfce**（使用者、SSH、桌面、自動登入、virtiofs 掛載）、
@@ -96,7 +97,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 - **Windows 11 on Arm（QEMU＋HVF）**：以官方 26H2 ISO（build 26300.9457）驗證——
   完全無人值守安裝（帳號、自動登入、virtio 驅動程式、OpenSSH、Vitrine agent），agent
   在第一次登入時就連上；鍵盤（含 Unicode 文字）、焦點、視窗清單、畫面擷取與雙向
-  剪貼簿都通過 `vitrinectl agent probe`；休眠／繼續執行（6 GB RAM 映像，約 50 秒），以及從
+  剪貼板都通過 `vitrinectl agent probe`；休眠／繼續執行（6 GB RAM 映像，約 50 秒），以及從
   已安裝的磁碟冷開機。安裝過程在 ramfb 上進行；之後 Windows 改用 virtio-gpu（viogpudo），解析度
   1920×1080，Vitrine 會自行完成收尾（退出安裝媒體、刪除含有密碼的種子媒體、再開機一次）。
 - **Windows 11 x64（TCG 模擬）**——實驗性。2026-10-18 記錄的驗收測試在 M1 Max 上
@@ -110,7 +111,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   橋接（透過只需安裝一次的小型 root 輔助程式，以 root 執行前會先驗證其程式碼簽章）／無網路，兩種後端都支援 TCP 與 UDP 連接埠轉送
   （[docs/networking.md](docs/networking.md)）、
   共享資料夾（VZ 用 virtiofs、QEMU Linux 用 9p）、序列主控台（`vitrinectl console`，可寫成腳本）、
-  QEMU GDB stub、透過 SSH 推送／拉取檔案、匯入 VMware、Parallels、VirtualBox、UTM 的虛擬機器與 OVA/OVF 套件（或單一 qcow2/VMDK/VHDX/VDI 磁碟）、
+  QEMU GDB stub、透過 SSH 推送／拉取檔案、備份成單一檔案並從中還原、輸入 VMware、Parallels、VirtualBox、UTM 的虛擬機器與 OVA/OVF 套件（或單一 qcow2/VMDK/VHDX/VDI 磁碟）、
   用於自動化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虛擬機器執行時讓 Mac 保持喚醒，
   以及 x86_64 QEMU 客體系統使用 Microsoft 金鑰的 Secure Boot（已驗證 Debian 的已簽署 shim → GRUB；
   開啟 Secure Boot 的 Windows 尚未驗證）。
@@ -123,7 +124,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   （重音符號、中日韓文字、emoji）會經由客體系統 agent 輸入。目前已完全透過 MCP 端對端建立過的有：
   無介面的 Debian 13、Windows 11 Arm 與 macOS 27；Unicode 輸入已在 Debian Xfce 終端機、
   Windows PowerShell 與 macOS「終端機」中逐位元組核對（在 agent 不能打字時改由客體系統
-  剪貼簿貼上）（[驗證](docs/verification.md)）。
+  剪貼板貼上）（[驗證](docs/verification.md)）。
 - **客體系統 agent**：macOS（Swift）、Linux/X11 與 Windows（共用一套 Go 程式碼）。Windows 使用 GDI 擷取
   與 `SendInput`；其 agent 預設會等待 virtio-serial。TCP 是需要明確指定、安全性較弱的
   相容性傳輸方式，不會自動作為客體系統 agent 的備援。
@@ -218,6 +219,8 @@ vitrinectl network create lab; vitrinectl set deb --network network:lab   # 虛�
 vitrinectl set deb --network bridged:en0                  # 在區域網路上擁有自己的位址（docs/networking.md）
 vitrinectl push deb ./notes /home/me/notes                # 複製進去（pull 則是複製出來）
 vitrinectl console deb                                    # 序列主控台；Ctrl-] 中斷連接
+vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 備份已關機的虛擬機器；會詢問密碼
+vitrinectl import ~/Desktop/deb.vitrinebackup --name deb2 # 還原成新的虛擬機器
 vitrinectl import old.utm                                 # 或 .vmwarevm/.pvm/.vbox/.ova，或 .qcow2/.vmdk/.vhdx/.vdi 磁碟
 open 'vitrine://start?vm=deb'                             # 從腳本 start/show/suspend/stop
 vitrinectl list
@@ -241,6 +244,41 @@ vitrinectl list
 舊版 Vitrine 寫入的 `config.json` 會以預設值補上之後新增的設定並正常載入。無法讀取的設定檔（已損壞，
 或來自較新的 Vitrine，例如本版不認得的網路模式）會保持原樣，並且仍會列在 App 與 `vitrinectl list` 中，
 標示為無法讀取並附上原因。
+
+### 備份與還原
+
+備份是單一壓縮檔，由已關機（不是休眠）的虛擬機器產生：
+
+- 在 App 中：在控制中心的虛擬機器選單中選擇 **輸出…**，再選擇檔案並設定密碼。要還原時，選擇 **檔案 ▸ 輸入…**，
+  或在 Finder 中打開 `.vitrinebackup` 檔案。
+- 在命令列：使用 `vitrinectl export <虛擬機器> <檔案>` 與 `vitrinectl import <檔案> [--name 名稱]`。在終端機中執行時，
+  兩者都會詢問密碼；腳本則以 `--password-stdin` 傳入。腳本沒有使用這個選項時，只會顯示一則警告，
+  產生的備份沒有密碼保護。
+
+存放虛擬機器的磁碟是 APFS 格式且可用空間超過 5 GB 時，Vitrine 會先以 APFS 複製虛擬機器的檔案，因此寫入備份時，
+虛擬機器就可以再次啟動；否則虛擬機器會保持鎖定，直到檔案寫入完成。備份會先完整讀回並檢查，
+之後才會取得正式的檔名；既有的檔案永遠不會被取代。存放虛擬機器的磁碟會一直保留至少 5 GB 的可用空間。
+輸出時如果遭到強制結束或停電，備份的資料夾中可能會留下隱藏的 `.<名稱>.partial-…` 檔案；一小時後再輸出到該資料夾時就會移除，也可以自行刪除。
+
+**密碼** 可以不設，設定時至少要有 8 個字元。忘記的密碼無法找回：沒有密碼，任何人都無法還原此備份。沒有設定密碼時，
+任何取得檔案的人都能讀取虛擬機器磁碟上的所有內容，以及客體系統帳號的密碼（如果 Vitrine 有儲存）。每份備份也會記載
+虛擬機器共享了這台 Mac 的哪些資料夾，以及它使用了哪些套件以外的檔案；有設定密碼時，只有知道密碼的人才能讀取這些資訊。
+
+**備份不包含**：快照、休眠時儲存的記憶體、共享資料夾的內容，以及虛擬機器套件以外的檔案，例如安裝用的 ISO。
+目前只有完整備份，每次輸出都會寫入整台虛擬機器。
+
+**還原一律會建立新的虛擬機器**，不會取代現有的虛擬機器。如果原本的虛擬機器還在，新的虛擬機器會像複製時一樣取得自己的
+識別資訊（id、MAC 位址、機器識別碼），客體系統可能會把它當成另一台電腦，而且如果客體系統的網路設定指定了原本的 MAC 位址，
+更改設定之前可能沒有網路；否則會沿用原本的識別資訊。有些設定不會沿用，
+Vitrine 會在還原後逐一列出：共享資料夾、套件以外的檔案、具名網路與橋接網路、不只對這台 Mac 開放的連接埠轉送、麥克風、
+隨 Vitrine 啟動、不詢問就連接新的 USB 裝置，以及 GDB 連接埠。具名網路會改為共享網路（NAT）；如果無法確定原本的網路能連上網際網路，
+則改為沒有網路，此時所有連接埠轉送也都會移除。CPU 數量與記憶體會減少到這台 Mac 所擁有的數量。
+
+**請只還原你信任的人所提供的備份。** 還原的虛擬機器會執行備份中的任何內容。如果剪貼板共享原本已開啟，便會保持開啟：
+虛擬機器視窗位於最前面時，客體系統可以讀取你在這台 Mac 上拷貝的內容，直到你在「組態」▸「選項」中關閉「共享剪貼板」。
+3D 加速也會保持開啟，讓客體系統可以接觸到這台 Mac 上更多的圖形軟體，直到你在「組態」▸「硬體」▸「圖形」中將它關閉。
+
+哪些已用真實的虛擬機器驗證、哪些沒有，請見 [docs/verification.md](docs/verification.md)（英文）。
 
 ### 測試
 
@@ -274,7 +312,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 | `Sources/VitrineCore` | 虛擬機器組態、套件、ASIF/raw 磁碟、APFS 快照與複製、核心解包、客體系統網路查詢 |
 | `Sources/VitrineVZ` | Virtualization.framework 後端、macOS 安裝程式、雲端映像檔 Linux 安裝程式、agent 安裝程式、虛擬機器控制器 |
 | `Sources/VitrineQEMU` | QEMU 後端：參數產生器、QMP、VNC 用戶端＋顯示視圖、swtpm、Windows 建立 |
-| `Sources/VitrineAgentProtocol` | 主機⇄客體系統傳輸協定、通道、剪貼簿同步 |
+| `Sources/VitrineAgentProtocol` | 主機⇄客體系統傳輸協定、通道、剪貼板同步 |
 | `Sources/VitrineAgentHost` | Agent 工作階段、IOSurface framebuffer、無縫視窗、相機擷取、模擬的低功耗藍牙控制器 |
 | `Sources/VitrineNet` | 兩種後端與橋接輔助程式共用的 vmnet 介面與 frame socket |
 | `Sources/vitrine-bridged` | 提供橋接網路的 root LaunchDaemon（依需求安裝） |
@@ -316,9 +354,9 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
   UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
-- Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼簿支援 RTF 與 HTML（macOS 客體系統已支援）。
-- 備份與還原：把虛擬機器或快照匯出成單一可攜檔案，以及增量備份。
-- 匯出成其他格式，與匯入功能相對應。
+- Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。
+- 備份：增量備份、排程備份，以及輸出快照（目前已可輸出整台虛擬機器）。
+- 輸出成其他格式，與輸入功能相對應。
 - 所有客體系統類型都支援範本，不只 Windows：安裝一次，建立多台。
 - 登入時自動啟動虛擬機器，以及排程啟動與停止。
 - 每台虛擬機器的 CPU、記憶體與磁碟資源上限與警示；目前狀態列只顯示用量。

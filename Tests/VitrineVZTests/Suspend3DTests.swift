@@ -57,6 +57,60 @@ final class Suspend3DTests: XCTestCase {
         XCTAssertFalse(c.bundle.hasSavedState)
     }
 
+    /// Forced off while it is being suspended, the VM is free at once. What is left of the suspend must not end
+    /// the run a second time: the lock may be an export's by then, in this same process.
+    func testASuspendThatWasForcedOffLeavesTheLockToOthers() async throws {
+        let c = try runningController(threeD: false)
+        let bundle = c.bundle
+        var taken = false
+        let watch = c.$state.sink { state in
+            guard state == .suspending, !taken else { return }
+            taken = true
+            c.qemu = nil // as `forceStop` leaves it
+            do { try bundle.acquireRunLock(role: .operation) } catch { XCTFail("\(error)") }
+        }
+        defer { watch.cancel() }
+        do { try await c.suspend(); XCTFail("there is no QEMU to suspend") } catch {}
+        XCTAssertTrue(taken)
+        XCTAssertTrue(bundle.holdsRunLock)
+        XCTAssertNil(c.lastError)
+        bundle.releaseRunLock()
+    }
+
+    /// A suspend that was forced off may fail late: then the files may be those of a run that came after it.
+    func testAnUnfinishedSaveIsRemovedUnlessAnotherRunCameAfterIt() async throws {
+        let c = try runningController(threeD: false)
+        c.qemu = nil
+        c.state = .stopped
+        let files = [c.bundle.savedStateURL, c.bundle.savedStateUSBMarkerURL, c.bundle.savedStateSpiceMarkerURL, c.bundle.suspendedUSBURL]
+        func write() throws { for file in files { try Data("x".utf8).write(to: file) } }
+        func left() -> Int { files.filter { FileManager.default.fileExists(atPath: $0.path) }.count }
+
+        try write()
+        c.refreshSavedState()
+        XCTAssertEqual(c.state, .suspended)
+        c.removeUnfinishedSave(ofRun: c.runs)
+        XCTAssertEqual(left(), 0)
+        XCTAssertEqual(c.state, .stopped)
+        XCTAssertFalse(c.bundle.holdsRunLock)
+
+        // Somebody else has the VM now.
+        try write()
+        try c.bundle.acquireRunLock(role: .operation)
+        c.removeUnfinishedSave(ofRun: c.runs)
+        XCTAssertEqual(left(), files.count)
+        c.bundle.releaseRunLock()
+        for file in files { try FileManager.default.removeItem(at: file) }
+
+        // Another run came and ended.
+        let old = c.runs
+        do { try await c.start(); XCTFail("the VM has no disk") } catch {}
+        XCTAssertFalse(c.bundle.holdsRunLock)
+        try write()
+        c.removeUnfinishedSave(ofRun: old)
+        XCTAssertEqual(left(), files.count)
+    }
+
     func testControlSocketRefusesSuspendOfA3DVMAtOnce() async throws {
         let c = try runningController(threeD: true)
         var asked = false

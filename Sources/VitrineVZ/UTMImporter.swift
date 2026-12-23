@@ -8,6 +8,8 @@ import VitrineQEMU
 /// original bundle is not changed. Settings UTM keeps outside the bundle (external drives, shared
 /// folder paths) can't be imported and are reported.
 public enum UTMImporter {
+    static let sharedFolderNote = "UTM keeps the shared folder's path outside the bundle; add it again under Configuration ▸ Options"
+
     public struct Result {
         public var bundle: VMBundle
         public var notes: [String]
@@ -71,12 +73,12 @@ public enum UTMImporter {
                 notes.append("raised memory from \(mib) MiB to \(VMConfig.minimumMemoryMiB) MiB, Vitrine's minimum")
             }
         }
-        if let mac = ((root["Network"] as? [[String: Any]])?.first?["MacAddress"] as? String)?.lowercased() {
-            // A malformed address (one carrying QEMU device options, say) keeps the random default.
-            if VMConfig.NetworkConfig.isMACAddress(mac) {
+        if let raw = (root["Network"] as? [[String: Any]])?.first?["MacAddress"] as? String {
+            // A malformed address (one carrying QEMU device options, say) or one for groups keeps the random default.
+            if let mac = WholeVMImporter.normalizeMAC(raw) {
                 config.network.macAddress = mac
             } else {
-                notes.append("the UTM VM's MAC address \(mac.debugDescription) isn't valid; gave it a new one (\(config.network.macAddress))")
+                notes.append("the UTM VM's MAC address \(raw.debugDescription) isn't a usable unicast address; gave it a new one (\(config.network.macAddress))")
             }
         }
         if (root["Network"] as? [[String: Any]])?.isEmpty == true { config.network.mode = .none }
@@ -179,7 +181,7 @@ public enum UTMImporter {
                 notes.append("copied UTM's TPM state; this carry-over is untested, so BitLocker or Windows Hello may ask for recovery")
             }
             if let sharing = root["Sharing"] as? [String: Any], (sharing["DirectoryShareMode"] as? String ?? "None") != "None" {
-                notes.append("UTM keeps the shared folder's path outside the bundle; add it again under Configuration ▸ Sharing")
+                notes.append(sharedFolderNote)
             }
         default:
             throw VitrineError.unsupported("unknown UTM backend \(backend)")

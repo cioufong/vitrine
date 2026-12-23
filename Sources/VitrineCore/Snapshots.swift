@@ -50,20 +50,24 @@ public struct SnapshotStore: Sendable {
     /// it saved with the SPICE clipboard port?).
     static let memoryFiles = ["state.vzvmsave", "state.qemusave", "state.usb", "state.spice", "usb-attachments.json"]
 
-    private static let persistentFiles = ["config.json", "aux-storage.bin", "hardware-model.bin",
+    static let persistentFiles = ["config.json", "aux-storage.bin", "hardware-model.bin",
         "machine-identifier.bin", "nvram.bin", "efivars.fd", "efivars.secureboot", "tpm"]
 
     /// Snapshot entries are canonical bundle-relative names, never filesystem aliases. In
     /// particular, a symlink inside a TPM directory must not smuggle uncaptured state into RAM.
-    private static func isRelativePath(_ path: String) -> Bool {
-        !path.isEmpty && !path.hasPrefix("/") && !path.hasPrefix("~") && !path.contains("\0")
-            && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
-                !$0.isEmpty && $0 != "." && $0 != ".."
-            }
+    static func isRelativePath(_ path: String) -> Bool {
+        path.utf8.first != UInt8(ascii: "~") && !path.utf8.contains(0)
+            && pathComponents(path).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
-    private static func isDiskPath(_ path: String) -> Bool {
-        guard isRelativePath(path), let first = path.split(separator: "/").first else { return false }
+    /// The components as the file system sees them. A "/" followed by a combining mark is a single
+    /// Character, so splitting the String itself would miss that separator.
+    static func pathComponents(_ path: String) -> [String] {
+        path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    static func isDiskPath(_ path: String) -> Bool {
+        guard isRelativePath(path), let first = pathComponents(path).first else { return false }
         let name = first.lowercased() // APFS commonly compares these names without case.
         return !Set(persistentFiles + memoryFiles + ["snapshots", "snapshot.json", "run.lock", "guest-account.secret"])
             .contains(name) && !name.hasPrefix(SnapshotRecovery.workPrefix) && !name.hasPrefix(SnapshotRecovery.discardedPrefix)
@@ -80,8 +84,8 @@ public struct SnapshotStore: Sendable {
         guard isRelativePath(path) else { throw VitrineError.invalidConfig("unsafe snapshot path: \(path)") }
         let fm = FileManager.default
         var url = root
-        for component in path.split(separator: "/") {
-            url.appendPathComponent(String(component))
+        for component in pathComponents(path) {
+            url.appendPathComponent(component)
             do {
                 let type = try fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
                 guard type == .typeRegular || type == .typeDirectory else {
@@ -146,7 +150,7 @@ public struct SnapshotStore: Sendable {
         }
     }
 
-    fileprivate func captureFiles(config: VMConfig, includeMemory: Bool = true) throws -> [String] {
+    func captureFiles(config: VMConfig, includeMemory: Bool = true) throws -> [String] {
         let fm = FileManager.default
         let disks = try Self.diskFiles(config: config)
         for disk in config.disks where !disk.readOnly {
@@ -389,6 +393,21 @@ public struct SnapshotStore: Sendable {
     }()
 }
 
+extension VMConfig {
+    /// For a copy of the VM under another name: its disk keeps announcing the host name it has, until
+    /// the guest changes it.
+    mutating func rename(to newName: String) {
+        guestHostname = dhcpHostname
+        name = newName
+    }
+
+    /// For a copy of a VM that still exists. The copy must not have its machine-identifier.bin either.
+    mutating func takeNewIdentity() {
+        id = UUID()
+        network.macAddress = randomMACAddress()
+    }
+}
+
 /// Full copy of a VM with a fresh identity. Disks are APFS clones.
 public enum VMCloner {
     public static func clone(_ source: VMBundle, to dest: URL, newName: String) throws -> VMBundle {
@@ -430,11 +449,8 @@ public enum VMCloner {
                 }
                 // machine-identifier.bin is intentionally not copied: the backend generates a new one,
                 // since two VMs with the same identifier must never run together.
-                // The cloned disk keeps announcing the source's host name until the guest changes it.
-                config.guestHostname = config.dhcpHostname
-                config.id = UUID()
-                config.name = newName
-                config.network.macAddress = randomMACAddress()
+                config.rename(to: newName)
+                config.takeNewIdentity()
                 try out.saveConfig(config)
             } catch {
                 try? fm.removeItem(at: dest)

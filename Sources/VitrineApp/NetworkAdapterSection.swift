@@ -2,7 +2,7 @@ import SwiftUI
 import VitrineCore
 import VitrineVZ
 
-/// Configuration ▸ Network: what the VM's adapter is plugged into.
+/// Configuration ▸ Hardware ▸ Network: what the VM's adapter is plugged into.
 struct NetworkAdapterSection: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: VirtualMachineController

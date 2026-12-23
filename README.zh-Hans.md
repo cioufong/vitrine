@@ -46,12 +46,13 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13 Xfce |
 | Windows 11 on Arm／x64 | QEMU＋HVF／实验性 TCG 模拟 |
 | 快照 | 对虚拟机包内磁盘进行 APFS 克隆，可选保存内存状态；参见下文“快照安全” |
+| 备份 | 把已关机的虚拟机导出为单个压缩的 `.vitrinebackup` 文件，可设置密码；可在这台或另一台 Mac 上恢复为新的虚拟机。参见[备份与恢复](#备份与恢复) |
 | 挂起／恢复 | VZ 和 QEMU，包括 Windows on Arm |
 | 退出行为 | 默认挂起正在运行的虚拟机；失败时会报告，而不是悄悄丢弃状态 |
 | 剪贴板 | macOS：文本、RTF、HTML、图像；Linux/Windows：文本和 PNG。通过 Vitrine 代理时，只有虚拟机窗口（或其无缝模式窗口）处于焦点时才把 Mac 剪贴板发给它，客户机也只能在此时或失去焦点后 2 秒内改写 Mac 剪贴板；密码管理器标为隐藏或临时的内容一律不共享。未由 Vitrine 安装代理的 VZ 客户机使用 VZ 的 SPICE 剪贴板，始终共享；Vitrine 装好代理后，下次从磁盘启动（而非从挂起恢复）时才移除 |
 | 将文件拖入虚拟机 | macOS 和 Windows 客户机；Linux 客户机接收文件仍在路线图中 |
 | 共享文件夹 | VZ 客户机使用 virtiofs；Windows 客户机使用 Samba |
-| GPU | macOS 客户机使用 Metal。QEMU 上的 Arm（aarch64）Linux 客户机可自行开启 3D：OpenGL（virgl）和 Vulkan（Venus），视频编码／解码不加速。QEMU 上的 Windows 11 Arm 客户机也可自行开启 3D（实验性）：经 DXMT 的 D3D11，不支持 D3D12。3D 驱动程序（utmapp 的 viogpu3d 0.6）在客户机运行时通过“安装 3D 驱动程序”或 `vitrinectl drivers <vm> --3d` 安装；关闭 3D 时会自动移除。Windows 3D 虚拟机的画面仅在使用 Vitrine Agent 0.5 或更高版本时才会跟随窗口大小（采用驱动程序提供的最接近的模式）。在设置中开启，或使用 `vitrinectl set --3d on`；首次启用时会下载运行环境（约 28 MB），更改时虚拟机必须先关机，且 3D 虚拟机无法挂起（关闭窗口时会关机，除非关闭动作设为“在后台保持运行”或“询问如何处理”；退出 Vitrine 时会关机）。3D 虚拟机以设置的分辨率启动，但 Windows 3D 虚拟机在安装 3D 驱动程序后以 1024×768 启动，Vitrine Agent 0.5 或更高版本连接后会切换到驱动程序提供的、最接近窗口大小的模式；要让画面跟随窗口大小，请在 Linux 客户机中安装 spice-vdagent。其他客户机使用 2D 显示 |
+| GPU | macOS 客户机使用 Metal。QEMU 上的 Arm（aarch64）Linux 客户机可自行开启 3D：OpenGL（virgl）和 Vulkan（Venus），视频编码／解码不加速。QEMU 上的 Windows 11 Arm 客户机也可自行开启 3D（实验性）：经 DXMT 的 D3D11，不支持 D3D12。3D 驱动程序（utmapp 的 viogpu3d 0.6）在客户机运行时通过“安装 3D 驱动程序”或 `vitrinectl drivers <vm> --3d` 安装；关闭 3D 时会自动移除。Windows 3D 虚拟机的画面仅在使用 Vitrine Agent 0.5 或更高版本时才会跟随窗口大小（采用驱动程序提供的最接近的模式）。在“配置”▸“硬件”▸“图形”中开启，或使用 `vitrinectl set --3d on`；首次启用时会下载运行环境（约 28 MB），更改时虚拟机必须先关机，且 3D 虚拟机无法挂起（关闭窗口时会关机，除非关闭动作设为“在后台保持运行”或“询问如何处理”；退出 Vitrine 时会关机）。3D 虚拟机以设置的分辨率启动，但 Windows 3D 虚拟机在安装 3D 驱动程序后以 1024×768 启动，Vitrine Agent 0.5 或更高版本连接后会切换到驱动程序提供的、最接近窗口大小的模式；要让画面跟随窗口大小，请在 Linux 客户机中安装 spice-vdagent。其他客户机使用 2D 显示 |
 | USB 直通 | QEMU 支持主机 USB；VZ 主机 USB 需要 macOS 27 和 Apple 的受限权限（entitlement） |
 | 客户机应用出现在 Mac 程序坞中 | 代理提供的应用目录和程序坞代理启动器 |
 | 虚拟机窗口状态栏 | 来自代理的客户机 CPU、内存、磁盘、运行时间和 IP；网线、剪贴板、显示分辨率自动调整、摄像头、蓝牙和 USB 的开关（显示 ▸ 显示状态栏，⌘/） |
@@ -72,7 +73,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 - **Windows 11 on Arm（QEMU＋HVF）**：已用官方 26H2 ISO（版本 26300.9457）验证——完全无人值守安装（账户、自动登录、virtio 驱动程序、OpenSSH、Vitrine 代理），代理在首次登录时即连接；键盘（包括 Unicode 文本）、焦点、窗口列表、画面捕获和双向剪贴板均通过 `vitrinectl agent probe`；挂起／恢复（6 GB 内存映像，约 50 秒）以及从已安装磁盘冷启动。安装阶段运行在 ramfb 上；之后 Windows 以 1920×1080 使用 virtio-gpu（viogpudo），Vitrine 会自行完成收尾工作（弹出安装介质、删除含密码的种子文件、再次启动）。
 - **Windows 11 x64（TCG 模拟）**——实验性。2026-10-18 记录的验收运行中，在 M1 Max 上用 1 小时 53 分钟完成了无人值守安装，包括 SSH 和代理。离线安装和预置的 OpenSSH 避免了早先在 OOBE／Windows 更新阶段卡住的问题。完整的 x64 模拟仍比 Windows on Arm 慢得多；参见[实测结果](docs/benchmarks.md)。这些是该配置下记录的结果，并非针对所有 Windows ISO 或主机的验收测试。
 - **验证**：哪些功能在全新安装的 Debian、Windows 11 Arm 和 macOS 上测试过、在哪一天和哪个提交上测试，以及显示延迟和已知问题——[docs/verification.md](docs/verification.md)。
-- **日常虚拟机功能**：一次性模式（每次运行都从同一个磁盘开始）、拥有独立 MAC 地址和 DHCP 主机名的 APFS 克隆、NAT／仅主机／带固定地址的命名虚拟机间网络／桥接（通过一个只需安装一次的小型 root 辅助程序，以 root 运行前会先验证其代码签名）／无网络，两种后端均支持 TCP 和 UDP 端口转发（[docs/networking.md](docs/networking.md)）、共享文件夹（VZ 上为 virtiofs，QEMU Linux 上为 9p）、串口控制台（`vitrinectl console`，可脚本化）、QEMU GDB stub、通过 SSH 推送／拉取文件、导入 VMware、Parallels、VirtualBox、UTM 的虚拟机和 OVA/OVF 包（或单个 qcow2/VMDK/VHDX/VDI 磁盘）、用于自动化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虚拟机运行期间保持 Mac 不休眠，以及为 x86_64 QEMU 客户机提供使用 Microsoft 密钥的安全启动（已验证 Debian 的签名 shim → GRUB；开启安全启动的 Windows 尚未验证）。
+- **日常虚拟机功能**：一次性模式（每次运行都从同一个磁盘开始）、拥有独立 MAC 地址和 DHCP 主机名的 APFS 克隆、NAT／仅主机／带固定地址的命名虚拟机间网络／桥接（通过一个只需安装一次的小型 root 辅助程序，以 root 运行前会先验证其代码签名）／无网络，两种后端均支持 TCP 和 UDP 端口转发（[docs/networking.md](docs/networking.md)）、共享文件夹（VZ 上为 virtiofs，QEMU Linux 上为 9p）、串口控制台（`vitrinectl console`，可脚本化）、QEMU GDB stub、通过 SSH 推送／拉取文件、备份到单个文件并从中恢复、导入 VMware、Parallels、VirtualBox、UTM 的虚拟机和 OVA/OVF 包（或单个 qcow2/VMDK/VHDX/VDI 磁盘）、用于自动化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虚拟机运行期间保持 Mac 不休眠，以及为 x86_64 QEMU 客户机提供使用 Microsoft 密钥的安全启动（已验证 Debian 的签名 shim → GRUB；开启安全启动的 Windows 尚未验证）。
 - **语言**：应用提供英语、繁体中文、简体中文和日语界面，并跟随“系统设置”中设定的语言；如何添加新语言见 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 为英文。
 - **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕，进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），运行命令和复制文件（有用户登录时通过客户机代理，否则通过 SSH），以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
 - **客户机代理**：macOS（Swift）、Linux/X11 和 Windows（同一套 Go 代码）。Windows 使用 GDI 捕获和 `SendInput`；其代理默认等待 virtio-serial。TCP 是一种需要显式启用、安全性较弱的兼容性传输方式，不会作为客户机代理的自动回退方案。
@@ -154,6 +155,8 @@ vitrinectl network create lab; vitrinectl set deb --network network:lab   # 虚�
 vitrinectl set deb --network bridged:en0                  # 在局域网上拥有自己的地址（docs/networking.md）
 vitrinectl push deb ./notes /home/me/notes                # 复制进去（pull 为复制出来）
 vitrinectl console deb                                    # 串口控制台；Ctrl-] 断开
+vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 备份已关机的虚拟机；会询问密码
+vitrinectl import ~/Desktop/deb.vitrinebackup --name deb2 # 恢复为新的虚拟机
 vitrinectl import old.utm                                 # 或 .vmwarevm/.pvm/.vbox/.ova，或 .qcow2/.vmdk/.vhdx/.vdi 磁盘
 open 'vitrine://start?vm=deb'                             # 从脚本启动／显示／挂起／停止
 vitrinectl list
@@ -168,6 +171,25 @@ vitrinectl list
 如果恢复及其回滚都失败，Vitrine 会保留原始备份，报告其恢复目录，并在该工作区恢复完成之前阻止虚拟机启动和再次恢复。在恢复其中的文件之前，切勿删除保留下来的 `.restore-*` 目录。
 
 旧版 Vitrine 写入的 `config.json` 会以默认值补上之后新增的设置并正常加载。无法读取的配置文件（已损坏，或来自较新的 Vitrine，例如本版本不认识的网络模式）会保持原样，并且仍会列在 App 和 `vitrinectl list` 中，标记为无法读取并附上原因。
+
+### 备份与恢复
+
+备份是单个压缩文件，由已关机（不是挂起）的虚拟机生成：
+
+- 在应用中：在控制中心的虚拟机菜单中选择 **导出…**，再选择文件并设置密码。要恢复时，选择 **文件 ▸ 导入…**，或在访达中打开 `.vitrinebackup` 文件。
+- 在命令行：使用 `vitrinectl export <虚拟机> <文件>` 和 `vitrinectl import <文件> [--name 名称]`。在终端中运行时，两者都会询问密码；脚本则用 `--password-stdin` 传入。脚本没有使用该选项时，只会显示一条警告，生成的备份没有密码保护。
+
+虚拟机所在的磁盘是 APFS 格式且可用空间超过 5 GB 时，Vitrine 会先克隆虚拟机的文件，因此写入备份时虚拟机就可以再次启动；否则虚拟机会保持锁定，直到文件写入完成。备份会先完整读回并检查，之后才会获得正式的文件名；已有的文件永远不会被替换。存放虚拟机的磁盘会始终保留至少 5 GB 的可用空间。导出时如果被强制结束或断电，备份所在的文件夹中可能会留下隐藏的 `.<名称>.partial-…` 文件；一小时后再导出到该文件夹时会将其移除，也可以自行删除。
+
+**密码** 可以不设，设置时至少要有 8 个字符。忘记的密码无法找回：没有密码，任何人都无法恢复此备份。没有设置密码时，任何得到文件的人都能读取虚拟机磁盘上的所有内容，以及客户机账户的密码（如果 Vitrine 保存了它）。每个备份还会记载虚拟机共享了这台 Mac 的哪些文件夹，以及它使用了哪些虚拟机包以外的文件；设置了密码时，只有知道密码的人才能读取这些信息。
+
+**备份不包含**：快照、挂起时保存的内存、共享文件夹的内容，以及虚拟机包以外的文件，例如安装用的 ISO。目前只有完整备份，每次导出都会写入整台虚拟机。
+
+**恢复始终会创建新的虚拟机**，不会替换现有的虚拟机。如果原来的虚拟机还在，新的虚拟机会像克隆时一样获得自己的标识（id、MAC 地址、机器标识符），客户机可能会把它当成另一台电脑，而且如果客户机的网络设置指定了原来的 MAC 地址，更改设置之前可能没有网络；否则会沿用原来的标识。有些设置不会沿用，Vitrine 会在恢复后逐一列出：共享文件夹、虚拟机包以外的文件、命名网络和桥接网络、不只对这台 Mac 开放的端口转发、麦克风、随 Vitrine 启动、不询问就连接新的 USB 设备，以及 GDB 端口。命名网络会改为共享网络（NAT）；如果无法确定原来的网络能连接互联网，则改为没有网络，此时所有端口转发也都会去掉。CPU 数量和内存会减少到这台 Mac 所拥有的数量。
+
+**请只恢复你信任的人提供的备份。** 恢复的虚拟机会运行备份中的任何内容。如果剪贴板共享原本已打开，则会保持打开：虚拟机窗口位于最前面时，客户机可以读取你在这台 Mac 上拷贝的内容，直到你在“配置”▸“选项”中关闭“共享剪贴板”。3D 加速也会保持打开，让客户机可以接触到这台 Mac 上更多的图形软件，直到你在“配置”▸“硬件”▸“图形”中将其关闭。
+
+哪些已用真实的虚拟机验证、哪些没有，请参阅 [docs/verification.md](docs/verification.md)（英文）。
 
 ### 测试
 
@@ -230,7 +252,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
-- 备份与还原：把虚拟机或快照导出为单个可移植文件，以及增量备份。
+- 备份：增量备份、定时备份，以及导出快照（目前已可导出整台虚拟机）。
 - 导出为其他格式，与导入功能相对应。
 - 所有客户机类型都支持模板，不只 Windows：安装一次，创建多台。
 - 登录时自动启动虚拟机，以及定时启动和停止。

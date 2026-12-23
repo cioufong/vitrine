@@ -2,7 +2,7 @@
 # Boots Alpine aarch64 (EFI-zboot kernel + initramfs) headless on the VZ backend and checks the serial
 # console reaches Alpine's init. Exercises kernel unpacking, Linux platform, virtio-gpu, virtiofs, hvc0.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/tests/lib/e2e.sh" # moves to the repository root
 CACHE="${VITRINE_CACHE:-$HOME/Library/Caches/Vitrine}/linux/alpine"
 BASE=https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/netboot
 mkdir -p "$CACHE"
@@ -11,6 +11,7 @@ for f in vmlinuz-virt initramfs-virt; do
 done
 BIN=$(./scripts/build-cli.sh debug | tail -1)
 export VITRINE_HOME=$(mktemp -d)
+e2e_check_folder "$VITRINE_HOME"
 trap 'rm -rf "$VITRINE_HOME"' EXIT
 "$BIN" create-linux smoke --kernel "$CACHE/vmlinuz-virt" --initrd "$CACHE/initramfs-virt" \
   --cmdline "console=hvc0" --cpus 2 --memory 2G --disk 1G >/dev/null

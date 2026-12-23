@@ -44,6 +44,11 @@ VMs
                                          without them, such as an imported one; run install.cmd from it
   drivers <name> --3d                    QEMU Windows with 3D on: install the 3D driver (viogpu3d) in the running guest
   clone <name> <new-name>                Instant APFS clone with a fresh identity
+  export <name> <file.vitrinebackup> [--password-stdin]
+                                         Save a VM that is shut down as one compressed file. Asks for a password in
+                                         a terminal; without one, anybody can read the file (no snapshots inside)
+  import <file.vitrinebackup> [--name N] [--password-stdin]
+                                         Restore a VM from such a file, always as a new VM
   import <disk.qcow2|.vmdk|.vhdx|.vdi|.img> --name N [--os linux|windows] [--arch aarch64|x86_64] [--cpus N] [--memory 4G]
                                          New VM booting a converted copy of another tool's disk
   import <VM.utm> [--name N]             Import a UTM virtual machine
@@ -124,10 +129,13 @@ struct Args {
     var positional: [String] = []
     var options: [String: String] = [:]
     var flags: Set<String> = []
+    /// The last word when it is an option that lacks its value.
+    var withoutValue: String?
 
     static let flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]
 
-    init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames) {
+    /// An option without a value ends the process, unless `keepsTrailing`: then the caller has to look at `withoutValue`.
+    init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames, keepsTrailing: Bool = false) {
         var it = argv.makeIterator()
         while let a = it.next() {
             if a == "--" {
@@ -137,11 +145,17 @@ struct Args {
                 let key = String(a.dropFirst(2))
                 if flagNames.contains(key) { flags.insert(key) }
                 else if let v = it.next() { options[key] = v }
-                else { die("missing value for \(a)") }
+                else { withoutValue = key }
             } else {
                 positional.append(a)
             }
         }
+        if !keepsTrailing { requireValues() }
+    }
+
+    func requireValues() {
+        // After "=" there may be a password.
+        if let withoutValue { die("missing value for --\(withoutValue.prefix { $0 != "=" })") }
     }
 
     func arg(_ i: Int, _ name: String) -> String {
@@ -150,10 +164,17 @@ struct Args {
     }
 
     /// The guest account password: `--password PW`, or the first line of stdin with
-    /// `--password-stdin` (which keeps it out of `ps`).
-    func password() -> String? {
+    /// `--password-stdin` (which keeps it out of `ps`). In a terminal that one is asked for without showing
+    /// it, and twice for a `new` password: nothing else would tell of a slip.
+    func password(new: Bool = true) -> String? {
         if let pw = options["password"] { return pw }
         guard flags.contains("password-stdin") else { return nil }
+        if isatty(STDIN_FILENO) != 0 {
+            let password = askPassword("Password: ")
+            guard !password.isEmpty else { die("--password-stdin: no password given") }
+            if new, askPassword("The same again: ") != password { die("the passwords differ") }
+            return password
+        }
         guard let line = readLine(strippingNewline: true), !line.isEmpty else { die("--password-stdin: no password on stdin") }
         return line
     }
@@ -331,7 +352,9 @@ guard argv.count >= 2 else { print(usage); exit(0) }
 let command = argv[1]
 // `--3d` is a flag for `drivers` only; `set --3d on|off` takes a value.
 // `exec` reads its own words (ExecRequest): what follows the VM's name belongs to the guest.
-let args = Args(command == "exec" ? [] : argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames)
+// `export` and `import` of a backup refuse `--password` with the reason, also without a value.
+let args = Args(command == "exec" ? [] : argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames,
+                keepsTrailing: ["export", "import"].contains(command))
 
 do {
     switch command {
@@ -585,8 +608,20 @@ do {
         let out = try VMCloner.clone(src, to: VMLibrary.bundleURL(named: newName), newName: newName)
         print("cloned \(src.name) → \(out.url.path)")
 
+    case "export":
+        try exportBackup(args)
+
     case "import":
+        if args.positional.isEmpty {
+            args.requireValues()
+            if let refusal = refusalOfTakenBackup(args) { die(refusal) }
+        }
         let src = URL(fileURLWithPath: (args.arg(0, "path") as NSString).expandingTildeInPath).standardizedFileURL
+        if ImportSource.isBackup(src) {
+            try importBackup(src, args)
+            break
+        }
+        args.requireValues()
         let b: VMBundle
         if let format = try WholeVMImporter.detectFormat(src) {
             let plan = try WholeVMImporter.inspect(src, name: args.options["name"])

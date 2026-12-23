@@ -23,7 +23,7 @@ public enum WindowsDriverDisc {
     pnputil /scan-devices
     echo.
     echo Done. The network adapter works from now on. For the full display, shut Windows down and turn
-    echo off Basic display in Vitrine's Configuration, under Graphics. The disc can be ejected.
+    echo off Basic display in Vitrine's Configuration, under Hardware, Graphics. The disc can be ejected.
     pause
     """#
 

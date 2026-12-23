@@ -101,6 +101,15 @@ public enum VirtualNetworks {
         return list
     }
 
+    /// Whether the network of that name in a library leads to the internet. Nil when that isn't certain: there
+    /// is none, or its definition can't be read (`load` takes an unknown kind for `shared`).
+    static func givesInternet(_ name: String, in library: URL) -> Bool? {
+        struct Definition: Decodable { var name: String; var kind: String? }
+        guard let data = try? Data(contentsOf: library.appendingPathComponent("networks.json")),
+              let network = try? JSONDecoder().decode([Definition].self, from: data).first(where: { $0.name == name }) else { return nil }
+        return network.kind.flatMap(VirtualNetwork.Kind.init).map { $0 == .shared }
+    }
+
     public static func named(_ name: String) -> VirtualNetwork? { load().first { $0.name == name } }
 
     public static func save(_ networks: [VirtualNetwork]) throws {

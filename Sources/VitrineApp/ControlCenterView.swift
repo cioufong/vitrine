@@ -57,8 +57,22 @@ struct ControlCenterView: View {
             }
         }
         .modifier(ImportHost(session: model.importSession))
+        .modifier(ExportHost(session: model.exportSession))
         .navigationTitle("Control Center")
-        .onAppear { model.openVMWindow = { [openWindow] path in openWindow(id: "vm", value: path) } }
+        .modifier(WindowOpener(model: model))
+    }
+}
+
+/// Hands the model the ways to open windows, which only views have.
+struct WindowOpener: ViewModifier {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            model.openVMWindow = { [openWindow] path in openWindow(id: "vm", value: path) }
+            model.openControlCenter = { [openWindow] in openWindow(id: "control-center") }
+        }
     }
 }
 
@@ -78,6 +92,8 @@ private struct EmptyLibraryView: View {
             Button("Import…") { model.chooseImportSource() }
                 .controlSize(.large)
             Text("Or drop a VM from VMware, Parallels Desktop, VirtualBox or UTM, an OVA package or a disk image here.")
+                .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 280)
+            Text("A Vitrine backup can be restored too.")
                 .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 280)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -134,11 +150,14 @@ struct VMCard: View {
                     // lockOwner() may wait briefly for a starting process to write its pid: not on the main thread.
                     let owner = idle ? await Task.detached { b.lockOwner() }.value : nil
                     externalOwner = owner.flatMap { $0.pid == getpid() ? nil : $0.pid }
+                    if !Task.isCancelled { model.setRunsElsewhere(bundle, externalOwner != nil) }
                     // An external runner may have suspended, discarded, or restored state since
                     // this controller was created. Refresh only once no process owns the bundle.
                     if idle && owner == nil { controller.refreshSavedState() }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
+                // Nobody looks any more.
+                model.setRunsElsewhere(bundle, false)
             }
     }
 
@@ -198,7 +217,7 @@ struct VMCard: View {
             if isIdle { model.start(bundle) }
             openWindow(id: "vm", value: bundle.url.path)
         }
-        .contextMenu { VMActionsMenu(bundle: bundle, controller: controller) }
+        .contextMenu { VMActionsMenu(bundle: bundle, controller: controller, runsElsewhere: externalOwner != nil) }
     }
 }
 
@@ -240,8 +259,12 @@ struct VMActionsMenu: View {
     @Environment(\.openWindow) private var openWindow
     let bundle: VMBundle
     @ObservedObject var controller: VirtualMachineController
+    /// Another process runs the VM, as far as the caller knows.
+    var runsElsewhere = false
 
     var body: some View {
+        let exportBlocker = VMExportSession.blocker(state: controller.state, hasLiveBackend: controller.hasLiveBackend,
+                                                    runsElsewhere: runsElsewhere, isInstalling: bundle.isInstalling)
         let running = controller.state == .running || controller.state == .paused
         if running {
             Button("Show Window") { openWindow(id: "vm", value: bundle.url.path) }
@@ -273,6 +296,13 @@ struct VMActionsMenu: View {
         Button("Configure…") { openWindow(id: "config", value: bundle.url.path) }
         Button("Snapshots…") { model.configTab = .snapshots; openWindow(id: "config", value: bundle.url.path) }
         Button("Clone") { model.clone(bundle) }.disabled(running || controller.hasLiveBackend)
+        Button("Export…") {
+            // Its sheet lives on the Control Center, which may be closed.
+            openWindow(id: "control-center"); NSApp.activate()
+            model.beginExport(bundle)
+        }
+        .disabled(exportBlocker != nil)
+        .help(exportBlocker.map { VMExportSession.text(for: $0) } ?? "")
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([bundle.url]) }
         Divider()
         Button("Remove…", role: .destructive) { model.delete(bundle) }.disabled(running || controller.hasLiveBackend)

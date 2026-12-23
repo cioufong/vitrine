@@ -1,7 +1,7 @@
 # Networking
 
-A VM has one network adapter. Configuration ▸ Network (or `vitrinectl set NAME --network …`) picks
-what it is plugged into:
+A VM has one network adapter. Configuration ▸ Hardware ▸ Network (or `vitrinectl set NAME --network …`)
+picks what it is plugged into:
 
 | Source | `--network` | VZ | QEMU | Reaches |
 |---|---|---|---|---|
