@@ -10,6 +10,8 @@ final class BackupArchiveTests: XCTestCase {
     private var source: URL!
     private let fm = FileManager.default
     private let password = "correct horse"
+    /// The file of the last `write`, also when it threw.
+    private var lastWritten: URL!
 
     override func setUpWithError() throws {
         root = fm.temporaryDirectory.appendingPathComponent("vitrine-backup-archive-\(UUID())")
@@ -58,6 +60,7 @@ final class BackupArchiveTests: XCTestCase {
                        cancellation: BackupCancellation = .init(), progress: (UInt64) -> Void = { _ in },
                        beforePiece: () throws -> Void = {}) throws -> URL {
         let url = root.appendingPathComponent("\(UUID()).vitrinebackup")
+        lastWritten = url
         XCTAssertTrue(fm.createFile(atPath: url.path, contents: nil))
         let fd = open(url.path, flags)
         defer { close(fd) }
@@ -74,10 +77,22 @@ final class BackupArchiveTests: XCTestCase {
 
     private func allocated(_ url: URL) -> UInt64 { DiskImage.allocatedSize(of: url) }
 
-    private func assertDamaged(_ url: URL, password: String? = nil, _ message: String = "",
+    private func assertDamaged(_ url: URL, password: String? = nil, reason: String = "", _ message: String = "",
                                file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertThrowsError(try BackupArchive.read(url, password: password, into: nil), message, file: file, line: line) {
-            guard case BackupError.damaged = $0 else { return XCTFail("\(message): \($0)", file: file, line: line) }
+            guard case BackupError.damaged(let actual) = $0, reason.isEmpty || actual.contains(reason) else {
+                return XCTFail("\(message): \($0)", file: file, line: line)
+            }
+        }
+    }
+
+    /// What a failed or cancelled `write` left can't be taken for a backup.
+    private func assertUnfinishedIsRefused(password: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try BackupArchive.read(lastWritten, password: password, into: nil), file: file, line: line) {
+            switch $0 {
+            case BackupError.damaged, BackupError.notABackup, BackupError.wrongPasswordOrDamaged: break
+            default: XCTFail("\($0)", file: file, line: line)
+            }
         }
     }
 
@@ -175,6 +190,16 @@ final class BackupArchiveTests: XCTestCase {
         try BackupArchive.read(try write(written), password: nil, into: target)
         try assertSameFiles(written, target)
         XCTAssertLessThanOrEqual(allocated(target.appendingPathComponent("disk.img")), 61 * 65536)
+    }
+
+    /// Holes are made in whole blocks: never over the data on either side of a gap.
+    func testGapsWithUnalignedEdges() throws {
+        let first = random(1000), second = random(1000)
+        let url = try craft(files: [.init(path: "a", size: 20000, dataBytes: 2000)], [.piece("a", 1000, first), .piece("a", 10000, second)])
+        let target = try newTarget()
+        try BackupArchive.read(url, password: nil, into: target)
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("a")),
+                       Data(count: 1000) + first + Data(count: 8000) + second + Data(count: 9000))
     }
 
     /// HFS+ can't tell where a file has holes; its size also makes the disk fill up.
@@ -380,8 +405,8 @@ final class BackupArchiveTests: XCTestCase {
         return try craft([Entry("manifest.json", data)] + pieces + [end(data, pieces)], password: password)
     }
 
-    private func assertRefused(_ url: URL, _ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        assertDamaged(url, message, file: file, line: line)
+    private func assertRefused(_ url: URL, _ message: String, reason: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
+        assertDamaged(url, reason: reason, message, file: file, line: line)
         // In a folder of its own, so that anything written beside the target is seen.
         let area = try newTarget(), target = area.appendingPathComponent("vm")
         try fm.createDirectory(at: target, withIntermediateDirectories: true)
@@ -406,7 +431,7 @@ final class BackupArchiveTests: XCTestCase {
         // Paths. "/" and a combining mark are one Character in Swift, but still a separator to the kernel.
         for path in ["../x", "/tmp/vitrine-backup-x", "a/../../x", "..", ".", "", "a//b", "a/", "./a", "~/x", "a\0b",
                      "../\u{301}x", "a/..\u{2F}\u{301}x", "/\u{301}x", String(repeating: "a/", count: 600) + "a"] {
-            try assertRefused(try craft(files: [file(path)], [.piece(path, 0, data)]), "path \(path.debugDescription)")
+            try assertRefused(try craft(files: [file(path)], [.piece(path, 0, data)]), "path \(path.debugDescription)", reason: "unsafe path")
         }
         for (first, second) in [("a", "a"), ("Disk.img", "disk.img"), ("\u{E9}", "e\u{301}"), ("a", "a/b"), ("A/b", "a")] {
             try assertRefused(try craft(files: [file(first), file(second)], [.piece(first, 0, data)]), "\(first) and \(second)")
@@ -415,30 +440,30 @@ final class BackupArchiveTests: XCTestCase {
         // Pieces.
         let two = [file("a"), file("b")]
         let huge = file("a", 1 << 40)
-        for (name, files, pieces) in [
-            ("past the end", two, [Entry.piece("a", 4001, data)]),
-            ("offset past the end", two, [.piece("a", 5000, data)]),
-            ("offset overflow", two, [.piece("a", UInt64.max - 10, data)]),
-            ("not listed", two, [.piece("c", 0, data)]),
-            ("other case", two, [.piece("A", 0, data)]),
-            ("other Unicode form", [file("\u{E9}")], [.piece("e\u{301}", 0, data)]),
-            ("traversal not listed", two, [.piece("../a", 0, data)]),
-            ("no files/", two, [Entry("a", data, offset: 0)]),
-            ("no offset", two, [Entry("files/a", data)]),
-            ("overlap", two, [.piece("a", 0, data), .piece("a", 999, data)]),
-            ("backwards", two, [.piece("a", 2000, data), .piece("a", 0, data)]),
-            ("file again", two, [.piece("a", 0, data), .piece("b", 0, data), .piece("a", 1000, data)]),
-            ("empty piece", two, [.piece("a", 0, Data())]),
-            ("over 4 MiB", [huge], [.piece("a", 0, Data(repeating: 7, count: 4 << 20 + 1))]),
-            ("more data than listed", [file("a", 5000, 1500)], [.piece("a", 0, data), .piece("a", 1000, data)]),
-            ("in an empty file", [file("a", 0)], [.piece("a", 0, data)]),
-        ] { try assertRefused(try craft(files: files, pieces), name) }
+        for (name, reason, files, pieces) in [
+            ("past the end", "invalid place", two, [Entry.piece("a", 4001, data)]),
+            ("offset past the end", "invalid place", two, [.piece("a", 5000, data)]),
+            ("offset overflow", "invalid place", two, [.piece("a", UInt64.max - 10, data)]),
+            ("not listed", "isn't listed", two, [.piece("c", 0, data)]),
+            ("other case", "isn't listed", two, [.piece("A", 0, data)]),
+            ("other Unicode form", "isn't listed", [file("\u{E9}")], [.piece("e\u{301}", 0, data)]),
+            ("traversal not listed", "isn't listed", two, [.piece("../a", 0, data)]),
+            ("no files/", "isn't listed", two, [Entry("a", data, offset: 0)]),
+            ("no offset", "invalid place", two, [Entry("files/a", data)]),
+            ("overlap", "overlapping", two, [.piece("a", 0, data), .piece("a", 999, data)]),
+            ("backwards", "overlapping", two, [.piece("a", 2000, data), .piece("a", 0, data)]),
+            ("file again", "out of order", two, [.piece("a", 0, data), .piece("b", 0, data), .piece("a", 1000, data)]),
+            ("empty piece", "invalid place", two, [.piece("a", 0, Data())]),
+            ("over 4 MiB", "invalid place", [huge], [.piece("a", 0, Data(repeating: 7, count: 4 << 20 + 1))]),
+            ("more data than listed", "too much data", [file("a", 5000, 1500)], [.piece("a", 0, data), .piece("a", 1000, data)]),
+            ("in an empty file", "invalid place", [file("a", 0)], [.piece("a", 0, data)]),
+        ] { try assertRefused(try craft(files: files, pieces), name, reason: reason) }
 
         // Sizes.
-        try assertRefused(try craft(files: [file("a", UInt64.max)], []), "size over Int64")
-        try assertRefused(try craft(files: (0..<4).map { file("\($0)", UInt64(Int64.max)) }, []), "sum of sizes overflows")
-        try assertRefused(try craft(files: [file("a", 5000, 5001)], []), "more data than size")
-        try assertRefused(try craft(files: [huge], [Entry("files/a", data, offset: 0, size: 1 << 39)]), "huge piece")
+        try assertRefused(try craft(files: [file("a", UInt64.max)], []), "size over Int64", reason: "invalid size")
+        try assertRefused(try craft(files: (0..<4).map { file("\($0)", UInt64(Int64.max)) }, []), "sum of sizes overflows", reason: "invalid size")
+        try assertRefused(try craft(files: [file("a", 5000, 5001)], []), "more data than size", reason: "invalid size")
+        try assertRefused(try craft(files: [huge], [Entry("files/a", data, offset: 0, size: 1 << 39)]), "huge piece", reason: "invalid place")
 
         // Entries.
         let json = try json(manifest(two)), last = end(json, good)
@@ -549,11 +574,13 @@ final class BackupArchiveTests: XCTestCase {
         let disk = source.appendingPathComponent("disk.img")
         let written = try manifest("disk.img")
         XCTAssertThrowsError(try write(written, beforePiece: { truncate(disk.path, 5 << 20) }), "shrinks")
+        assertUnfinishedIsRefused()
         XCTAssertThrowsError(try write(written), "shorter from the start")
         // Shrinks to where only a hole was left to read.
         try putSparse("sparse.img", size: 64 << 20, [0: random(4096)])
         let sparse = try manifest("sparse.img")
         XCTAssertThrowsError(try write(sparse, beforePiece: { truncate(self.source.appendingPathComponent("sparse.img").path, 1 << 20) }), "shrinks in a hole")
+        assertUnfinishedIsRefused()
 
         let current = try manifest("disk.img")
         chmod(disk.path, 0)
@@ -568,6 +595,40 @@ final class BackupArchiveTests: XCTestCase {
         var twice = current
         twice.files.append(twice.files[0])
         XCTAssertThrowsError(try write(twice), "listed twice")
+    }
+
+    func testSourceThatGrows() throws {
+        func assertChanged(_ manifest: BackupManifest, _ message: String, beforePiece: () throws -> Void = {}) {
+            XCTAssertThrowsError(try write(manifest, beforePiece: beforePiece), message) {
+                guard case VitrineError.io(let reason) = $0, reason.contains("changed") else { return XCTFail("\(message): \($0)") }
+            }
+            assertUnfinishedIsRefused()
+        }
+        // Smaller gaps wouldn't be holes on APFS.
+        try putSparse("disk.img", size: 64 << 20, [0: random(65536)])
+        let disk = source.appendingPathComponent("disk.img")
+        let written = try manifest("disk.img")
+        assertChanged(written, "while it is written", beforePiece: { truncate(disk.path, 65 << 20) })
+        assertChanged(written, "before it is written")
+
+        // The same size, but more data than the manifest says.
+        truncate(disk.path, 64 << 20)
+        XCTAssertNoThrow(try write(written))
+        let handle = try FileHandle(forWritingTo: disk)
+        try handle.seek(toOffset: 32 << 20)
+        try handle.write(contentsOf: random(65536))
+        try handle.close()
+        assertChanged(written, "more data")
+    }
+
+    func testWritesOnlyToAnEmptyFile() throws {
+        try put("config.json", Data("{}".utf8))
+        let url = root.appendingPathComponent("existing")
+        try Data("x".utf8).write(to: url)
+        let fd = open(url.path, O_RDWR)
+        defer { close(fd) }
+        XCTAssertThrowsError(try BackupArchive.write(manifest: try manifest("config.json"), root: source, to: fd, password: nil))
+        XCTAssertEqual(try Data(contentsOf: url), Data("x".utf8))
     }
 
     /// Little data is written only when the streams are closed.
@@ -591,6 +652,7 @@ final class BackupArchiveTests: XCTestCase {
                 XCTAssertEqual($0 as? VitrineError, .cancelled)
             }
             XCTAssertEqual(last, 4 << 20)
+            assertUnfinishedIsRefused(password: password)
 
             let url = try write(written, password: password)
             for target in [nil, try newTarget()] {
@@ -606,6 +668,7 @@ final class BackupArchiveTests: XCTestCase {
             XCTAssertThrowsError(try write(written, password: password, beforePiece: { throw BackupError.noSpace(needed: 5) })) {
                 XCTAssertEqual($0 as? BackupError, .noSpace(needed: 5))
             }
+            assertUnfinishedIsRefused(password: password)
             XCTAssertThrowsError(try BackupArchive.read(url, password: password, into: try newTarget(), beforePiece: { throw BackupError.noSpace(needed: 5) })) {
                 XCTAssertEqual($0 as? BackupError, .noSpace(needed: 5))
             }

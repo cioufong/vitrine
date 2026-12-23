@@ -124,6 +124,10 @@ public enum BackupArchive {
         let json = try encoder.encode(manifest)
         guard json.count <= maximumManifest else { throw VitrineError.unsupported("a backup of so many files") }
         if let password, normalized(password).count < minimumPasswordLength { throw BackupError.passwordTooShort }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw systemError(errno, "the backup") }
+        // What is there would stay behind the end of a shorter backup.
+        guard info.st_size == 0 else { throw VitrineError.io("the file for the backup is not empty") }
         try cancellation.check()
 
         let layers = try Layers(writingTo: fd, password: password)
