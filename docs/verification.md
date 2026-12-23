@@ -41,7 +41,7 @@ The guest was prepared by hand before the export, so not everything below is wha
 | Backup over 4 GB to a FAT32 disk image (4 disks of 1.2 GB random data) | PASS: stops at the format's limit after 11 s with "can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT"; nothing is left on it |
 | The same to an ExFAT disk image, and restored from it | PASS: 4.83 GB in 15.9 s, restored in 8.4 s, all disks bit for bit the same. macOS adds its small `._` file next to the backup there |
 | `scripts/tests/backup-cli.sh` | PASS |
-| Swift test suites | 921 tests run one after another, 0 failures, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
+| Swift test suites | At 075840b, after the last changes: 934 tests run one after another, 0 failures, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
 
 **Not tested**:
 
@@ -56,22 +56,28 @@ The guest was prepared by hand before the export, so not everything below is wha
 
 ### Windows 11 on Arm
 
-Same Mac, QEMU 11.2.0, swtpm 0.10.2, `vitrinectl` of 1f3ca0b. A scratch VM from the zh-TW Windows 11 ISO, build 26300.9457, installed with `create-windows`:
-4 vCPU, 8 GB, 64 GB disk, agent 0.5.0. In it: a 300 MB random file and 401 small files, 400 of them with Chinese names, with their SHA-256, and an RSA key in the
-Microsoft Platform Crypto Provider. The disk takes 14.52 GB on the Mac. Shut down from Windows. The restored VM is compared with a normal boot before the export.
+Same Mac, QEMU 11.2.0, swtpm 0.10.2. Two scratch VMs, one after the other, from the zh-TW Windows 11 ISO, build 26300.9457, installed with `create-windows`, agent 0.5.0, 4 vCPU, 64 GB disk:
+the first with 8 GB of memory (`vitrinectl` of 1f3ca0b), the second with 4 GB (379156a). In each: one random file (300 MB, 50 MB), 400 small files with Chinese names and an empty one, with their SHA-256, and an
+RSA key in the Microsoft Platform Crypto Provider. Shut down from Windows. A restored VM is compared with a normal boot before the export.
+
+For the restore next to the original the Mac had too little room for two disks and a backup. So the second VM was made smaller (most Store apps, Edge and the recovery image removed, Windows Update off, page file limited to 1 GB), and the original's disk image was
+deleted after the export, with the rest of its package left in place. Before the first boot it was put back by hand as an APFS clone of the restored disk; its SHA-256 is that of the disk that was exported.
 
 | Check | Result |
 |---|---|
-| Export with a password | PASS: 56 s, 13.15 GB, 91 % of what the disk takes (probably because Windows had compressed its system files itself, CompactOS; not measured); the original's files are unchanged |
+| Export with a password | PASS: 56 s, 13.15 GB from a disk that takes 14.52 GB (probably because Windows had compressed its system files itself, CompactOS; not measured); the original's files are unchanged. The smaller VM: 43 s, 8.59 GB from 9.85 GB |
 | Restore after the original was deleted | PASS: 42 s. Same name, id and MAC address; disk, firmware variables, TPM state and configuration bit for bit the same. The disk takes 14.44 GB |
-| First boot of the restored VM | PASS: the agent connects after 24 s, as before the export; all 402 files are right, `chkdsk C: /scan` finds nothing, the event log has no new kind of error, network and HTTPS work, MachineGuid is the same |
-| TPM | PASS: the key made before the export opens and gives the same signature. `Get-Tpm` fails with 0x80284001 and the TPM driver logs event 15, both exactly as before the export (see the 0.4.2 round) |
+| First boot of that VM | PASS: the agent connects after 24 s, as before the export; all 402 files are right, `chkdsk C: /scan` finds nothing, the event log has no new kind of error, network and HTTPS work, MachineGuid is the same |
+| Restore next to the original | PASS: 30 s. New id and MAC address, and a note says so; disk, firmware variables and TPM state bit for bit the same. The rest of the original's package wasn't changed |
+| First boot of the VM with the new identity | PASS: agent after 31 s, all 402 files right, `chkdsk` clean, no new kind of error. The network works at once with the new MAC address (DHCP); Windows sees no new adapter and no new network. Computer name and MachineGuid stay those of the original |
+| Original and restored VM at the same time | PASS: both agents connect, each VM has its own files, HTTPS works in both, no address conflict. Both have 10.0.2.15, because each has a NAT network of its own |
+| TPM | PASS: the key made before the export opens and gives the same signature in both restored VMs, also with the new identity and while the original runs. `Get-Tpm` fails with 0x80284001 and the TPM driver logs event 15, as before the export (see the 0.4.2 round) |
 | Wrong password | PASS: refused, exit 1, no VM |
 
 **Not tested** with Windows:
 
-- Restoring next to the original, so a new identity: too little free space for a second copy. How the network and activation react to it is unknown.
-- An activated Windows (this one never was), and BitLocker (off).
+- Original and restored VM on one network (named or bridged). They have the same computer name there, until one is renamed in Windows.
+- An activated Windows (these never were), so also not whether a new identity costs the activation; and BitLocker (off).
 - Secure Boot: Arm guests have none. x64 guests weren't tried.
 - A backup without a password, and starting the VM while the export is still writing (both done with Linux).
 
