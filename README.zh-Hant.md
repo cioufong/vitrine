@@ -111,7 +111,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   橋接（透過只需安裝一次的小型 root 輔助程式，以 root 執行前會先驗證其程式碼簽章）／無網路，兩種後端都支援 TCP 與 UDP 連接埠轉送
   （[docs/networking.md](docs/networking.md)）、
   共享資料夾（VZ 用 virtiofs、QEMU Linux 用 9p）、序列主控台（`vitrinectl console`，可寫成腳本）、
-  QEMU GDB stub、透過 SSH 推送／拉取檔案、備份成單一檔案並從中還原、匯入 VMware、Parallels、VirtualBox、UTM 的虛擬機器與 OVA/OVF 套件（或單一 qcow2/VMDK/VHDX/VDI 磁碟）、
+  QEMU GDB stub、透過 SSH 推送／拉取檔案、備份成單一檔案並從中還原、輸入 VMware、Parallels、VirtualBox、UTM 的虛擬機器與 OVA/OVF 套件（或單一 qcow2/VMDK/VHDX/VDI 磁碟）、
   用於自動化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虛擬機器執行時讓 Mac 保持喚醒，
   以及 x86_64 QEMU 客體系統使用 Microsoft 金鑰的 Secure Boot（已驗證 Debian 的已簽署 shim → GRUB；
   開啟 Secure Boot 的 Windows 尚未驗證）。
@@ -258,6 +258,7 @@ vitrinectl list
 存放虛擬機器的磁碟是 APFS 格式且可用空間超過 5 GB 時，Vitrine 會先以 APFS 複製虛擬機器的檔案，因此寫入備份時，
 虛擬機器就可以再次啟動；否則虛擬機器會保持鎖定，直到檔案寫入完成。備份會先完整讀回並檢查，
 之後才會取得正式的檔名；既有的檔案永遠不會被取代。存放虛擬機器的磁碟會一直保留至少 5 GB 的可用空間。
+輸出時如果遭到強制結束或停電，備份的資料夾中可能會留下隱藏的 `.<名稱>.partial-…` 檔案；一小時後再輸出到該資料夾時就會移除，也可以自行刪除。
 
 **密碼** 可以不設，設定時至少要有 8 個字元。忘記的密碼無法找回：沒有密碼，任何人都無法還原此備份。沒有設定密碼時，
 任何取得檔案的人都能讀取虛擬機器磁碟上的所有內容，以及客體系統帳號的密碼（如果 Vitrine 有儲存）。每份備份也會記載
@@ -275,6 +276,7 @@ Vitrine 會在還原後逐一列出：共享資料夾、套件以外的檔案、
 
 **請只還原你信任的人所提供的備份。** 還原的虛擬機器會執行備份中的任何內容。如果剪貼板共享原本已開啟，便會保持開啟：
 虛擬機器視窗位於最前面時，客體系統可以讀取你在這台 Mac 上拷貝的內容，直到你在「組態」▸「選項」中關閉「共享剪貼板」。
+3D 加速也會保持開啟，讓客體系統可以接觸到這台 Mac 上更多的圖形軟體，直到你在「組態」▸「硬體」▸「圖形」中將它關閉。
 
 哪些已用真實的虛擬機器驗證、哪些沒有，請見 [docs/verification.md](docs/verification.md)（英文）。
 
@@ -354,7 +356,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。
 - 備份：增量備份、排程備份，以及輸出快照（目前已可輸出整台虛擬機器）。
-- 匯出成其他格式，與匯入功能相對應。
+- 輸出成其他格式，與輸入功能相對應。
 - 所有客體系統類型都支援範本，不只 Windows：安裝一次，建立多台。
 - 登入時自動啟動虛擬機器，以及排程啟動與停止。
 - 每台虛擬機器的 CPU、記憶體與磁碟資源上限與警示；目前狀態列只顯示用量。

@@ -267,6 +267,8 @@ A backup is one compressed file, made from a VM that is shut down (not suspended
 If your VMs are on an APFS disk with more than 5 GB free, Vitrine first clones the files, so the VM can start again
 while the backup is written. Otherwise the VM stays locked until the file is written. The file is read back and checked
 before it gets its name, and an existing file is never replaced. At least 5 GB stay free on the disk with your VMs.
+A killed export or a power cut can leave a hidden `.<name>.partial-…` file in the backup's folder; an export to that
+folder an hour or more later removes it, or you can delete it yourself.
 
 **The password** is optional and has at least 8 characters. It can't be recovered: without it nobody can restore the
 backup. Without a password, anyone who gets the file can read everything on the VM's disks and the password of the
@@ -287,7 +289,8 @@ port forwards are left out. CPUs and memory are reduced to what the Mac has.
 
 **Restore backups only from people you trust.** The VM runs whatever is in the file. If it had clipboard sharing on,
 that stays on: while its window is in front, the guest can read what you copy on this Mac, until you turn off
-“Share clipboard” under Configuration ▸ Options.
+“Share clipboard” under Configuration ▸ Options. 3D acceleration stays on too if it was, and gives the guest access
+to more of this Mac's graphics software until you turn it off under Configuration ▸ Hardware ▸ Graphics.
 
 What was checked with a real VM, and what wasn't, is in [docs/verification.md](docs/verification.md).
 

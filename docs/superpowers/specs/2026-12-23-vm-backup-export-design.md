@@ -26,7 +26,7 @@ folder by hand, which can turn a 64 GB sparse disk into 64 GB of real data.
 - **Checked:** after writing, the file is read back in full. Only then does it get its name. A failed or
   cancelled export leaves nothing that looks like a backup, and an existing file is never replaced. A killed one
   can leave a hidden `.<name>.partial-<UUID>` file. A later export into that folder removes it, once nobody has written
-  to it for an hour and it isn't in use. It can also leave its clones in the library, as `.vitrine-export-<UUID>`. The
+  to it for an hour and it isn't in use (its date is renewed while it is read back). It can also leave its clones in the library, as `.vitrine-export-<UUID>`. The
   next export, or the next start of the app, removes them unless they are in use (clones that had not been locked yet,
   `.vitrine-new-export-<UUID>`, once they are an hour old).
 - **Restore** through the present Import, always as a new VM. If the library still has the original (same
@@ -37,7 +37,8 @@ folder by hand, which can turn a 64 GB sparse disk into 64 GB of real data.
   folders and every reference to a file outside the package are left out, and the user is told which. So are port
   forwards open to more than this Mac. The microphone, starting with Vitrine, connecting new USB devices
   without asking and the GDB port are turned off. Named and bridged networks are replaced (see the manifest
-  below). Port forwards for this Mac only and clipboard sharing stay as they were, and both are pointed out.
+  below). Port forwards for this Mac only, clipboard sharing and 3D acceleration stay as they were, and all are
+  pointed out.
   CPUs and memory are reduced to what the Mac has.
 - **Space:** 5 GB always stays free on the disk that holds the library, 500 MB on any other. Checked before and during.
 - In the app (Export… in the VM's menu; Import…, or the file opened in the Finder) and in `vitrinectl`, which takes
@@ -53,7 +54,8 @@ the lowercase hex SHA-256 of `vitrine-backup-1\n` + the user's password (NFC, UT
 
 Entries, all with `TYP` = `F`:
 1. `PAT` `manifest.json`, `DAT`: version, created, Vitrine version, VM name, guest, architecture, backend,
-   installed OS, and per file: path, size, data bytes. For a VM on a named network also `networkGivesInternet`:
+   installed OS, and per file: path, size, data bytes, and `virtualSize`, the size of the disk in an ASIF image. Sizes
+   over 64 TB are refused, and a disk larger than described too: the review shows how large the disks can grow. For a VM on a named network also `networkGivesInternet`:
    whether that network leads to the internet, left out when that isn't known. A restore gives such a VM the
    shared network (NAT) only when it is true, and no network otherwise. A bridged VM gets the shared network.
 2. Per piece of data, at most 4 MiB: `PAT` `files/<path>`, `OFF`, `DAT`. Holes and 64 KiB blocks of zeros are left out.

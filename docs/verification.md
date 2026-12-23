@@ -20,7 +20,8 @@ The guest was prepared by hand before the export, so not everything below is wha
 
 - The image's network settings (netplan, written by cloud-init) matched the adapter by its MAC address. They were changed
   to match the interface name. **A guest whose network settings name its MAC address has no network after a restore with
-  a new identity, until those settings are changed in the guest.** The restore says so in its notes.
+  a new identity, until those settings are changed in the guest.** That follows from how netplan works; a restore with
+  the image's own settings was not run. The restore says so in its notes (since 53a6e6c, where the text was seen).
 - In the VM's `config.json`, `backend: qemu` and the image's old MAC address were set by hand (the import had chosen
   Virtualization.framework and a new address).
 - The file with the guest account's password was put into the VM's package by hand; Vitrine writes one only for the guests
@@ -35,7 +36,7 @@ The guest was prepared by hand before the export, so not everything below is wha
 | Space of the restored disk | PASS: 2.93 GB, the original 2.95 GB (blocks of zeros are left out) |
 | What isn't taken over | PASS: the shared folder and a port forward on 0.0.0.0 are left out and named; the forward on 127.0.0.1 and clipboard sharing stay and are pointed out |
 | One bit flipped in the middle; cut at 90 % (each with and without a password) | PASS: all four refused with a reason, exit 1, and the library stayed empty |
-| Wrong password; no password | PASS: both refused with a reason, exit 1. That the library stays empty was checked with the backup of a VM that has a 5 MB disk and never boots |
+| Wrong password; no password | PASS: both refused with a reason, exit 1. That the library stays empty was checked again with the release build of 53a6e6c and the backup of a VM that has a 5 MB disk and never boots |
 | Export onto an existing file | PASS: refused |
 | Backup over 4 GB to a FAT32 disk image (4 disks of 1.2 GB random data) | PASS: stops at the format's limit after 11 s with "can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT"; nothing is left on it |
 | The same to an ExFAT disk image, and restored from it | PASS: 4.83 GB in 15.9 s, restored in 8.4 s, all disks bit for bit the same. macOS adds its small `._` file next to the backup there |
@@ -47,13 +48,32 @@ The guest was prepared by hand before the export, so not everything below is wha
 - With a real VM: an export without clones (the VMs not on APFS, or 5 GB or less free), where the VM stays locked until the
   file is written; and cancelling an export or a restore. `scripts/tests/backup-cli.sh` and the unit tests do both with
   small disks and no guest.
-- Windows guests, so neither the TPM state nor Secure Boot after a restore with a real guest: installing one needs more
-  room than the Mac had (32 GB free; the test asks for 35 GB). Nothing was installed.
 - macOS guests: no installer (IPSW) on this Mac.
 - Guests on Virtualization.framework, and x86_64 guests.
 - macOS 14 and 15 as the host, and restoring on a different Mac.
 - Backups on network shares and in iCloud Drive.
 - The app's sheets with these VMs: this round used the command line.
+
+### Windows 11 on Arm
+
+Same Mac, QEMU 11.2.0, swtpm 0.10.2, `vitrinectl` of 1f3ca0b. A scratch VM from the zh-TW Windows 11 ISO, build 26300.9457, installed with `create-windows`:
+4 vCPU, 8 GB, 64 GB disk, agent 0.5.0. In it: a 300 MB random file and 401 small files, 400 of them with Chinese names, with their SHA-256, and an RSA key in the
+Microsoft Platform Crypto Provider. The disk takes 14.52 GB on the Mac. Shut down from Windows. The restored VM is compared with a normal boot before the export.
+
+| Check | Result |
+|---|---|
+| Export with a password | PASS: 56 s, 13.15 GB (Windows had compressed its system files itself, CompactOS); the original's files are unchanged |
+| Restore after the original was deleted | PASS: 42 s. Same name, id and MAC address; disk, firmware variables, TPM state and configuration bit for bit the same. The disk takes 14.44 GB |
+| First boot of the restored VM | PASS: the agent connects after 24 s, as before the export; all 402 files are right, `chkdsk C: /scan` finds nothing, the event log has no new kind of error, network and HTTPS work, MachineGuid is the same |
+| TPM | PASS: the key made before the export opens and gives the same signature. `Get-Tpm` fails with 0x80284001 and the TPM driver logs event 15, both exactly as before the export (see the 0.4.2 round) |
+| Wrong password | PASS: refused, exit 1, no VM |
+
+**Not tested** with Windows:
+
+- Restoring next to the original, so a new identity: too little free space for a second copy. How the network and activation react to it is unknown.
+- An activated Windows (this one never was), and BitLocker (off).
+- Secure Boot: Arm guests have none. x64 guests weren't tried.
+- A backup without a password, and starting the VM while the export is still writing (both done with Linux).
 
 ## 0.4.2 round (2026-12-22)
 
