@@ -124,7 +124,11 @@ enum ScreenText {
         // Better than naming languages, for English too. Correction would change commands, paths and names.
         request.automaticallyDetectsLanguage = true
         request.usesLanguageCorrection = false
-        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch {
+        do {
+            // Seen once, while the model was first loaded: CRImageReaderError. The next run was fine, so try again.
+            do { try VNImageRequestHandler(cgImage: image).perform([request]) }
+            catch { try VNImageRequestHandler(cgImage: image).perform([request]) }
+        } catch {
             throw VitrineError.backend("macOS couldn't read the text of the screen: \(error.localizedDescription)")
         }
         return (request.results ?? []).compactMap { found in

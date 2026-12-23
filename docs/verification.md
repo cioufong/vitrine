@@ -15,20 +15,21 @@ Fedora 45 VMs with the Xfce desktop at 1920×1200, on Virtualization.framework (
 
 | Check | f1 | q1 |
 | --- | --- | --- |
-| `read_screen` over MCP: panel, desktop icons, menu entries, terminal text | PASS, 0.6 to 1.4 s a call | PASS, 0.7 to 0.9 s |
+| `read_screen` over MCP: panel, desktop icons, menu entries, terminal text | PASS, 1.4 to 1.7 s a call | PASS, 1.3 to 1.7 s |
 | `find` "Applications", `click` there, `find` "Terminal Emulator", `click` there, type a command, `find` its output | PASS | PASS |
 | The points follow the last `screenshot` (`max_width` 800 after the default) | PASS | PASS |
-| Chinese in the terminal: 系統設定 網路連線 確定 取消 read exactly, `find` 網路連線 gives its middle | PASS | not run |
+| Chinese in the terminal: 系統設定 網路連線 確定 取消 read exactly, `find` 網路連線 gives its middle | PASS | PASS |
 | A screen without text (black or white while the desktop installs): says so | PASS | PASS |
 | Before any system runs: the UEFI messages and boot menu of an empty QEMU VM, in 8×19-pixel letters | — | PASS, every entry (`PXEv4` as `PXE04`) |
 
-Gaps: for one real screen Vision found nothing at all in one of the parts, each time again; the others had its text. Later calls read
-the whole screen once more to fill such gaps, and use parts of 1000×600. With the real recognition on drawn screens, compared line by line
+Gaps: for one real screen Vision found nothing at all in one of the parts, each time again; the others had its text. `read_screen` therefore reads
+the whole screen once more to fill such gaps. Once, while a new build loaded the model, Vision failed with `CRImageReaderError`; it
+didn't happen again, and a failed part is now tried twice. With the real recognition on drawn screens, compared line by line
 (`l` and `1`, `O` and `0` taken as the same):
 
 | Drawn | Result |
 | --- | --- |
-| Windows with 11 to 15-point text in English and Chinese at random places, 1280×800 to 3024×1964, 1,097 lines | no line lost, 7 % of the characters misread |
+| Windows with 11 to 15-point text in English and Chinese at random places, 1280×800 to 3024×1964, 1,097 lines | no line lost, 7 % of the characters misread, one stray extra line |
 | Random words and long paths, lines of all lengths, 13 to 26 pixels, 1280×800 to 5120×2880, 900 lines | 22 lines with more than three wrong characters |
 | The same, every line as wide as the screen, 900 lines | 231 such lines, nearly all of them 13 or 16 pixels high: part of the line missing or misread |
 
