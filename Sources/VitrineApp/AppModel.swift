@@ -37,14 +37,39 @@ final class AppModel: ObservableObject {
     /// Opens a VM's display window (SwiftUI's openWindow, handed over by the Control Center) for
     /// code outside views, such as vitrine://show.
     var openVMWindow: ((String) -> Void)?
+    /// The same for the Control Center, for a backup opened in the Finder.
+    var openControlCenter: (() -> Void)?
     private var subscriptions: [String: AnyCancellable] = [:]
     /// Pending app-catalog requests by bundle path (see createLaunchers).
     var catalogWaiters: [String: (AppCatalog) -> Void] = [:]
     /// The import under way (File ▸ Import…, or a drop on the Control Center), if any.
     let importSession = VMImportSession()
+    /// The export under way (Export… in a VM's menu), if any. Never together with an import.
+    let exportSession = VMExportSession()
 
-    /// Asks before an import under way is thrown away by quitting. True to go ahead.
-    static func confirmStoppingImport() -> Bool {
+    /// An import or an export runs that quitting would stop.
+    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy }
+
+    /// Asks before an import or export under way is thrown away by quitting. True to go ahead.
+    func confirmStoppingTransfer() -> Bool {
+        guard exportSession.isBusy else { return Self.confirmStoppingImport() }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "“\(exportSession.bundle?.name ?? "")” is being exported")
+        alert.informativeText = String(localized: "Quitting stops the export and removes the unfinished backup. The virtual machine is not changed.")
+        alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
+        alert.addButton(withTitle: String(localized: "Stop Export and Quit"))
+        alert.alertStyle = .warning
+        NSApp.activate()
+        return alert.runModal() != .alertFirstButtonReturn
+    }
+
+    /// Stops them and waits until the engine has cleaned up.
+    func stopTransfers() async {
+        await importSession.cancelAndWait()
+        await exportSession.cancelAndWait()
+    }
+
+    private static func confirmStoppingImport() -> Bool {
         let alert = NSAlert()
         alert.messageText = String(localized: "A virtual machine is being imported")
         alert.informativeText = String(localized: "Quitting stops the import and removes the partly imported virtual machine. The original is not changed.")
@@ -56,15 +81,16 @@ final class AppModel: ObservableObject {
     }
 
     /// Quit from the menus. AppKit refuses to quit while a window shows a sheet, before the app
-    /// delegate is asked, so with the import sheet up Quit did nothing at all. Here the import is
+    /// delegate is asked, so with the import sheet up Quit did nothing at all. Here the import or export is
     /// settled first (asking if one is running) and its sheet closed; then the app quits as usual.
     func requestQuit() {
-        guard importSession.isActive else { NSApp.terminate(nil); return }
-        if importSession.isBusy, !Self.confirmStoppingImport() { return }
+        guard importSession.isActive || exportSession.isActive else { NSApp.terminate(nil); return }
+        if isTransferring, !confirmStoppingTransfer() { return }
         Task { @MainActor in
-            await importSession.cancelAndWait()
-            for _ in 0..<100 where importSession.isBusy { try? await Task.sleep(nanoseconds: 50_000_000) }
+            await stopTransfers()
+            for _ in 0..<100 where isTransferring { try? await Task.sleep(nanoseconds: 50_000_000) }
             importSession.close()
+            exportSession.close()
             // The sheet takes a moment to leave its window; quitting before that is refused again.
             for _ in 0..<60 where NSApp.windows.contains(where: { $0.attachedSheet != nil }) {
                 try? await Task.sleep(nanoseconds: 50_000_000)
@@ -118,7 +144,8 @@ final class AppModel: ObservableObject {
 
     init() {
         Self.recoverLibraryAtLaunch()
-        Task.detached(priority: .utility) { VMBackup.removeLeftovers() }
+        let library = VMLibrary.root
+        Task.detached(priority: .utility) { VMBackup.removeLeftovers(in: library) }
         refresh()
         AppModel.shared = self
         thumbnailTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in

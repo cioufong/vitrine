@@ -60,6 +60,12 @@ public enum BackupError: Error, LocalizedError, Equatable {
     case passwordTooShort
     case noSpace(needed: UInt64)
     case exists(String)
+    /// The VM runs, or something else works on it. With the reason in words.
+    case inUse(String)
+    /// The VM's name.
+    case suspended(String)
+    /// The folder's disk has a format that can't hold files over 4 GB.
+    case tooBigForDisk(String)
 
     public var errorDescription: String? {
         switch self {
@@ -71,6 +77,9 @@ public enum BackupError: Error, LocalizedError, Equatable {
         case .passwordTooShort: return "The password must have at least \(BackupArchive.minimumPasswordLength) characters."
         case .noSpace(let needed): return "Not enough free disk space: \(formatBytes(needed)) needed."
         case .exists(let path): return "\(path) already exists."
+        case .inUse(let reason): return reason
+        case .suspended(let name): return "\(name) is suspended; shut it down (or discard its suspended state) before exporting it"
+        case .tooBigForDisk(let folder): return "The format of the disk with \(folder) can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT."
         }
     }
 }

@@ -71,9 +71,7 @@ extension VMBackup {
         guard lstat(destination.path, &info) != 0 else { throw VitrineError.io("\(destination.path) already exists") }
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         let space = Space(library, library: library, hooks: hooks)
-        // Without holes in files (a disk formatted as ExFAT) the disks take their full size.
-        let hasHoles = pathconf(library.path, _PC_MIN_HOLE_SIZE) > 0
-        let size = manifest.files.reduce(0) { $0 + (hasHoles ? $1.dataBytes : $1.size) }
+        let size = sizeOnDisk(of: manifest, in: library)
         // Not more than a signed number holds, for whoever formats it.
         let noSpace = BackupError.noSpace(needed: min(size, UInt64(Int64.max) - space.reserve) + space.reserve)
         guard !space.isLow(before: min(size, UInt64(Int64.max))) else { throw noSpace }
@@ -147,6 +145,13 @@ extension VMBackup {
         }
         progress(.init(stage: .checking, fraction: 1))
         return Restored(bundle: bundle, notes: notes)
+    }
+
+    /// What the restored VM takes of the disk with `library`, which exists.
+    public static func sizeOnDisk(of manifest: BackupManifest, in library: URL = VMLibrary.root) -> UInt64 {
+        // Without holes in files (a disk formatted as ExFAT) the disks take their full size.
+        let hasHoles = pathconf(library.path, _PC_MIN_HOLE_SIZE) > 0
+        return manifest.files.reduce(0) { $0 + (hasHoles ? $1.dataBytes : $1.size) }
     }
 
     // MARK: Files
@@ -284,7 +289,7 @@ extension VMBackup {
     // MARK: Settings
 
     /// Text of the backup for display: one line without control characters, not longer than `limit`.
-    fileprivate static func printable(_ text: String, _ limit: Int, lines: Bool = false) -> String {
+    public static func printable(_ text: String, _ limit: Int = 200, lines: Bool = false) -> String {
         let scalars = text.unicodeScalars.filter { !isControl($0) || lines && ($0 == "\n" || $0 == "\t") }
         return String(String(String.UnicodeScalarView(scalars)).prefix(limit))
     }

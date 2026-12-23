@@ -50,15 +50,21 @@ struct ImportSheet: View {
             switch session.step {
             case .inspecting(let url):
                 busy(title: String(localized: "Reading “\(url.lastPathComponent)”…"), detail: nil)
+            case .password(let url, let isWrong):
+                BackupPasswordForm(session: session, url: url, isWrong: isWrong)
             case .review(let review):
                 ImportReviewForm(session: session, review: review)
+            case .importing(let review) where review.kind == .backup:
+                BackupProgressView(title: String(localized: "Restoring “\(session.name)”…"),
+                                   label: BackupProgress.restoreLabel(session.progress?.stage), fraction: session.progress?.fraction,
+                                   stopping: session.cancelling ? String(localized: "Stopping and removing the unfinished virtual machine…") : nil)
             case .importing:
                 busy(title: String(localized: "Importing “\(session.name)”…"),
                      detail: session.cancelling ? String(localized: "Cancelling…") : session.localizedStatus)
             case .finished(let name, let notes):
                 finished(name: name, notes: notes)
             case .failed(let message, _):
-                failed(message)
+                FailureView(title: "Import failed", message: message)
             case nil:
                 EmptyView()
             }
@@ -84,23 +90,21 @@ struct ImportSheet: View {
                 .font(.title3.weight(.semibold))
                 .symbolRenderingMode(.multicolor)
             Text("Check these before starting it:").foregroundStyle(.secondary)
-            ForEach(notes, id: \.self) { note in
-                IssueRow(line: .init(text: ImportIssueText.sentence(note)), severity: .warning)
+            ViewThatFits(in: .vertical) {
+                noteList(notes)
+                ScrollView { noteList(notes) }
             }
+            .frame(maxHeight: 420)
         }
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func failed(_ message: String) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 44)).foregroundStyle(.orange)
-            Text("Import failed").font(.title2.weight(.semibold))
-            Text(message).textSelection(.enabled).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .frame(maxWidth: 520)
+    private func noteList(_ notes: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(notes, id: \.self) { IssueRow(line: .init(text: $0), severity: .warning) }
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, minHeight: 200)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var footer: some View {
@@ -110,6 +114,11 @@ struct ImportSheet: View {
             }
             Spacer()
             switch session.step {
+            case .password:
+                Button("Cancel") { session.cancel() }.keyboardShortcut(.cancelAction)
+                Button("Continue") { session.submitPassword() }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .disabled(session.password.isEmpty)
             case .review(let review):
                 Button("Cancel") { session.cancel() }.keyboardShortcut(.cancelAction)
                 Button("Import") { session.startImport() }
@@ -122,6 +131,34 @@ struct ImportSheet: View {
             }
         }
         .padding(14)
+    }
+}
+
+private struct BackupPasswordForm: View {
+    @ObservedObject var session: VMImportSession
+    let url: URL
+    let isWrong: Bool
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "lock.doc").font(.system(size: 34, weight: .light)).accessibilityHidden(true)
+            Text("“\(url.lastPathComponent)” is protected with a password").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+            SecureField("Password", text: $session.password, prompt: Text("Password"))
+                .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 280)
+                .focused($isFocused)
+                .accessibilityLabel("Password of the backup")
+            if isWrong {
+                Text(BackupText.message(for: BackupError.wrongPasswordOrDamaged)).foregroundStyle(.red).font(.callout)
+            }
+            if url.pathExtension.lowercased() != VMBackup.pathExtension {
+                Text("Vitrine takes this file for a backup because it is an Apple Archive, as backups are.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity, minHeight: 200)
+        .onAppear { isFocused = true }
     }
 }
 
@@ -163,7 +200,8 @@ private struct ImportReviewForm: View {
                     }
                 }
                 system
-                if review.kind != .utm {
+                if let backup = review.backup { contents(of: backup.manifest, isProtected: backup.isProtected) }
+                if review.kind != .utm && review.kind != .backup {
                     Section("Hardware") {
                         ValueSlider("Processors", selection: $session.cpuCount, values: Array(2...max(2, hostCPUs))) { "\($0)" }
                         ValueSlider("Memory", selection: $session.memoryMiB,
@@ -197,6 +235,7 @@ private struct ImportReviewForm: View {
         switch review.kind {
         case .diskImage: return "internaldrive"
         case .utm: return "shippingbox"
+        case .backup: return "arrow.counterclockwise.square"
         case .wholeVM: return "square.and.arrow.down.on.square"
         }
     }
@@ -206,6 +245,7 @@ private struct ImportReviewForm: View {
         case .wholeVM(let f): return f.displayName
         case .utm: return "UTM"
         case .diskImage: return String(localized: "Disk image")
+        case .backup: return String(localized: "Vitrine backup")
         }
     }
 
@@ -217,13 +257,23 @@ private struct ImportReviewForm: View {
         }
     }
 
-    private func osLabel(_ os: VMConfig.GuestOS) -> String {
-        switch os {
-        case .linux: return "Linux"
-        case .windows: return "Windows"
-        case .macOS: return "macOS"
+    /// The manifest may come from a stranger: its text is only shown cleaned (`VMBackup.printable`).
+    @ViewBuilder private func contents(of manifest: BackupManifest, isProtected: Bool) -> some View {
+        Section("Backup") {
+            LabeledContent("Virtual machine", value: VMBackup.printable(manifest.name))
+            LabeledContent("Operating system", value: VMImportSession.guestLabel(of: manifest))
+            LabeledContent("Architecture", value: VMImportSession.architectureLabel(of: manifest))
+            LabeledContent("Size on disk after restoring", value: VMImportSession.sizeLabel(of: manifest))
+            LabeledContent("Created", value: manifest.created.formatted(date: .long, time: .shortened))
+            LabeledContent("Protection", value: isProtected ? String(localized: "With a password") : String(localized: "Without a password"))
+        }
+        Section {
+            Text("A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. If it had clipboard sharing on, that stays on: its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options.")
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
+
+    private func osLabel(_ os: VMConfig.GuestOS) -> String { VMImportSession.osLabel(os) }
 
     private func engineLabel(_ backend: VMConfig.Backend, _ arch: VMConfig.Architecture) -> String {
         backend == .vz ? "Virtualization.framework"
@@ -312,7 +362,7 @@ private struct ImportReviewForm: View {
 }
 
 /// A warning (yellow) or a reason the import can't go ahead (red).
-private struct IssueRow: View {
+struct IssueRow: View {
     enum Severity { case warning, blocker }
     let line: ImportIssueText.Line
     let severity: Severity

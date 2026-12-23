@@ -1,6 +1,7 @@
 import XCTest
 @testable import VitrineCore
 @testable import vitrinectl
+import VitrineVZ
 
 final class BackupCommandsTests: XCTestCase {
     private var root: URL!
@@ -103,15 +104,15 @@ final class BackupCommandsTests: XCTestCase {
 
     func testFreeName() throws {
         func take(_ name: String) throws { try fm.createDirectory(at: VMLibrary.bundleURL(named: name), withIntermediateDirectories: true) }
-        XCTAssertEqual(freeVMName(like: "My VM"), "My-VM")
+        XCTAssertEqual(VMImportName.unused(like: "My VM"), "My-VM")
         try take("My-VM")
-        XCTAssertEqual(freeVMName(like: "My VM"), "My-VM-2")
+        XCTAssertEqual(VMImportName.unused(like: "My VM"), "My-VM-2")
         try take("My-VM-2")
-        XCTAssertEqual(freeVMName(like: "My VM"), "My-VM-3")
+        XCTAssertEqual(VMImportName.unused(like: "My VM"), "My-VM-3")
         let long = String(repeating: "a", count: 64)
         try take(long)
-        XCTAssertEqual(freeVMName(like: long), String(repeating: "a", count: 62) + "-2")
-        XCTAssertEqual(freeVMName(like: "../../\u{1B}[2J"), "2J")
+        XCTAssertEqual(VMImportName.unused(like: long), String(repeating: "a", count: 62) + "-2")
+        XCTAssertEqual(VMImportName.unused(like: "../../\u{1B}[2J"), "2J")
     }
 
     private func backup(_ name: String, password: String?) throws -> URL {
@@ -127,18 +128,18 @@ final class BackupCommandsTests: XCTestCase {
     }
 
     func testKnowsBackups() throws {
-        XCTAssertTrue(isBackup(URL(fileURLWithPath: "/missing/a.VitrineBackup")))
-        XCTAssertTrue(isBackup(try backup("open", password: nil)))
-        XCTAssertTrue(isBackup(try backup("locked.bak", password: "long enough")))
+        XCTAssertTrue(ImportSource.isBackup(URL(fileURLWithPath: "/missing/a.VitrineBackup")))
+        XCTAssertTrue(ImportSource.isBackup(try backup("open", password: nil)))
+        XCTAssertTrue(ImportSource.isBackup(try backup("locked.bak", password: "long enough")))
         // The other importers get everything they got before.
-        for name in ["a.img", "a.ova", "a.utm"] { XCTAssertFalse(isBackup(try backup(name, password: nil)), name) }
+        for name in ["a.img", "a.ova", "a.utm"] { XCTAssertFalse(ImportSource.isBackup(try backup(name, password: nil)), name) }
         for (name, contents) in [("raw", Data(count: 4096)), ("qcow", Data("QFI\u{FB}".utf8)), ("empty", Data()), ("other", Data("pbze".utf8) + Data(count: 100))] {
             let url = root.appendingPathComponent(name)
             try contents.write(to: url)
-            XCTAssertFalse(isBackup(url), name)
+            XCTAssertFalse(ImportSource.isBackup(url), name)
         }
-        XCTAssertFalse(isBackup(root))
-        XCTAssertFalse(isBackup(URL(fileURLWithPath: "/missing/disk")))
+        XCTAssertFalse(ImportSource.isBackup(root))
+        XCTAssertFalse(ImportSource.isBackup(URL(fileURLWithPath: "/missing/disk")))
     }
 
     func testNotes() {

@@ -30,7 +30,7 @@ func exportBackup(_ args: Args) throws {
     print("exported \(b.name) → \(url.path) (\(formatBytes(size ?? 0))\(password == nil ? "" : ", protected with a password"))")
 }
 
-/// `vitrinectl import <file>` when `isBackup(file)`.
+/// `vitrinectl import <file>` when `ImportSource.isBackup(file)`.
 func importBackup(_ url: URL, _ args: Args) throws {
     if let refusal = backupOptionRefusal(args, import: true) { die(refusal) }
     args.requireValues()
@@ -46,7 +46,7 @@ func importBackup(_ url: URL, _ args: Args) throws {
     let restored = stoppable(leaves: "no VM was created") { cancellation in
         let original: String
         do { original = try BackupArchive.readManifest(url, password: password).name } catch { throw explained(error, for: url) }
-        let name = explicit ?? freeVMName(like: original)
+        let name = explicit ?? VMImportName.unused(like: original)
         let progress = BackupProgress(writing: "unpacking")
         defer { progress.finish() }
         return try VMBackup.restore(url, name: name, password: password, cancellation: cancellation, progress: progress.show)
@@ -59,17 +59,7 @@ func importBackup(_ url: URL, _ args: Args) throws {
     }
 }
 
-/// Whether `import` has to restore `url`: by its extension, or by its contents for a file that no other importer
-/// knows by its extension. No disk image starts as an Apple Archive does.
-func isBackup(_ url: URL) -> Bool {
-    let ext = url.pathExtension.lowercased()
-    if ext == VMBackup.pathExtension { return true }
-    if ImportSource.allExtensions.contains(ext) { return false }
-    do { _ = try BackupArchive.readManifest(url, password: nil) } catch BackupError.needsPassword, BackupError.newerVersion { return true } catch { return false }
-    return true
-}
-
-/// Says so when it was only the format of a file with another extension that made it a backup (`isBackup`).
+/// Says so when it was only the format of a file with another extension that made it a backup (`ImportSource.isBackup`).
 func explained(_ error: Error, for url: URL) -> Error {
     guard url.pathExtension.lowercased() != VMBackup.pathExtension else { return error }
     switch error as? BackupError {
@@ -109,7 +99,7 @@ func backupOptionRefusal(_ args: Args, import isImport: Bool) -> String? {
 /// For an `import` without a file: the refusal when an option took the backup for its value, as in
 /// `import --password=secret file.vitrinebackup`.
 func refusalOfTakenBackup(_ args: Args) -> String? {
-    guard args.options.values.contains(where: { isBackup(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }) else { return nil }
+    guard args.options.values.contains(where: { ImportSource.isBackup(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }) else { return nil }
     return backupOptionRefusal(args, import: true)
 }
 
@@ -128,17 +118,6 @@ func backupDestination(_ path: String) throws -> (url: URL, addedExtension: Bool
 private func isThere(_ url: URL) -> Bool {
     var info = stat()
     return lstat(url.path, &info) == 0
-}
-
-/// A valid name like that of the exported VM, with a number when the library has that one.
-func freeVMName(like original: String) -> String {
-    let base = VMImportName.sanitize(original)
-    var name = base, n = 1
-    while isThere(VMLibrary.bundleURL(named: name)) {
-        n += 1
-        name = base.prefix(64 - "-\(n)".count) + "-\(n)"
-    }
-    return name
 }
 
 // MARK: Passwords
@@ -233,13 +212,14 @@ private func note(_ text: String, to file: FileHandle = .standardOutput) { file.
 
 /// What anyone can read in a backup without a password.
 func unprotectedWarning(_ config: VMConfig, of bundle: VMBundle) -> String {
-    var contents = ["everything on the VM's disks"]
-    if GuestCredentialStore.password(in: bundle) != nil { contents.append("the password of the guest's account") }
-    if !config.shares.isEmpty { contents.append("the names and locations of its shared folders") }
-    var paths = config.disks.map(\.path) + (config.extraMedia ?? []) + [config.installMedia, config.driverMedia].compactMap { $0 }
-    let package = MCPPathPolicy.resolve(bundle.url.path)
-    paths.removeAll { MCPPathPolicy.isInside(MCPPathPolicy.resolve(bundle.resolve($0).path), package) }
-    if !paths.isEmpty { contents.append("the names and locations of the files it uses outside its package") }
+    let contents = VMBackup.readable(in: bundle, config: config).map { part in
+        switch part {
+        case .disks: "everything on the VM's disks"
+        case .guestPassword: "the password of the guest's account"
+        case .sharedFolders: "the names and locations of its shared folders"
+        case .outsideFiles: "the names and locations of the files it uses outside its package"
+        }
+    }
     return "the backup has no password. Anyone who gets the file can read " + contents.joined(separator: ", ")
 }
 

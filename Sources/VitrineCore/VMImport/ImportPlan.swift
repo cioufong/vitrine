@@ -181,6 +181,22 @@ public enum VMImportName {
         return VMCreationJob.isValidVMName(out) ? out : "Imported-VM"
     }
 
+    /// `sanitize(raw)`, with a number when the library has a VM of that name.
+    public static func unused(like raw: String) -> String {
+        /// Also for a link to nothing.
+        func isTaken(_ name: String) -> Bool {
+            var info = stat()
+            return lstat(VMLibrary.bundleURL(named: name).path, &info) == 0
+        }
+        let base = sanitize(raw)
+        var name = base, n = 1
+        while isTaken(name) {
+            n += 1
+            name = base.prefix(64 - "-\(n)".count) + "-\(n)"
+        }
+        return name
+    }
+
     /// `explicit` if given (it must already be valid: an explicit name is never silently changed),
     /// else `sanitize(derived)`.
     public static func resolve(explicit: String?, derived: String) throws -> String {

@@ -514,6 +514,72 @@
         }
       }
     },
+    "“%@” already exists, and Vitrine never replaces a file. Choose another name.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」はすでに存在し、Vitrine はファイルを置き換えません。別の名前を指定してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已存在，而 Vitrine 从不替换文件。请使用其他名称。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已存在，而 Vitrine 不會取代檔案。請使用其他名稱。"
+          }
+        }
+      }
+    },
+    "“%@” is being exported": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を書き出し中です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导出“%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在輸出「%@」"
+          }
+        }
+      }
+    },
+    "“%@” is protected with a password": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」はパスワードで保護されています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”受密码保护"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」受密碼保護"
+          }
+        }
+      }
+    },
     "3D": {
       "localizations": {
         "ja": {
@@ -576,6 +642,1514 @@
           "stringUnit": {
             "state": "translated",
             "value": "3D 加速需要 Arm（aarch64）客體系統。"
+          }
+        }
+      }
+    },
+    "A forgotten password can't be recovered. Without it nobody can restore the backup.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードを忘れると取り戻せません。パスワードがなければ、誰もバックアップを復元できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忘记的密码无法找回。没有密码，任何人都无法恢复此备份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忘記的密碼無法找回。沒有密碼，任何人都無法還原此備份。"
+          }
+        }
+      }
+    },
+    "A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. If it had clipboard sharing on, that stays on: its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元した仮想マシンでは、バックアップに含まれているものがそのまま動作します。他の人から受け取ったバックアップには注意してください。クリップボードの共有がオンだった場合はオンのままです。「構成」▸「オプション」で「クリップボードを共有」をオフにするまで、この Mac でコピーした内容をゲストが読み取れます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复的虚拟机会运行备份中的任何内容，因此请谨慎对待他人提供的备份。如果其中的剪贴板共享原本已打开，则会保持打开：在你到“配置”▸“选项”中关闭“共享剪贴板”之前，客户机可以读取你在这台 Mac 上拷贝的内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還原的虛擬機器會執行備份中的任何內容，因此請謹慎對待他人提供的備份。如果其中的剪貼板共享原本已開啟，便會保持開啟：在你到「組態」▸「選項」中關閉「共享剪貼板」之前，客體系統可以讀取你在這台 Mac 上拷貝的內容。"
+          }
+        }
+      }
+    },
+    "A Vitrine backup can be restored too.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine のバックアップも復元できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以恢复 Vitrine 备份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以還原 Vitrine 備份。"
+          }
+        }
+      }
+    },
+    "Another import or export isn't finished yet. Finish or cancel it, then try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の読み込みまたは書き出しがまだ終わっていません。完了するかキャンセルしてから、もう一度試してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个导入或导出尚未结束。请完成或取消它，然后再试一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一個輸入或輸出尚未結束。請完成或取消它，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Anyone who gets the file can read:": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを入手した人は誰でも、次の内容を読み取れます："
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何获得此文件的人都可以读取："
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何取得此檔案的人都可以讀取："
+          }
+        }
+      }
+    },
+    "Backup": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份"
+          }
+        }
+      }
+    },
+    "Backup File": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップファイル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份檔案"
+          }
+        }
+      }
+    },
+    "Checking the backup…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップを確認中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查备份…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查備份…"
+          }
+        }
+      }
+    },
+    "Checking the virtual machine…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンを確認中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查虚拟机…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在檢查虛擬機器…"
+          }
+        }
+      }
+    },
+    "Choose": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选取"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇"
+          }
+        }
+      }
+    },
+    "Choose where to save the backup": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップの保存先を選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选取备份的存储位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇備份的儲存位置"
+          }
+        }
+      }
+    },
+    "Choose…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选取…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇…"
+          }
+        }
+      }
+    },
+    "Clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off “Share clipboard” under Configuration ▸ Options.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリップボードの共有はオンです。仮想マシンのウインドウが手前にある間、この Mac でコピーした内容をゲストが読み取れます。他の人から受け取ったバックアップの場合は、「構成」▸「オプション」で「クリップボードを共有」をオフにできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板共享已打开：虚拟机窗口位于最前面时，客户机可以读取你在这台 Mac 上拷贝的内容。如果备份来自他人，可以在“配置”▸“选项”中关闭“共享剪贴板”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪貼板共享已開啟：虛擬機器視窗位於最前面時，客體系統可以讀取你在這台 Mac 上拷貝的內容。如果備份來自他人，可以在「組態」▸「選項」中關閉「共享剪貼板」。"
+          }
+        }
+      }
+    },
+    "Created": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作成日"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建日期"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建立日期"
+          }
+        }
+      }
+    },
+    "Disks and discs outside the VM's package aren't in the backup and were left out: %@. If you have such a file, start the VM and choose “Attach Disk Image as USB Drive…” in the Devices menu.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンのパッケージ外にあったディスクやディスクイメージはバックアップに含まれないため、除外されました：%@。該当するファイルがある場合は、仮想マシンを起動して「デバイス」▸「ディスクイメージを USB ドライブとして接続…」を選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位于虚拟机包以外的磁盘和光盘不在备份中，因此未恢复：%@。如果你有这样的文件，请启动虚拟机并选取“设备”▸“将磁盘映像挂载为 USB 驱动器…”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位於虛擬機器套件以外的磁碟和光碟不在備份中，因此未還原：%@。如果你有這樣的檔案，請啟動虛擬機器並選擇「裝置」▸「將磁碟映像檔附加為 USB 磁碟…」。"
+          }
+        }
+      }
+    },
+    "Everything on the virtual machine's disks": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンのディスク上のすべての内容"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机磁盘上的所有内容"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器磁碟上的所有內容"
+          }
+        }
+      }
+    },
+    "Export": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸出"
+          }
+        }
+      }
+    },
+    "Export a Virtual Machine": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンを書き出す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出虚拟机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸出虛擬機器"
+          }
+        }
+      }
+    },
+    "Export failed": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出しに失敗しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸出失敗"
+          }
+        }
+      }
+    },
+    "Export “%@”": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を書き出す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出“%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸出「%@」"
+          }
+        }
+      }
+    },
+    "Exported “%@”": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を書き出しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导出“%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已輸出「%@」"
+          }
+        }
+      }
+    },
+    "Exporting “%@”…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を書き出し中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导出“%@”…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在輸出「%@」…"
+          }
+        }
+      }
+    },
+    "Export…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出す…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸出…"
+          }
+        }
+      }
+    },
+    "New USB devices no longer go to the VM by themselves: Vitrine asks first. You can change that under Configuration ▸ USB & Bluetooth.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい USB デバイスは仮想マシンに自動接続されず、Vitrine が先に確認します。「構成」▸「USB と Bluetooth」で変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新的 USB 设备不再自动连接到虚拟机：Vitrine 会先询问。可以在“配置”▸“USB 与蓝牙”中更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新的 USB 裝置不再自動連接到虛擬機器：Vitrine 會先詢問。可以在「組態」▸「USB 與藍牙」中更改。"
+          }
+        }
+      }
+    },
+    "No file chosen": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルが選択されていません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选取文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未選擇檔案"
+          }
+        }
+      }
+    },
+    "Not enough free disk space: %@ needed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクの空き容量が足りません。%@ 必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘可用空间不足：需要 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁碟可用空間不足：需要 %@。"
+          }
+        }
+      }
+    },
+    "One compressed file, from which the virtual machine can be restored on this or another Mac. Snapshots aren't included.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac や別の Mac で仮想マシンを復元できる、1 つの圧縮ファイルです。スナップショットは含まれません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个压缩文件，可用来在这台或另一台 Mac 上恢复虚拟机。不包含快照。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一個壓縮檔，可用來在這台或另一台 Mac 上還原虛擬機器。不包含快照。"
+          }
+        }
+      }
+    },
+    "Password of the backup": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップのパスワード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份的密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份的密碼"
+          }
+        }
+      }
+    },
+    "Port forwards were left out because they were open to more than this Mac, or need a network the VM no longer has: %@. Add the ones you want under Configuration ▸ Network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac 以外からも接続できる設定だったか、仮想マシンが現在使用していないネットワークを必要とするため、次のポートフォワーディングは除外されました：%@。必要なものは「構成」▸「ネットワーク」で追加してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下端口转发未恢复，因为它们不只对这台 Mac 开放，或需要虚拟机已不再使用的网络：%@。请在“配置”▸“网络”中添加需要的项目。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下連接埠轉送未還原，因為它們不只對這台 Mac 開放，或需要虛擬機器已不再使用的網路：%@。請在「組態」▸「網路」中加入需要的項目。"
+          }
+        }
+      }
+    },
+    "Programs on this Mac reach the guest through port forwards: %@. Remove the ones you don't want under Configuration ▸ Network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac 上のプログラムは、ポートフォワーディングを通じてゲストに接続できます：%@。不要なものは「構成」▸「ネットワーク」で削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 上的程序可以通过端口转发访问客户机：%@。请在“配置”▸“网络”中移除不需要的项目。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台 Mac 上的程式可以透過連接埠轉送連接客體系統：%@。請在「組態」▸「網路」中移除不需要的項目。"
+          }
+        }
+      }
+    },
+    "Protection": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保護"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保护"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保護"
+          }
+        }
+      }
+    },
+    "Quitting stops the export and removes the unfinished backup. The virtual machine is not changed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了すると書き出しが中止され、未完成のバックアップは削除されます。仮想マシンは変更されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出会停止导出，并移除未完成的备份。虚拟机不会被更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束會停止輸出，並移除未完成的備份。虛擬機器不會被更改。"
+          }
+        }
+      }
+    },
+    "Reduced the memory from %@ to %@, the amount this Mac has. Give the VM less under Configuration ▸ CPU & Memory, so that some is left for macOS.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Reduced the memory from %1$@ to %2$@, the amount this Mac has. Give the VM less under Configuration ▸ CPU & Memory, so that some is left for macOS."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモリを %@ から、この Mac の搭載量である %@ に減らしました。macOS の分が残るように、「構成」▸「CPU とメモリ」でさらに減らしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将内存从 %@ 减少到 %@，即这台 Mac 的容量。请在“配置”▸“CPU 与内存”中继续调低，为 macOS 留出一些内存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已將記憶體從 %@ 減少到 %@，即這台 Mac 的容量。請在「組態」▸「CPU 與記憶體」中再調低，為 macOS 保留一些記憶體。"
+          }
+        }
+      }
+    },
+    "Reduced the processors from %lld to %lld, the number this Mac has. You can change it under Configuration ▸ CPU & Memory.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Reduced the processors from %1$lld to %2$lld, the number this Mac has. You can change it under Configuration ▸ CPU & Memory."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロセッサの数を %lld から、この Mac の搭載数である %lld に減らしました。「構成」▸「CPU とメモリ」で変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将处理器数量从 %lld 减少到 %lld，即这台 Mac 的数量。可以在“配置”▸“CPU 与内存”中更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已將處理器數量從 %lld 減少到 %lld，即這台 Mac 的數量。可以在「組態」▸「CPU 與記憶體」中更改。"
+          }
+        }
+      }
+    },
+    "Repeat password": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードを再入力"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次输入密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次輸入密碼"
+          }
+        }
+      }
+    },
+    "Restoring “%@”…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を復元中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复“%@”…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在還原「%@」…"
+          }
+        }
+      }
+    },
+    "Shared folders were left out: %@. Add the ones you want under Configuration ▸ Options.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有フォルダは除外されました：%@。必要なものは「構成」▸「オプション」で追加してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享文件夹未恢复：%@。请在“配置”▸“选项”中添加需要的文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享資料夾未還原：%@。請在「組態」▸「選項」中加入需要的資料夾。"
+          }
+        }
+      }
+    },
+    "Size on disk after restoring": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元後のディスク使用量"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复后占用的磁盘空间"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還原後佔用的磁碟空間"
+          }
+        }
+      }
+    },
+    "Stop Export and Quit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出しを中止して終了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止导出并退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止輸出並結束"
+          }
+        }
+      }
+    },
+    "Stopping and removing the unfinished backup…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中止して、未完成のバックアップを削除しています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止并移除未完成的备份…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止並移除未完成的備份…"
+          }
+        }
+      }
+    },
+    "Stopping and removing the unfinished virtual machine…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中止して、未完成の仮想マシンを削除しています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止并移除未完成的虚拟机…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止並移除未完成的虛擬機器…"
+          }
+        }
+      }
+    },
+    "The backup is damaged.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップが壊れています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份已损坏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份已損壞。"
+          }
+        }
+      }
+    },
+    "The format of this disk can't hold files over 4 GB. Choose a disk formatted as APFS or ExFAT.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクのフォーマットでは 4 GB を超えるファイルを保存できません。APFS または ExFAT でフォーマットされたディスクを選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此磁盘的格式无法存储超过 4 GB 的文件。请选取格式为 APFS 或 ExFAT 的磁盘。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此磁碟的格式無法存放超過 4 GB 的檔案。請選擇格式為 APFS 或 ExFAT 的磁碟。"
+          }
+        }
+      }
+    },
+    "The GDB port was turned off. You can turn it on again in Terminal: vitrinectl set %@ --gdb <PORT>": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GDB ポートはオフになりました。ターミナルで再びオンにできます：vitrinectl set %@ --gdb <PORT>"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GDB 端口已关闭。可以在“终端”中重新打开：vitrinectl set %@ --gdb <PORT>"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GDB 連接埠已關閉。可以在「終端機」中重新開啟：vitrinectl set %@ --gdb <PORT>"
+          }
+        }
+      }
+    },
+    "The microphone was turned off. You can turn it on again under Configuration ▸ Sound & Camera.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクはオフになりました。「構成」▸「サウンドとカメラ」で再びオンにできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风已关闭。可以在“配置”▸“声音与摄像头”中重新打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風已關閉。可以在「組態」▸「聲音與相機」中重新開啟。"
+          }
+        }
+      }
+    },
+    "The names and locations of files used outside the virtual machine's package": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンのパッケージ外で使用しているファイルの名前と場所"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机包以外所使用文件的名称和位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器套件以外所使用檔案的名稱與位置"
+          }
+        }
+      }
+    },
+    "The names and locations of the shared folders": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有フォルダの名前と場所"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享文件夹的名称和位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享資料夾的名稱與位置"
+          }
+        }
+      }
+    },
+    "The password is wrong, or the backup is damaged.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードが間違っているか、バックアップが壊れています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码错误，或者备份已损坏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密碼錯誤，或備份已損壞。"
+          }
+        }
+      }
+    },
+    "The password must have at least %lld characters.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードは %lld 文字以上にしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码至少需要 %lld 个字符。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密碼至少需要 %lld 個字元。"
+          }
+        }
+      }
+    },
+    "The password of the guest's account": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲストのアカウントのパスワード"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客户机账户的密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客體系統帳號的密碼"
+          }
+        }
+      }
+    },
+    "The passwords aren't the same.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードが一致しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两次输入的密码不一致。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兩次輸入的密碼不一致。"
+          }
+        }
+      }
+    },
+    "The virtual machine is running or busy. Shut it down before exporting it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンは実行中か、処理中です。システム終了してから書き出してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机正在运行或忙碌。请先将其关机再导出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器正在執行或忙碌中。請先將它關機再輸出。"
+          }
+        }
+      }
+    },
+    "The virtual machine is suspended. Resume it and shut it down, or discard its suspended state, before exporting it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはサスペンド中です。再開してシステム終了するか、サスペンド状態を破棄してから書き出してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已挂起。请先将其恢复运行并关机，或丢弃挂起状态，然后再导出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器已休眠。請先繼續執行並關機，或捨棄休眠狀態，然後再輸出。"
+          }
+        }
+      }
+    },
+    "The VM got a new identity (ID, MAC address and machine identifier), because the library still has the original, or a VM whose settings can't be read and which may be the original. The guest may take this for a different computer. A restored VM keeps the old identity only when no other VM in the library may have it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンに新しい識別情報（ID、MAC アドレス、マシン識別子）を割り当てました。ライブラリに元の仮想マシンが残っているか、設定を読み取れず、元の仮想マシンの可能性があるものがあるためです。ゲストは別のコンピュータになったと判断することがあります。元の識別情報が維持されるのは、それを持つ可能性のある仮想マシンがライブラリにほかにない場合だけです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机获得了新的标识（ID、MAC 地址和机器标识符），因为 Vitrine 中仍有原始虚拟机，或有一个无法读取设置、可能就是原始虚拟机的虚拟机。客户机可能会认为这是另一台电脑。只有当 Vitrine 中没有其他虚拟机可能使用原标识时，恢复的虚拟机才会保留它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器取得了新的識別資訊（ID、MAC 位址和機器識別碼），因為 Vitrine 中仍有原始虛擬機器，或有一部無法讀取設定、可能就是原始虛擬機器的虛擬機器。客體系統可能會認為這是另一台電腦。只有當 Vitrine 中沒有其他虛擬機器可能使用原識別資訊時，還原的虛擬機器才會保留它。"
+          }
+        }
+      }
+    },
+    "The VM has another network now. You can change it under Configuration ▸ Network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンのネットワークが変更されました。「構成」▸「ネットワーク」で変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机现在使用另一个网络。可以在“配置”▸“网络”中更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器現在使用另一個網路。可以在「組態」▸「網路」中更改。"
+          }
+        }
+      }
+    },
+    "The VM no longer starts by itself. You can turn on “Start when Vitrine opens” again under Configuration ▸ Options.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンは自動的に起動しなくなりました。「構成」▸「オプション」で「Vitrine を開いたときに起動」を再びオンにできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机不再自动启动。可以在“配置”▸“选项”中重新打开“Vitrine 打开时启动”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器不再自動啟動。可以在「組態」▸「選項」中重新開啟「Vitrine 打開時啟動」。"
+          }
+        }
+      }
+    },
+    "The VM was bridged to “%@” and now uses the shared network (NAT). You can change it under Configuration ▸ Network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンは「%@」にブリッジ接続していましたが、共有ネットワーク（NAT）を使用するように変更されました。「構成」▸「ネットワーク」で変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机原本桥接到“%@”，现在使用共享网络（NAT）。可以在“配置”▸“网络”中更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器原本橋接到「%@」，現在使用共享網路（NAT）。可以在「組態」▸「網路」中更改。"
+          }
+        }
+      }
+    },
+    "The VM was on the network “%@” and now has no network, because the old one had no internet access or that isn't known. Choose a network under Configuration ▸ Network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはネットワーク「%@」に接続していましたが、現在はネットワークがありません。元のネットワークがインターネットに接続できなかったか、接続できたかどうか不明なためです。「構成」▸「ネットワーク」でネットワークを選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机原本位于网络“%@”，现在没有网络，因为原网络无法访问互联网，或无法确定是否可以访问。请在“配置”▸“网络”中选取网络。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器原本位於網路「%@」，現在沒有網路，因為原網路無法連上網際網路，或無法確定是否可以連上。請在「組態」▸「網路」中選擇網路。"
+          }
+        }
+      }
+    },
+    "The VM was on the network “%@” and now uses the shared network (NAT). You can change it under Configuration ▸ Network.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはネットワーク「%@」に接続していましたが、共有ネットワーク（NAT）を使用するように変更されました。「構成」▸「ネットワーク」で変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机原本位于网络“%@”，现在使用共享网络（NAT）。可以在“配置”▸“网络”中更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器原本位於網路「%@」，現在使用共享網路（NAT）。可以在「組態」▸「網路」中更改。"
+          }
+        }
+      }
+    },
+    "This backup is protected with a password.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックアップはパスワードで保護されています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此备份受密码保护。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此備份受密碼保護。"
+          }
+        }
+      }
+    },
+    "This backup was made by a newer version of Vitrine. Update Vitrine to restore it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックアップは新しいバージョンの Vitrine で作成されました。復元するには Vitrine をアップデートしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此备份由更新版本的 Vitrine 创建。请更新 Vitrine 后再恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此備份由較新版本的 Vitrine 製作。請更新 Vitrine 後再還原。"
+          }
+        }
+      }
+    },
+    "This file is not a Vitrine backup.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルは Vitrine のバックアップではありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件不是 Vitrine 备份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此檔案不是 Vitrine 備份。"
+          }
+        }
+      }
+    },
+    "This virtual machine was never finished being created, so it can't be exported.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この仮想マシンは作成が完了していないため、書き出せません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虚拟机尚未完成创建，因此无法导出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虛擬機器尚未完成建立，因此無法輸出。"
+          }
+        }
+      }
+    },
+    "Unpacking the backup…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップを展開中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在解压备份…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在解壓縮備份…"
+          }
+        }
+      }
+    },
+    "Virtual machine": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器"
+          }
+        }
+      }
+    },
+    "Vitrine backup": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine バックアップ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 备份"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 備份"
+          }
+        }
+      }
+    },
+    "Vitrine can't import “%@” now": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine は現在「%@」を読み込めません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 目前无法导入“%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 目前無法輸入「%@」"
+          }
+        }
+      }
+    },
+    "Vitrine never replaces an existing file: choose a new name.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine は既存のファイルを置き換えません。新しい名前を指定してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 从不替换已有的文件：请使用新的名称。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 不會取代現有的檔案：請使用新的名稱。"
           }
         }
       }
@@ -11126,6 +12700,28 @@
         }
       }
     },
+    "Vitrine takes this file for a backup because it is an Apple Archive, as backups are.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルはバックアップと同じ Apple Archive 形式のため、Vitrine はバックアップとして扱います。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件是 Apple Archive 格式，与备份相同，因此 Vitrine 将其视为备份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此檔案是 Apple Archive 格式，與備份相同，因此 Vitrine 將它視為備份。"
+          }
+        }
+      }
+    },
     "VMs on the same named network reach each other and this Mac, whether they run in Vitrine or in vitrinectl. Choose a network for a VM under Configuration ▸ Network. Changes apply once every VM on the network has stopped. Needs macOS 26 or later.": {
       "localizations": {
         "ja": {
@@ -11716,6 +13312,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "不是由 Vitrine 安裝的 Windows（例如匯入的虛擬機器）沒有 Vitrine 顯示器的驅動程式，在 Arm 上也沒有網路卡的驅動程式。連接光碟並啟動 Windows，然後打開 VITRINE_DRIVERS 光碟並執行 install.cmd。完成後請退出光碟。"
+          }
+        }
+      }
+    },
+    "With a password": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードあり"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用密碼"
+          }
+        }
+      }
+    },
+    "Without a password": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードなし"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不使用密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不使用密碼"
+          }
+        }
+      }
+    },
+    "Writing the backup…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップを書き込み中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在写入备份…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在寫入備份…"
+          }
+        }
+      }
+    },
+    "You can start “%@” again now, from Vitrine's icon in the menu bar.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メニューバーの Vitrine アイコンから、「%@」をもう起動できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在可以通过菜单栏中的 Vitrine 图标再次启动“%@”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在可以從選單列的 Vitrine 圖像再次啟動「%@」。"
+          }
+        }
+      }
+    },
+    "You gave a password, but the backup isn't protected with one: anyone could have read or changed it. Only start the VM if you trust where the file comes from.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パスワードを入力しましたが、このバックアップはパスワードで保護されていません。誰でも読み取りや変更ができた状態です。ファイルの入手元を信頼できる場合にのみ、仮想マシンを起動してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你输入了密码，但此备份并未受密码保护：任何人都可能读取或更改过它。只有在信任文件来源时才启动虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你輸入了密碼，但此備份並未受密碼保護：任何人都可能讀取或更改過它。只有在信任檔案來源時才啟動虛擬機器。"
           }
         }
       }

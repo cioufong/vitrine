@@ -58,7 +58,9 @@ public enum VMBackup {
         defer { destination.discard() }
         removeLeftovers(in: library)
 
-        try bundle.acquireRunLock(role: .operation)
+        do { try bundle.acquireRunLock(role: .operation) } catch {
+            throw bundle.isLocked ? BackupError.inUse(error.localizedDescription) : error
+        }
         // Once released, the lock may be a VM's that this process has started: never release it twice.
         var isLocked = true
         func unlock() {
@@ -160,9 +162,7 @@ public enum VMBackup {
 
     /// Throws the reason why the VM can't be exported as it is now. The caller holds its lock.
     public static func checkCanExport(_ bundle: VMBundle) throws {
-        if bundle.hasSavedState {
-            throw VitrineError.invalidConfig("\(bundle.name) is suspended; shut it down (or discard its suspended state) before exporting it")
-        }
+        if bundle.hasSavedState { throw BackupError.suspended(bundle.name) }
         if bundle.isInstalling {
             throw VitrineError.invalidConfig("\(bundle.name) was never finished being created, so it can't be exported")
         }
@@ -173,6 +173,23 @@ public enum VMBackup {
         if DisposableSession(bundle: bundle).baselineSnapshotID != nil {
             throw VitrineError.invalidConfig("the last disposable run of \(bundle.name) was cut short and its changes aren't discarded yet; start the VM and shut it down once before exporting it")
         }
+    }
+
+    /// What a backup without a password shows to anyone who gets the file.
+    public enum Readable: CaseIterable, Sendable {
+        case disks, guestPassword
+        /// Their names and locations.
+        case sharedFolders, outsideFiles
+    }
+
+    public static func readable(in bundle: VMBundle, config: VMConfig) -> [Readable] {
+        var out: [Readable] = [.disks]
+        if GuestCredentialStore.password(in: bundle) != nil { out.append(.guestPassword) }
+        if !config.shares.isEmpty { out.append(.sharedFolders) }
+        let paths = config.disks.map(\.path) + (config.extraMedia ?? []) + [config.installMedia, config.driverMedia].compactMap { $0 }
+        let package = MCPPathPolicy.resolve(bundle.url.path)
+        if paths.contains(where: { !MCPPathPolicy.isInside(MCPPathPolicy.resolve(bundle.resolve($0).path), package) }) { out.append(.outsideFiles) }
+        return out
     }
 
     /// Every file that belongs in the backup, relative to the package: what a clone gets, the machine
@@ -477,7 +494,7 @@ public enum VMBackup {
     static func writeFailure(_ error: Error, noSpace: BackupError, folder: URL) -> Error {
         switch (error as? POSIXError)?.code {
         case .ENOSPC: return noSpace
-        case .EFBIG: return VitrineError.io("the format of the disk with \(folder.path) can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT")
+        case .EFBIG: return BackupError.tooBigForDisk(folder.path)
         default: return error
         }
     }

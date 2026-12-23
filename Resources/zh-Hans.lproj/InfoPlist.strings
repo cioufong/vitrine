@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "启用后，虚拟机即可使用你的麦克风。";
 "NSCameraUsageDescription" = "在虚拟机窗口中共享相机时，虚拟机即可使用你的相机。";
 "NSBluetoothAlwaysUsageDescription" = "在虚拟机窗口中共享蓝牙时，虚拟机即可使用你 Mac 的蓝牙。";
+"Vitrine Backup" = "Vitrine 备份";

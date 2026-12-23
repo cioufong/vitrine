@@ -63,6 +63,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleURLName</key><string>io.github.cioufong.vitrine.launch</string>
     <key>CFBundleURLSchemes</key><array><string>vitrine</string></array>
   </dict></array>
+  <key>UTExportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>io.github.cioufong.vitrine.backup</string>
+    <key>UTTypeDescription</key><string>Vitrine Backup</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key>
+    <dict><key>public.filename-extension</key><array><string>vitrinebackup</string></array></dict>
+  </dict></array>
+  <key>CFBundleDocumentTypes</key>
+  <array><dict>
+    <key>CFBundleTypeName</key><string>Vitrine Backup</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>io.github.cioufong.vitrine.backup</string></array>
+  </dict></array>
   <key>NSMicrophoneUsageDescription</key><string>Lets virtual machines use your microphone when you enable it.</string>
   <key>NSCameraUsageDescription</key><string>Lets a virtual machine use your camera while you share it from the VM window.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Lets a virtual machine use your Mac's Bluetooth while you share it from the VM window.</string>

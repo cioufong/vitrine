@@ -44,6 +44,12 @@ extension AppModel {
     /// vitrine://launch?vm=…&id=… (a launcher found Vitrine not running), and VM actions for
     /// Shortcuts and scripts: vitrine://start|show|suspend|stop?vm=<VM name>.
     func handle(url: URL) {
+        if url.isFileURL {
+            openControlCenter?()
+            NSApp.activate()
+            beginImport(url)
+            return
+        }
         if let (vm, id) = GuestAppProxy.parseLaunchURL(url) {
             guard bundles.contains(where: { $0.url.path == vm }) else { return }
             launchGuestApp(VMBundle(url: URL(fileURLWithPath: vm)), id: id)
