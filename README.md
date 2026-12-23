@@ -70,7 +70,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Clipboard | macOS: text, RTF, HTML, images; Linux/Windows: text and PNG. Through the Vitrine agent the Mac clipboard reaches a VM only while its window (or one of its seamless windows) is focused, and the guest may set the Mac clipboard only then or within 2 s after; content password managers mark concealed or transient is never shared. VZ guests without a Vitrine agent installed by Vitrine use VZ's SPICE clipboard, which is shared at all times; it goes away at the first boot from disk (not a resume) after Vitrine installs its agent |
 | Drag files into the VM | macOS and Windows guests; Linux guest file receiving remains on the roadmap |
 | Shared folders | virtiofs for VZ guests; Samba for Windows guests |
-| GPU | Metal for macOS guests. Arm (aarch64) Linux guests on QEMU can opt in to 3D: OpenGL (virgl) and Vulkan (Venus); no video encode/decode acceleration. Windows 11 Arm guests on QEMU can opt in to 3D too (Experimental): D3D11 through DXMT, no D3D12. Install the 3D driver (utmapp's viogpu3d 0.6) in the running guest with Install 3D Driver or `vitrinectl drivers <vm> --3d`; turning 3D off removes it automatically. A Windows 3D VM's display follows the window size (the closest mode the driver offers) only with the Vitrine agent 0.5 or later. Turn it on in Configuration ▸ Graphics or with `vitrinectl set --3d on`; the runtime (about 28 MB) is downloaded on first use, the VM must be shut down to change it, and a 3D VM can't be suspended (closing its window shuts it down unless its close action is “Keep running in background” or “Ask what to do”; quitting Vitrine shuts it down). A 3D VM starts at its configured resolution, except on Windows: once the 3D driver is installed, a Windows 3D VM starts at 1024×768, and when the Vitrine agent 0.5 or later connects it switches to the driver mode closest to the window. For the display to follow the window size, install spice-vdagent in a Linux guest. Other guests use 2D displays |
+| GPU | Metal for macOS guests. Arm (aarch64) Linux guests on QEMU can opt in to 3D: OpenGL (virgl) and Vulkan (Venus); no video encode/decode acceleration. Windows 11 Arm guests on QEMU can opt in to 3D too (Experimental): D3D11 through DXMT, no D3D12. Install the 3D driver (utmapp's viogpu3d 0.6) in the running guest with Install 3D Driver or `vitrinectl drivers <vm> --3d`; turning 3D off removes it automatically. A Windows 3D VM's display follows the window size (the closest mode the driver offers) only with the Vitrine agent 0.5 or later. Turn it on in Configuration ▸ Hardware ▸ Graphics or with `vitrinectl set --3d on`; the runtime (about 28 MB) is downloaded on first use, the VM must be shut down to change it, and a 3D VM can't be suspended (closing its window shuts it down unless its close action is “Keep running in background” or “Ask what to do”; quitting Vitrine shuts it down). A 3D VM starts at its configured resolution, except on Windows: once the 3D driver is installed, a Windows 3D VM starts at 1024×768, and when the Vitrine agent 0.5 or later connects it switches to the driver mode closest to the window. For the display to follow the window size, install spice-vdagent in a Linux guest. Other guests use 2D displays |
 | USB passthrough | QEMU host USB; VZ host USB needs macOS 27 and Apple's restricted entitlement |
 | Guest apps in the Mac Dock | Agent app catalogs and Dock proxy launchers |
 | VM window status bar | Guest CPU, memory, disk, uptime and IP from the agent; switches for the network cable, clipboard, display resizing, camera, Bluetooth and USB (View ▸ Show Status Bar, ⌘/) |
@@ -261,11 +261,12 @@ A backup is one compressed file, made from a VM that is shut down (not suspended
 - In the app, choose **Export…** in the VM's menu in the Control Center, then a file and a password. To restore,
   choose **File ▸ Import…**, or open the `.vitrinebackup` file in the Finder.
 - On the command line, use `vitrinectl export <vm> <file>` and `vitrinectl import <file> [--name NAME]`. Both ask
-  for the password in a terminal; scripts pass it with `--password-stdin`.
+  for the password in a terminal; scripts pass it with `--password-stdin`. A script without that gets a backup
+  that isn't protected, and only a warning.
 
-On an APFS disk, Vitrine first clones the VM's files, so the VM can start again while the backup is written. The
-file is read back and checked before it gets its name, and an existing file is never replaced. At least 5 GB stay
-free on the disk with your VMs.
+If your VMs are on an APFS disk with more than 5 GB free, Vitrine first clones the files, so the VM can start again
+while the backup is written. Otherwise the VM stays locked until the file is written. The file is read back and checked
+before it gets its name, and an existing file is never replaced. At least 5 GB stay free on the disk with your VMs.
 
 **The password** is optional and has at least 8 characters. It can't be recovered: without it nobody can restore the
 backup. Without a password, anyone who gets the file can read everything on the VM's disks and the password of the
@@ -277,14 +278,18 @@ package, such as an installer ISO. Only full backups exist; every export writes 
 
 **A restore always makes a new VM** and never replaces one. If the original is still in your library, the new one gets
 its own identity (id, MAC address, machine identifier), as a clone does, and the guest may take it for a different
-computer; otherwise it keeps the old one. Some settings aren't taken over, and Vitrine lists them after the restore:
+computer and, if its network settings name the old MAC address, have no network until they are changed; otherwise it
+keeps the old one. Some settings aren't taken over, and Vitrine lists them after the restore:
 shared folders, files outside the package, named and bridged networks, port forwards open to more than this Mac, the
-microphone, starting with Vitrine, connecting new USB devices without asking, and the GDB port. CPUs and memory are
-reduced to what the Mac has.
+microphone, starting with Vitrine, connecting new USB devices without asking, and the GDB port. A named network
+becomes the shared network (NAT), or no network if the old one isn't known to have had internet; without a network all
+port forwards are left out. CPUs and memory are reduced to what the Mac has.
 
 **Restore backups only from people you trust.** The VM runs whatever is in the file. If it had clipboard sharing on,
 that stays on: while its window is in front, the guest can read what you copy on this Mac, until you turn off
 “Share clipboard” under Configuration ▸ Options.
+
+What was checked with a real VM, and what wasn't, is in [docs/verification.md](docs/verification.md).
 
 ### Tests
 

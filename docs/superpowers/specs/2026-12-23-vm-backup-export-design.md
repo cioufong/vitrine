@@ -25,7 +25,10 @@ folder by hand, which can turn a 64 GB sparse disk into 64 GB of real data.
   recovered. A password given for a backup that has none is reported, not ignored.
 - **Checked:** after writing, the file is read back in full. Only then does it get its name. A failed or
   cancelled export leaves nothing that looks like a backup, and an existing file is never replaced. A killed one
-  can leave a hidden `.<name>.partial-<UUID>` file, which the next export into that folder removes.
+  can leave a hidden `.<name>.partial-<UUID>` file. A later export into that folder removes it, once nobody has written
+  to it for an hour and it isn't in use. It can also leave its clones in the library, as `.vitrine-export-<UUID>`. The
+  next export, or the next start of the app, removes them unless they are in use (clones that had not been locked yet,
+  `.vitrine-new-export-<UUID>`, once they are an hour old).
 - **Restore** through the present Import, always as a new VM. If the library still has the original (same
   `id`), or a VM whose settings can't be read and which may be the original, the new one gets a new identity, as a
   clone does; otherwise it keeps its own, so that macOS and

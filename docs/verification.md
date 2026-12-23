@@ -16,15 +16,26 @@ Guest: the Debian 13 arm64 spike image imported onto the QEMU backend, 4 vCPU, 4
 Xwayland. In it: 4 × 100 MB of random data, a 2 GB sparse file and 4,001 small files, with their SHA-256. The 25.8 GB disk takes
 2.95 GB on the Mac. Sizes are decimal.
 
+The guest was prepared by hand before the export, so not everything below is what a plain import gives:
+
+- The image's network settings (netplan, written by cloud-init) matched the adapter by its MAC address. They were changed
+  to match the interface name. **A guest whose network settings name its MAC address has no network after a restore with
+  a new identity, until those settings are changed in the guest.** The restore says so in its notes.
+- In the VM's `config.json`, `backend: qemu` and the image's old MAC address were set by hand (the import had chosen
+  Virtualization.framework and a new address).
+- The file with the guest account's password was put into the VM's package by hand; Vitrine writes one only for the guests
+  it installs itself.
+
 | Check | Result |
 |---|---|
 | Export with a password | PASS: 10.3 s, 1.44 GB |
 | Export without one, the VM started again at once | PASS: 6.5 s, 1.43 GB. The VM ran 0.7 s after the export began, while it was still writing. The disk restored from that backup is bit for bit the disk before the export; the original's had changed since |
-| Restore next to the original | PASS: 4.2 s. Named `lin-2`, new id and MAC address. Boots, SSH after 12 s, the agent connects, `vitrinectl exec` works, all 4,006 checksums are right, the forced `e2fsck` at its first boot finds nothing to repair |
-| Restore after the original was deleted (from the backup with a password) | PASS: 7.8 s. Same name, id and MAC address; disk and firmware variables bit for bit the same, the guest account's password is back. Boots, agent, checksums and `e2fsck` as above |
+| Restore next to the original | PASS: 4.2 s. Named `lin-2`, new id and MAC address. With the network settings prepared as above, it boots, SSH after 12 s, the agent connects, `vitrinectl exec` works, all 4,006 checksums are right, the forced `e2fsck` at its first boot finds nothing to repair |
+| Restore after the original was deleted (from the backup with a password) | PASS: 7.8 s. Same name, id and MAC address; disk and firmware variables bit for bit the same, the file with the guest account's password (put there by hand) is back. Boots, agent, checksums and `e2fsck` as above |
 | Space of the restored disk | PASS: 2.93 GB, the original 2.95 GB (blocks of zeros are left out) |
 | What isn't taken over | PASS: the shared folder and a port forward on 0.0.0.0 are left out and named; the forward on 127.0.0.1 and clipboard sharing stay and are pointed out |
-| Wrong password; no password; one bit flipped in the middle; cut at 90 % (the last two with and without a password) | PASS: all six refused with a reason, exit 1, and the library stayed empty |
+| One bit flipped in the middle; cut at 90 % (each with and without a password) | PASS: all four refused with a reason, exit 1, and the library stayed empty |
+| Wrong password; no password | PASS: both refused with a reason, exit 1. That the library stays empty was checked with the backup of a VM that has a 5 MB disk and never boots |
 | Export onto an existing file | PASS: refused |
 | Backup over 4 GB to a FAT32 disk image (4 disks of 1.2 GB random data) | PASS: stops at the format's limit after 11 s with "can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT"; nothing is left on it |
 | The same to an ExFAT disk image, and restored from it | PASS: 4.83 GB in 15.9 s, restored in 8.4 s, all disks bit for bit the same. macOS adds its small `._` file next to the backup there |
@@ -33,6 +44,9 @@ Xwayland. In it: 4 × 100 MB of random data, a 2 GB sparse file and 4,001 small 
 
 **Not tested**:
 
+- With a real VM: an export without clones (the VMs not on APFS, or 5 GB or less free), where the VM stays locked until the
+  file is written; and cancelling an export or a restore. `scripts/tests/backup-cli.sh` and the unit tests do both with
+  small disks and no guest.
 - Windows guests, so neither the TPM state nor Secure Boot after a restore with a real guest: installing one needs more
   room than the Mac had (32 GB free; the test asks for 35 GB). Nothing was installed.
 - macOS guests: no installer (IPSW) on this Mac.
