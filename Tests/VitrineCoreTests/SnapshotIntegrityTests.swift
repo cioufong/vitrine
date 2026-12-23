@@ -13,6 +13,16 @@ final class SnapshotIntegrityTests: XCTestCase {
 
     override func tearDownWithError() throws { try? fm.removeItem(at: root) }
 
+    /// "/" and a combining mark are one Character in Swift, but still a separator to the file system.
+    func testPathsAreSplitAsTheFileSystemDoes() {
+        for path in ["../\u{301}x", "/\u{301}x", "a/..\u{2F}\u{301}x", "../x", "/x", "a//x", "~/x", "~\u{301}/x", "a\0", ""] {
+            XCTAssertFalse(SnapshotStore.isRelativePath(path), path.debugDescription)
+            XCTAssertThrowsError(try SnapshotStore.validatePath(path, in: root), path.debugDescription)
+        }
+        for path in ["disk.img", "tpm/state", "a/\u{301}x", "..x", "e\u{301}/y"] { XCTAssertTrue(SnapshotStore.isRelativePath(path), path) }
+        XCTAssertFalse(SnapshotStore.isRestorable("snapshots/\u{301}x"))
+    }
+
     private func makeBundle() throws -> VMBundle {
         var config = VMConfig(name: "integrity")
         config.disks = [.init(path: "disk.img")]

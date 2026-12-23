@@ -41,7 +41,7 @@ Entries, all with `TYP` = `F`:
    installed OS, and per file: path, size, data bytes.
 2. Per piece of data, at most 4 MiB: `PAT` `files/<path>`, `OFF`, `DAT`. Holes and blocks of zeros are left out.
 3. `PAT` `end`, `DAT`: the number of pieces and a SHA-256 over the manifest and every piece's path, offset,
-   length and data. **Without a password macOS doesn't notice a flipped bit, so this check is needed.**
+   length and data. Numbers are 64 bits, little-endian; the manifest and each path have their length in front. **Without a password macOS doesn't notice a flipped bit, so this check is needed.**
 
 Tried on 2026-12-23 with a 64 GB sparse disk holding 961 MB: export 1.8 s, with a password 2.2 s, reading back
 0.2 s, restore 0.5-0.7 s, 224 MB file; the restored disk was identical and took the same 1,012 MB. A wrong

@@ -55,15 +55,19 @@ public struct SnapshotStore: Sendable {
 
     /// Snapshot entries are canonical bundle-relative names, never filesystem aliases. In
     /// particular, a symlink inside a TPM directory must not smuggle uncaptured state into RAM.
-    private static func isRelativePath(_ path: String) -> Bool {
-        !path.isEmpty && !path.hasPrefix("/") && !path.hasPrefix("~") && !path.contains("\0")
-            && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
-                !$0.isEmpty && $0 != "." && $0 != ".."
-            }
+    static func isRelativePath(_ path: String) -> Bool {
+        path.utf8.first != UInt8(ascii: "~") && !path.utf8.contains(0)
+            && pathComponents(path).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    /// The components as the file system sees them. A "/" followed by a combining mark is a single
+    /// Character, so splitting the String itself would miss that separator.
+    static func pathComponents(_ path: String) -> [String] {
+        path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
     }
 
     private static func isDiskPath(_ path: String) -> Bool {
-        guard isRelativePath(path), let first = path.split(separator: "/").first else { return false }
+        guard isRelativePath(path), let first = pathComponents(path).first else { return false }
         let name = first.lowercased() // APFS commonly compares these names without case.
         return !Set(persistentFiles + memoryFiles + ["snapshots", "snapshot.json", "run.lock", "guest-account.secret"])
             .contains(name) && !name.hasPrefix(SnapshotRecovery.workPrefix) && !name.hasPrefix(SnapshotRecovery.discardedPrefix)
@@ -80,8 +84,8 @@ public struct SnapshotStore: Sendable {
         guard isRelativePath(path) else { throw VitrineError.invalidConfig("unsafe snapshot path: \(path)") }
         let fm = FileManager.default
         var url = root
-        for component in path.split(separator: "/") {
-            url.appendPathComponent(String(component))
+        for component in pathComponents(path) {
+            url.appendPathComponent(component)
             do {
                 let type = try fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
                 guard type == .typeRegular || type == .typeDirectory else {
