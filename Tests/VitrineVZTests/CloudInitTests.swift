@@ -85,16 +85,21 @@ final class CloudInitTests: XCTestCase {
         }
     }
 
-    /// dpkg can't configure a package the power went off in the middle of; it has to be installed again
-    /// before the rest.
-    func testUbuntuRepairsAnInstallThatWasCutShort() throws {
-        let parsed = try parse(CloudImageInstaller.userData(options(CloudImageInstaller.ubuntu2604), hostname: "h"))
-        let lines = try XCTUnwrap(files(parsed)[CloudImageInstaller.desktopInstaller]).components(separatedBy: "\n")
-        let configure = try XCTUnwrap(lines.firstIndex(of: "dpkg --configure -a || true"))
-        let reinstall = try XCTUnwrap(lines.firstIndex { $0.contains("--reinstall install $broken") })
-        let install = try XCTUnwrap(lines.firstIndex { $0.contains("install $packages") })
-        XCTAssertLessThan(configure, reinstall)
-        XCTAssertLessThan(reinstall, install)
+    /// The packages the power went off in the middle of have to be installed again before the rest: dpkg
+    /// can't configure them, and rpm believes they are complete.
+    func testScriptRepairsAnInstallThatWasCutShort() throws {
+        let repairs = [
+            (CloudImageInstaller.ubuntu2604, "apt --fix-broken --reinstall install $broken"),
+            (CloudImageInstaller.fedora45, "dnf -y reinstall --skip-unavailable $recent"),
+        ]
+        for (distro, repair) in repairs {
+            let parsed = try parse(CloudImageInstaller.userData(options(distro), hostname: "h"))
+            let script = try XCTUnwrap(files(parsed)[CloudImageInstaller.desktopInstaller])
+            let lines = script.components(separatedBy: "\n")
+            let reinstall = try XCTUnwrap(lines.firstIndex { $0.hasSuffix(repair) }, distro.id)
+            let install = try XCTUnwrap(lines.firstIndex { $0.contains("install $packages") }, distro.id)
+            XCTAssertLessThan(reinstall, install, distro.id)
+        }
     }
 
     /// Vitrine stops a VM with its power button; Xfce would only ask what to do.

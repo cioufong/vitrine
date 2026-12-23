@@ -79,8 +79,17 @@ public enum CloudImageInstaller {
         checksum: .sha256,
         groups: ["wheel", "adm", "audio", "video", "input"],
         desktopPackages: ["@xfce-desktop", "@base-x", "lightdm", "spice-vdagent", "google-noto-sans-cjk-vf-fonts"],
-        // Without the first-run wizard, crash reports and reminders to update, which the group brings along.
-        desktopInstall: ["dnf -y --exclude=initial-setup-gui,abrt-desktop,dnfdragora-updater install $packages"],
+        desktopInstall: [
+            // After an install that was cut short: rpm counts packages as installed whose files never got to
+            // the disk. So what came after this script did is installed again (on the first run, nothing).
+            "since=$(stat -c %Y \(desktopInstaller))",
+            "recent=$(rpm -qa --qf '%{INSTALLTIME} %{NAME}.%{ARCH}\\n' | awk -v since=$since '$1 >= since && !/ gpg-pubkey/ {print $2}')",
+            // An older version may have left the mirror since then.
+            "[ -z \"$recent\" ] || dnf -y upgrade $recent",
+            "[ -z \"$recent\" ] || dnf -y reinstall --skip-unavailable $recent",
+            // Without the first-run wizard, crash reports and reminders to update, which the group brings along.
+            "dnf -y --exclude=initial-setup-gui,abrt-desktop,dnfdragora-updater install $packages",
+        ],
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable --force lightdm"])
 
     public static let all = [debian13, ubuntu2604, fedora45]
