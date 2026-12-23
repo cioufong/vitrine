@@ -10,7 +10,9 @@ public enum Qcow2Image {
     public static func isQcow2(_ url: URL) -> Bool {
         guard let h = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? h.close() }
-        return (try? h.read(upToCount: 4)) == Data([0x51, 0x46, 0x49, 0xFB])
+        guard let start = try? h.read(upToCount: 4) else { return false }
+        let magic: [UInt8] = [0x51, 0x46, 0x49, 0xFB]
+        return Array(start) == magic
     }
 
     /// Writes the disk in `source` to a new sparse raw file of exactly the disk's size.
@@ -48,7 +50,9 @@ public enum Qcow2Image {
         if unlink(disk.path) == 0 || errno == ENOENT { return nil }
         // A full APFS volume can refuse to remove a file. Emptying it may work, and make room.
         if let fd { ftruncate(fd, 0) }
-        return unlink(disk.path) == 0 || errno == ENOENT ? nil : errno
+        if unlink(disk.path) == 0 { return nil }
+        let code = errno
+        return code == ENOENT ? nil : code
     }
 
     private static func leftBehind(_ disk: URL, _ code: Int32, after error: Error) -> VitrineError {
