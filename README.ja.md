@@ -185,8 +185,8 @@ Apple が開発者チームに付与する entitlement が必要です。これ�
 - **Windows 11** — Microsoft の ISO を選択し、Arm64（推奨 — x64 アプリは Prism 経由で動作）または
   x64（完全エミュレーション、実験的）を選びます。
 
-すぐに使える Linux デスクトップは、初回起動時にパッケージをダウンロードするため、ネットワーク接続が必要です。手元の環境では Fedora で約 2 分半、
-Ubuntu で約 7 分、Debian で約 12 分かかりました。Ubuntu または Fedora で途中で中断された場合は、VM 内で
+すぐに使える Linux デスクトップは、初回起動時にパッケージをダウンロードするため、ネットワーク接続が必要です。手元の環境では Fedora で約 3 分、
+Ubuntu で約 7 分、Debian で約 13 分かかりました。Ubuntu または Fedora で途中で中断された場合は、VM 内で
 `sudo vitrine-install-desktop` を実行してください。この 2 つには Web ブラウザーが含まれていません。Fedora の各リリースのサポート期間は約 13 か月で、
 次のリリースをインストールするには Vitrine の更新が必要です。GNOME は提供していません。Ubuntu と Fedora の GNOME セッションは Wayland 専用ですが、
 Vitrine の Linux エージェントは、シームレスモード、クリップボード、画面サイズの調整に X11 を必要とするためです。

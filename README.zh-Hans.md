@@ -124,7 +124,7 @@ ad-hoc 构建不需要 Apple 账户。VZ 自带的桥接网络、VZ USB 直通�
 - **Linux**——任意 arm64 安装 ISO（Ubuntu、Fedora、Debian……）。
 - **Windows 11**——选择一个 Microsoft ISO；可选 Arm64（推荐——x64 应用通过 Prism 运行）或 x64（完全模拟，实验性）。
 
-现成的 Linux 桌面会在首次启动时下载软件包，因此需要网络。在我们的测试中，Fedora 约需 2.5 分钟、Ubuntu 约 7 分钟、Debian 约 12 分钟。Ubuntu 或 Fedora 若中途被打断，请在虚拟机中运行 `sudo vitrine-install-desktop`。这两者不含网页浏览器。Fedora 每个版本约支持 13 个月，要安装下一版需先更新 Vitrine。不提供 GNOME：它在 Ubuntu 和 Fedora 中只能在 Wayland 上运行，而 Vitrine 的 Linux 代理需要 X11 才能提供无缝模式、剪贴板和显示大小调整。
+现成的 Linux 桌面会在首次启动时下载软件包，因此需要网络。在我们的测试中，Fedora 约需 3 分钟、Ubuntu 约 7 分钟、Debian 约 13 分钟。Ubuntu 或 Fedora 若中途被打断，请在虚拟机中运行 `sudo vitrine-install-desktop`。这两者不含网页浏览器。Fedora 每个版本约支持 13 个月，要安装下一版需先更新 Vitrine。不提供 GNOME：它在 Ubuntu 和 Fedora 中只能在 Wayland 上运行，而 Vitrine 的 Linux 代理需要 X11 才能提供无缝模式、剪贴板和显示大小调整。
 
 要在 macOS 虚拟机中使用无缝模式，请在虚拟机窗口顶部的横栏中点按一次 **允许…**（或选择 *操作 ▸ 允许 Vitrine Agent 控制…*），并在虚拟机内允许两个提示（录屏和辅助功能），然后按 **⌃⌘C**（或点按工具栏按钮）。由 `vitrinectl run` 运行的虚拟机则通过 `vitrinectl agent permissions <vm>` 发起请求。在你这样做之前，代理不会请求任何权限，因此只从主机端操控的虚拟机永远不会显示这些提示。Linux 和 Windows 代理不需要任何权限：按 **⌃⌘C** 即可；选择 *操作 ▸ 退出无缝模式*（或再按一次 ⌃⌘C）可以恢复虚拟机窗口。
 

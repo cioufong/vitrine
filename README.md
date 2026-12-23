@@ -187,7 +187,7 @@ Use **File → New…** (the Installation Assistant):
   x64 (full emulation, experimental).
 
 The first boot of a ready-made Linux desktop downloads its packages, so it needs a network. Here it took
-about 2½ minutes for Fedora, 7 for Ubuntu and 12 for Debian. If it was interrupted in Ubuntu or Fedora,
+about 3 minutes for Fedora, 7 for Ubuntu and 13 for Debian. If it was interrupted in Ubuntu or Fedora,
 run `sudo vitrine-install-desktop` in the VM. These two come without a web browser. Fedora supports a
 release for about 13 months, and the next one needs an update of Vitrine. GNOME isn't offered: its session
 runs only on Wayland in Ubuntu and Fedora, and Vitrine's Linux agent needs X11 for seamless mode, the

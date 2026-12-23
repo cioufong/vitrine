@@ -183,8 +183,8 @@ ad-hoc 建置不需要 Apple 帳號。VZ 自己的橋接網路、VZ USB 直通�
 - **Windows 11**——選擇一個 Microsoft ISO；可選 Arm64（建議——x64 App 透過 Prism 執行）或
   x64（完整模擬，實驗性）。
 
-現成的 Linux 桌面會在第一次開機時下載套件，因此需要網路。在我們的測試中，Fedora 約需 2.5 分鐘、Ubuntu 約 7 分鐘、
-Debian 約 12 分鐘。Ubuntu 或 Fedora 若中途被打斷，請在虛擬機器中執行 `sudo vitrine-install-desktop`。
+現成的 Linux 桌面會在第一次開機時下載套件，因此需要網路。在我們的測試中，Fedora 約需 3 分鐘、Ubuntu 約 7 分鐘、
+Debian 約 13 分鐘。Ubuntu 或 Fedora 若中途被打斷，請在虛擬機器中執行 `sudo vitrine-install-desktop`。
 這兩者不含網頁瀏覽器。Fedora 每個版本約支援 13 個月，要安裝下一版需先更新 Vitrine。不提供 GNOME：
 它在 Ubuntu 與 Fedora 中只能在 Wayland 上執行，而 Vitrine 的 Linux agent 需要 X11 才能提供無縫模式、剪貼板與顯示大小調整。
 
