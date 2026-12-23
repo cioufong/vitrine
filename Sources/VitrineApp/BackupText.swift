@@ -42,6 +42,8 @@ enum BackupText {
             return String(localized: "You have no permission to save files in “\((folder as NSString).lastPathComponent)”. Choose another folder.", bundle: bundle)
         case .readOnlyDisk(let folder):
             return String(localized: "“\((folder as NSString).lastPathComponent)” is on a disk that can only be read. Choose another folder.", bundle: bundle)
+        case .diskTooLarge(let name, let size):
+            return String(localized: "“\(VMBackup.printable(name, 100))” has a size of \(formatBytes(min(size, UInt64(Int64.max)))), but files and disks in a backup can have \(formatBytes(BackupArchive.maximumFileSize)) at most.", bundle: bundle)
         }
     }
 
@@ -57,9 +59,9 @@ enum BackupText {
         }
     }
 
-    /// Before a restore. The backup's description doesn't say whether the clipboard is shared.
+    /// Before a restore. The backup's description doesn't say whether the clipboard is shared or 3D is on.
     static func reviewWarning(bundle: Bundle = .main) -> String {
-        String(localized: "A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. If it had clipboard sharing on, that stays on: its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options.", bundle: bundle)
+        String(localized: "A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. What it had on stays on: with clipboard sharing, its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options; with 3D acceleration, it can reach more of this Mac's graphics software until you turn off “3D acceleration” under Configuration ▸ Hardware ▸ Graphics.", bundle: bundle)
     }
 
     // MARK: After a restore
@@ -67,12 +69,18 @@ enum BackupText {
     /// Everything the user should know about a restored VM, and what to do about it.
     static func notes(for restored: VMBackup.Restored, bundle: Bundle = .main) -> [String] {
         var out = restored.notes.flatMap { lines(for: $0, vm: restored.bundle.name, bundle: bundle) }
-        if (try? restored.bundle.loadConfig())?.features.clipboard == true { out.append(clipboardNote(bundle: bundle)) }
+        let config = try? restored.bundle.loadConfig()
+        if config?.features.clipboard == true { out.append(clipboardNote(bundle: bundle)) }
+        if config?.display.acceleration3D == true { out.append(acceleration3DNote(bundle: bundle)) }
         return out
     }
 
     static func clipboardNote(bundle: Bundle = .main) -> String {
         String(localized: "Clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off “Share clipboard” under Configuration ▸ Options.", bundle: bundle)
+    }
+
+    static func acceleration3DNote(bundle: Bundle = .main) -> String {
+        String(localized: "3D acceleration is on: it gives the guest access to more of this Mac's graphics software. If the backup comes from someone else, you can turn off “3D acceleration” under Configuration ▸ Hardware ▸ Graphics.", bundle: bundle)
     }
 
     static func lines(for note: VMBackup.Note, vm: String, bundle: Bundle = .main) -> [String] {

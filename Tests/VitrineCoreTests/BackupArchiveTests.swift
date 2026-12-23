@@ -468,6 +468,10 @@ final class BackupArchiveTests: XCTestCase {
         try assertRefused(try craft(files: [file("a", 5000, 5001)], []), "more data than size", reason: "invalid size")
         try assertRefused(try craft(files: [huge], [Entry("files/a", data, offset: 0, size: 1 << 39)]), "huge piece", reason: "invalid place")
 
+        XCTAssertThrowsError(try BackupArchive.readManifest(try craft(files: [file("a", 64 << 40 + 1)], []), password: nil)) {
+            XCTAssertEqual($0 as? BackupError, .diskTooLarge("a", size: 64 << 40 + 1))
+        }
+
         // Entries.
         let json = try json(manifest(two)), last = end(json, good)
         let first = Entry("manifest.json", json)

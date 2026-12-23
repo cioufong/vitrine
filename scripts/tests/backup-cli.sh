@@ -24,11 +24,11 @@ ctl() {
 }
 says() { cat "$WORK/out" "$WORK/err" | grep -qF -- "$1"; }
 vm() { echo "$LIB/$1.vitrinevm"; }
-# A VM that was never started: a sparse 1 GB disk with $2 MB of data.
+# A VM that was never started: a sparse 2 GB disk with $2 MB of data.
 make_vm() {
     local dir; dir=$(vm "$1"); mkdir -p "$dir"
     dd if=/dev/urandom of="$dir/disk.img" bs=1m count="$2" 2>/dev/null
-    python3 -c 'import os, sys; os.truncate(sys.argv[1], 1 << 30)' "$dir/disk.img"
+    python3 -c 'import os, sys; os.truncate(sys.argv[1], 2 << 30)' "$dir/disk.img"
     printf '%s' "$GUEST_PW" >"$dir/guest-account.secret"
     cat >"$dir/config.json" <<JSON
 {"version": 1, "id": "$(uuidgen)", "name": "$1", "guestOS": "linux", "cpuCount": 1, "memoryMiB": 2048,
@@ -36,7 +36,7 @@ make_vm() {
  "network": {"mode": "nat", "macAddress": "02:00:00:00:00:01", "portForwards": [{"proto": "tcp", "hostAddress": "0.0.0.0", "hostPort": 8080, "guestPort": 80}]},
  "shares": [{"hostPath": "$WORK", "name": "stuff", "readOnly": false}],
  "account": {"fullName": "Ann", "username": "ann", "autoLogin": true, "remoteLogin": true},
- "display": {"widthPixels": 1280, "heightPixels": 800, "pixelsPerInch": 96, "autoResize": true}, "features": {}, "notes": ""}
+ "display": {"widthPixels": 1280, "heightPixels": 800, "pixelsPerInch": 96, "autoResize": true, "acceleration3D": true}, "features": {}, "notes": ""}
 JSON
 }
 # Nothing half-made: no hidden files beside the backups, no clones and no hidden VMs in the library.
@@ -54,6 +54,7 @@ ctl "" import open.vitrinebackup
 check "import finds a free name" '[ $rc -eq 0 ] && [ -d "$(vm work-2)" ] && grep -q "as work-2 " "$WORK/out"'
 check "the disk is the same and still sparse" 'cmp -s "$(vm work)/disk.img" "$(vm work-2)/disk.img" && [ "$(du -m "$(vm work-2)/disk.img" | cut -f1)" -lt 40 ]'
 check "says what changed" 'grep -q "^note: .*new identity" "$WORK/out" && grep -q "^note: .*shared folders: stuff" "$WORK/out" && grep -q "^note: .*0.0.0.0:8080" "$WORK/out" && grep -q "^note: clipboard" "$WORK/out"'
+check "says that 3D is on, and how large the disks can grow" 'grep -q "^note: 3D acceleration is on.*set work-2 --3d off" "$WORK/out" && grep -q "^note: the VM takes 20.* MB .*up to 2 GB" "$WORK/err"'
 "$BIN" delete work-2 >/dev/null
 
 # With a password; the extension is added.
@@ -175,12 +176,19 @@ code, out = run(["export", "work", "stopped"], [(b"Password", b"\x03")])
 print(out); assert code == -2 and not os.path.exists("stopped.vitrinebackup"), code
 code, out = run(["export", "big", "stopped"], [(b"Password", typed), (b"again", typed), (b"writing", b"\x03")])
 print(out); assert code == 130 and "\nvitrinectl: cancelled" in out and not os.path.exists("stopped.vitrinebackup"), code
+code, out = run(["export", "work", "flag", "--password-stdin"], [(b"Password", typed), (b"again", typed)])
+print(out); assert code == 0 and os.path.exists("flag.vitrinebackup"), code
+code, out = run(["import", "flag.vitrinebackup", "--name", "flag", "--password-stdin"], [(b"Password", typed)])
+print(out); assert code == 0 and "as flag " in out, code
+code, out = run(["export", "work", "differ", "--password-stdin"], [(b"Password", typed), (b"again", b"something-else\n")])
+print(out); assert code == 1 and "the passwords differ" in out and not os.path.exists("differ.vitrinebackup"), code
 code, out = run(["export", "work", "typed"], [])
 print(out); assert code == 1 and "exists" in out and "Password" not in out, code
 PY
 rc=$?; cp "$WORK/pty.log" "$WORK/out"; : >"$WORK/err"; cat "$WORK/pty.log" >>"$WORK/all"
 check "password prompts" '[ $rc -eq 0 ]'
 "$BIN" delete typed >/dev/null 2>&1
+"$BIN" delete flag >/dev/null 2>&1
 
 # Ctrl-C (twice) and SIGTERM, once the first data is written.
 stop() { # signal, repeat, glob to wait for, command…

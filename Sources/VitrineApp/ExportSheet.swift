@@ -197,8 +197,8 @@ struct FailureView: View {
 }
 
 extension View {
-    /// For a sheet: SwiftUI offers it the height of the window it is on, less a little, and what can do with that
-    /// (a scroll view, a text that can be cut) isn't given more.
+    /// For a sheet: SwiftUI offers it the height it has, from the step before, and no more than the window it is on
+    /// allows. What can do with that (a scroll view, a text that can be cut) isn't given more.
     func keepsItsHeight() -> some View { fixedSize(horizontal: false, vertical: true) }
 }
 
@@ -209,7 +209,8 @@ struct ScrollsWhenTall<Content: View>: View {
 
     var body: some View {
         Height(max: maxHeight) {
-            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            // Without a mouse macOS hides the bars: nothing would say that there is more.
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize).scrollIndicatorsFlash(onAppear: true)
         }
     }
 

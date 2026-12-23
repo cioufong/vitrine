@@ -14,11 +14,14 @@ public struct BackupManifest: Codable, Equatable, Sendable {
         public var size: UInt64
         /// At most this much is stored for the file and written when it is restored.
         public var dataBytes: UInt64
+        /// For a disk image of a format with a header: the size of the disk in it.
+        public var virtualSize: UInt64?
 
-        public init(path: String, size: UInt64, dataBytes: UInt64) {
+        public init(path: String, size: UInt64, dataBytes: UInt64, virtualSize: UInt64? = nil) {
             self.path = path
             self.size = size
             self.dataBytes = dataBytes
+            self.virtualSize = virtualSize
         }
     }
 
@@ -70,6 +73,8 @@ public enum BackupError: Error, LocalizedError, Equatable {
     case noPermission(String)
     /// The folder is on a disk that can only be read.
     case readOnlyDisk(String)
+    /// A file of the VM, or the disk in it, is larger than any that a backup may have.
+    case diskTooLarge(String, size: UInt64)
 
     public var errorDescription: String? {
         switch self {
@@ -86,6 +91,7 @@ public enum BackupError: Error, LocalizedError, Equatable {
         case .tooBigForDisk(let folder): return "The format of the disk with \(folder) can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT."
         case .noPermission(let folder): return "You have no permission to save files in \(folder)."
         case .readOnlyDisk(let folder): return "\(folder) is on a disk that can only be read."
+        case .diskTooLarge(let name, let size): return "\(name) has a size of \(formatBytes(min(size, UInt64(Int64.max)))), but files and disks in a backup can have \(formatBytes(BackupArchive.maximumFileSize)) at most."
         }
     }
 }
@@ -110,6 +116,9 @@ public final class BackupCancellation: Sendable {
 /// the disk's format (`EFBIG`) can be told apart.
 public enum BackupArchive {
     public static let minimumPasswordLength = 8
+    /// 64 TB, the most that a Hyper-V disk (VHDX) can have. Vitrine itself has no limit for a disk, and QEMU's for
+    /// raw ones is far beyond any Mac.
+    public static let maximumFileSize: UInt64 = 64 << 40
 
     static let maximumPiece = 4 << 20
     /// Blocks of this size that hold only zeros are left out.
@@ -285,7 +294,12 @@ public enum BackupArchive {
         guard version <= BackupManifest.currentVersion else { throw BackupError.newerVersion(version) }
         guard let manifest = try? decoder.decode(BackupManifest.self, from: json) else { throw unreadable }
         if let problem = problem(in: manifest) { throw BackupError.damaged(problem) }
+        for file in manifest.files { try checkSize(max(file.size, file.virtualSize ?? 0), of: file.path) }
         return (manifest, json)
+    }
+
+    static func checkSize(_ size: UInt64, of path: String) throws {
+        guard size <= maximumFileSize else { throw BackupError.diskTooLarge(VMBackup.printable(path, 100), size: size) }
     }
 
     /// Why a manifest is refused, for writing as for reading.

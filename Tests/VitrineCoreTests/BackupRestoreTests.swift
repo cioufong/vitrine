@@ -484,6 +484,83 @@ final class BackupRestoreTests: XCTestCase {
         try check("display size", "display") { $0.display.widthPixels = 20000 }
         try check("640", "small display") { $0.display.widthPixels = 1 }
         try check("MAC", "MAC") { $0.network.macAddress = "01:00:00:00:00:00" }
+        try check("doesn't belong to the VM", "a file where the TPM's folder is", files: ["tpm"]) { _ in }
+    }
+
+    /// The name that a restore gives the settings in between is gone by the time anybody reads the message.
+    func testNamesTheSettingsOfTheBackup() throws {
+        try pack(linux(), settings: Data("{ no JSON".utf8))
+        XCTAssertThrowsError(try restore()) {
+            XCTAssertTrue($0.localizedDescription.hasSuffix(" in the backup's config.json"), $0.localizedDescription)
+            XCTAssertFalse($0.localizedDescription.contains(".unpacked"), $0.localizedDescription)
+        }
+    }
+
+    // MARK: Sizes of the disks
+
+    func testDisksBeyondTheLimit() throws {
+        let bundle = try VMBundle.create(at: library.appendingPathComponent("original.vitrinevm"), config: linux())
+        try put("disk.img", Data("disk".utf8), in: bundle.url)
+        func export() throws {
+            try? fm.removeItem(at: backup)
+            try VMBackup.export(bundle, to: backup, password: nil, vitrineVersion: "", library: library, cancellation: .init(),
+                                hooks: .init(freeSpace: { _ in 1 << 40 }), progress: { _ in })
+        }
+        let limit = BackupArchive.maximumFileSize
+        XCTAssertEqual(truncate(bundle.resolve("disk.img").path, off_t(limit) + 1), 0)
+        XCTAssertThrowsError(try export()) { XCTAssertEqual($0 as? BackupError, .diskTooLarge("disk.img", size: limit + 1)) }
+        XCTAssertFalse(fm.fileExists(atPath: backup.path))
+        // The largest one comes back.
+        XCTAssertEqual(truncate(bundle.resolve("disk.img").path, off_t(limit)), 0)
+        try export()
+        XCTAssertEqual(DiskImage.virtualSize(of: try restore("copy").bundle.resolve("disk.img")), limit)
+
+        // Of a backup that Vitrine didn't make, the description is enough.
+        for size in [limit + 1, .max] {
+            try? fm.removeItem(at: library.appendingPathComponent("copy.vitrinevm"))
+            try pack(linux()) { $0.files[1].virtualSize = size }
+            XCTAssertThrowsError(try BackupArchive.readManifest(backup, password: nil)) {
+                guard case .diskTooLarge("disk.img", _)? = $0 as? BackupError else { return XCTFail("\($0)") }
+                XCTAssertTrue($0.localizedDescription.contains("64 TB"), $0.localizedDescription)
+            }
+            XCTAssertThrowsError(try restore("copy"))
+            XCTAssertEqual(try names(library), ["original.vitrinevm"])
+        }
+    }
+
+    /// An ASIF image is a small file, whatever the size of the disk in it.
+    func testSizeOfADiskInAnImage() throws {
+        let bundle = try VMBundle.create(at: root.appendingPathComponent("original.vitrinevm"), config: linux())
+        guard try DiskImage.create(at: bundle.resolve("disk.img"), sizeBytes: 8 << 30, format: .asif) == .asif else { throw XCTSkip("no ASIF here") }
+        try VMBackup.export(bundle, to: backup, password: nil, vitrineVersion: "", library: library, cancellation: .init(),
+                            hooks: .init(freeSpace: { _ in 1 << 40 }), progress: { _ in })
+        let manifest = try BackupArchive.readManifest(backup, password: nil)
+        XCTAssertEqual(manifest.files.first { $0.path == "disk.img" }?.virtualSize, 8 << 30)
+        XCTAssertNil(manifest.files.first { $0.path == "config.json" }?.virtualSize)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(VMBackup.sizeWithFullDisks(of: manifest, in: library)), 8 << 30)
+        XCTAssertEqual(DiskImage.virtualSize(of: try restore("copy").bundle.resolve("disk.img")), 8 << 30)
+
+        // One that says less than there is.
+        try fm.removeItem(at: library.appendingPathComponent("copy.vitrinevm"))
+        let image = try Data(contentsOf: bundle.resolve("disk.img"))
+        for size in [nil, 4 << 30] as [UInt64?] {
+            try pack(linux(), files: ["disk.img": image]) { $0.files[1].virtualSize = size }
+            try assertRefused("larger than its description says")
+        }
+    }
+
+    func testSizeWithFullDisks() {
+        func full(_ files: BackupManifest.File...) -> UInt64? {
+            let manifest = BackupManifest(created: Date(), vitrineVersion: "", vmID: UUID(), name: "", guestOS: "linux", architecture: "aarch64",
+                                          backend: "vz", installedOS: nil, files: files)
+            return VMBackup.sizeWithFullDisks(of: manifest, in: library)
+        }
+        XCTAssertEqual(full(.init(path: "disk.img", size: 64 << 30, dataBytes: 5 << 20)), 64 << 30)
+        XCTAssertEqual(full(.init(path: "a", size: 64 << 30, dataBytes: 5 << 20), .init(path: "b", size: 6 << 20, dataBytes: 6 << 20, virtualSize: 32 << 30)), 96 << 30)
+        // Not worth mentioning.
+        XCTAssertNil(full(.init(path: "disk.img", size: 64 << 30, dataBytes: 62 << 30)))
+        XCTAssertNil(full(.init(path: "disk.img", size: 1 << 20, dataBytes: 1 << 10)))
+        XCTAssertNil(full())
     }
 
     // MARK: Guests
@@ -635,8 +712,8 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertNoThrow(try restore(hooks: .init(freeSpace: { _ in 5 * gigabyte + 30 << 20 })))
         try fm.removeItem(at: library.appendingPathComponent("work.vitrinevm"))
 
-        // A description that claims more than any disk has.
-        let config = linux(), huge = UInt64(Int64.max)
+        // A description that claims more than this disk has.
+        let config = linux(), huge = BackupArchive.maximumFileSize
         let manifest = BackupManifest(created: Date(), vitrineVersion: "", vmID: config.id, name: "", guestOS: "linux", architecture: "aarch64", backend: "vz",
                                       installedOS: nil, files: [.init(path: "config.json", size: 1, dataBytes: 1), .init(path: "disk.img", size: huge, dataBytes: huge)])
         let encoder = JSONEncoder()
@@ -652,7 +729,7 @@ final class BackupRestoreTests: XCTestCase {
         for bytes in [header.withAAEncodedData { Data(buffer: $0) }, json] { _ = try bytes.withUnsafeBytes { try coded.write(from: $0) } }
         try coded.close()
         try file.close()
-        XCTAssertThrowsError(try restore()) { XCTAssertEqual($0 as? BackupError, .noSpace(needed: UInt64(Int64.max))); _ = $0.localizedDescription }
+        XCTAssertThrowsError(try restore()) { XCTAssertEqual($0 as? BackupError, .noSpace(needed: huge + 1 + 5 * gigabyte)) }
         XCTAssertEqual(try names(library), [])
     }
 

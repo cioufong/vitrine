@@ -4,13 +4,15 @@ import XCTest
 @testable import VitrineApp
 @testable import VitrineCore
 
-/// How tall the sheets get. A sheet is offered the height of the window it is on, less a little, and gets no more if
-/// it can do with that: so none may, but where a list scrolls. No window is shown.
+/// How tall the sheets get. A sheet is offered the height it had in the step before (seen on an 884 pt window, where the
+/// notes after a restore got the height of its progress), and in a low window that window's height, less a little. It gets
+/// no more if it can do with that: so none may, but where a list scrolls. Both are a height that is too low, which is
+/// what these tests offer. No window is shown.
 @MainActor
 final class SheetHeightTests: XCTestCase {
     private var root: URL!
     private var savedHome: String?
-    /// What the Control Center offers at its smallest.
+    /// What the Control Center offers at its smallest; the progress of a restore is lower still.
     private let offered: CGFloat = 260
 
     override func setUp() async throws {

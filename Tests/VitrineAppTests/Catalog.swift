@@ -14,7 +14,12 @@ enum Catalog {
         var strings: [String: Entry]
     }
 
-    private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-catalog-\(UUID())")
+    /// There until the process ends: a bundle may read its strings again at any time.
+    private static let folder: URL = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-catalog-\(UUID())")
+        atexit { try? FileManager.default.removeItem(at: Catalog.folder) }
+        return folder
+    }()
     private static var bundles: [String: Bundle] = [:]
 
     /// The strings of one language, as a bundle to look them up in.
@@ -25,13 +30,10 @@ enum Catalog {
         XCTAssertFalse(strings.isEmpty, "the catalog has no \(language)")
         let resources = folder.appendingPathComponent("\(language).lproj")
         try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
-        // Read when the first string is looked up.
         try PropertyListSerialization.data(fromPropertyList: strings, format: .binary, options: 0)
             .write(to: resources.appendingPathComponent("Localizable.strings"))
         let bundle = try XCTUnwrap(Bundle(path: resources.path))
-        _ = bundle.localizedString(forKey: "", value: nil, table: nil)
         bundles[language] = bundle
-        try FileManager.default.removeItem(at: folder)
         return bundle
     }
 }

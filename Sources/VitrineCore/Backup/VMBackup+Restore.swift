@@ -96,7 +96,8 @@ extension VMBackup {
 
             // Everything matched the checksum. The settings are still whatever the backup's maker wrote.
             progress(.init(stage: .checking, fraction: 0))
-            let original = try VMBundle(url: unpacked).loadConfig()
+            let original = try VMBundle(url: unpacked).config(from: Data(contentsOf: unpacked.appendingPathComponent("config.json")),
+                                                              source: "the backup's config.json")
             guard original.id == manifest.vmID, original.guestOS.rawValue == manifest.guestOS,
                   original.effectiveArchitecture.rawValue == manifest.architecture, original.effectiveBackend.rawValue == manifest.backend else {
                 throw BackupError.damaged("its settings don't match its description")
@@ -105,7 +106,11 @@ extension VMBackup {
             let reviewed = try review(original, files: paths, in: unpacked, networkGivesInternet: manifest.networkGivesInternet, hooks: hooks)
             var config = reviewed.config
             notes += reviewed.notes
-            try checkBelongs(paths, to: config)
+            // It was shown before the restore.
+            for file in manifest.files {
+                guard let size = reviewed.virtualSizes[file.path], size > max(file.size, file.virtualSize ?? 0) else { continue }
+                throw BackupError.damaged("the disk \(printable(file.path, 100)) is larger than its description says")
+            }
             try checkDiskFormats(of: config, in: unpacked, hooks: hooks)
             config.rename(to: name)
 
@@ -156,6 +161,16 @@ extension VMBackup {
         return manifest.files.reduce(0) { $0 + (hasHoles ? $1.dataBytes : $1.size) }
     }
 
+    /// What it takes at most once the guest has filled its disks; nil when that is hardly more than `sizeOnDisk`.
+    public static func sizeWithFullDisks(of manifest: BackupManifest, in library: URL = VMLibrary.root) -> UInt64? {
+        let now = sizeOnDisk(of: manifest, in: library)
+        let full = manifest.files.reduce(UInt64(0)) {
+            let (sum, overflow) = $0.addingReportingOverflow(max($1.size, $1.virtualSize ?? 0))
+            return overflow ? .max : sum
+        }
+        return full > now && full - now >= max(now / 10, 1 << 30) ? full : nil
+    }
+
     // MARK: Files
 
     /// Files that Vitrine reads into memory; none is anywhere near this size.
@@ -180,11 +195,13 @@ extension VMBackup {
     /// The settings of a VM as a restore takes them over. Everything a restore refuses about the settings and
     /// the files they name is refused here, for an export too: `folder` is the package or its unpacked files.
     static func review(_ original: VMConfig, files: [String], in folder: URL, networkGivesInternet: Bool?, hooks: Hooks) throws -> Reviewed {
-        let reviewed = try Reviewed(original, files: files, networkGivesInternet: networkGivesInternet, hooks: hooks)
+        var reviewed = try Reviewed(original, files: files, networkGivesInternet: networkGivesInternet, hooks: hooks)
         for path in files {
             var file = stat(), top = stat(), reserved = stat()
-            if lstat(folder.appendingPathComponent(path).path, &file) == 0, isTooLarge(path, UInt64(max(0, file.st_size))) {
-                throw VitrineError.invalidConfig("\(path) is too large")
+            if lstat(folder.appendingPathComponent(path).path, &file) == 0 {
+                let size = UInt64(max(0, file.st_size))
+                if isTooLarge(path, size) { throw VitrineError.invalidConfig("\(path) is too large") }
+                try BackupArchive.checkSize(size, of: path)
             }
             // Asked of the file system, which has its own idea of which names are the same.
             guard let first = SnapshotStore.pathComponents(path).first, lstat(folder.appendingPathComponent(first).path, &top) == 0 else { continue }
@@ -192,6 +209,13 @@ extension VMBackup {
                 && reserved.st_dev == top.st_dev && reserved.st_ino == top.st_ino {
                 throw VitrineError.invalidConfig("the VM has a file with a name that Vitrine uses itself: \(printable(path, 100))")
             }
+        }
+        try checkBelongs(files, to: reviewed.config)
+        for path in reviewed.config.disks.map(\.path) {
+            let url = folder.appendingPathComponent(path)
+            guard DiskImage.format(of: url) == .asif, let size = DiskImage.virtualSize(of: url) else { continue }
+            try BackupArchive.checkSize(size, of: path)
+            reviewed.virtualSizes[path] = size
         }
         // The name is another one after a restore.
         var config = reviewed.config
@@ -207,7 +231,7 @@ extension VMBackup {
             let isKnown = SnapshotStore.persistentFiles.contains(path) && path != "tpm" || path == GuestCredentialStore.fileName
                 || path.utf8.starts(with: "tpm/".utf8)
             guard isKnown || referenced.contains(where: { $0.utf8.elementsEqual(path.utf8) }) else {
-                throw BackupError.damaged("it has a file that doesn't belong to the VM: \(printable(path, 100))")
+                throw VitrineError.invalidConfig("there is a file that doesn't belong to the VM: \(printable(path, 100))")
             }
         }
     }
@@ -310,6 +334,8 @@ extension VMBackup {
     struct Reviewed {
         private(set) var config: VMConfig
         private(set) var notes: [Note] = []
+        /// The sizes of the disks in ASIF images, by path, where they can be read.
+        fileprivate(set) var virtualSizes: [String: UInt64] = [:]
 
         /// `files` are those in the backup. `networkGivesInternet` is about the named network it is on.
         init(_ original: VMConfig, files: [String], networkGivesInternet: Bool?, hooks: Hooks) throws {

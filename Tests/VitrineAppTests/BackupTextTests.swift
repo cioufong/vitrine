@@ -20,13 +20,13 @@ final class BackupTextTests: XCTestCase {
     private let errors: [BackupError] = [
         .notABackup, .needsPassword, .wrongPasswordOrDamaged, .damaged(""), .newerVersion(2), .passwordTooShort,
         .noSpace(needed: 5 << 30), .exists("/a/box.vitrinebackup"), .inUse("busy"), .suspended("box"), .tooBigForDisk("/Volumes/FAT"),
-        .noPermission("/a/Private"), .readOnlyDisk("/Volumes/Disc"),
+        .noPermission("/a/Private"), .readOnlyDisk("/Volumes/Disc"), .diskTooLarge("huge.img", size: 65 << 40),
     ]
 
     private func texts(_ bundle: Bundle) -> [String] {
         let stages: [VMBackup.Progress.Stage] = [.preparing, .writing, .checking]
         return notes.flatMap { BackupText.lines(for: $0, vm: "box", bundle: bundle) }
-            + [BackupText.reviewWarning(bundle: bundle), BackupText.clipboardNote(bundle: bundle)]
+            + [BackupText.reviewWarning(bundle: bundle), BackupText.clipboardNote(bundle: bundle), BackupText.acceleration3DNote(bundle: bundle)]
             + errors.map { BackupText.message(for: $0, bundle: bundle) }
             + VMBackup.Readable.allCases.map { BackupText.label(for: $0, bundle: bundle) }
             + stages.flatMap { [BackupProgress.exportLabel($0, bundle: bundle), BackupProgress.restoreLabel($0, bundle: bundle)] }
@@ -42,7 +42,7 @@ final class BackupTextTests: XCTestCase {
                 XCTAssertNotEqual(a, b, "not in \(language)")
                 XCTAssertFalse(b.contains("%"), b)
                 // The values come along.
-                for value in ["docs", "/a/disk.img", "lab", "en0", "2222", "32", "64 GB", "8 GB", "--gdb", "box.vitrinebackup", "Private", "Disc"] where a.contains(value) {
+                for value in ["docs", "/a/disk.img", "lab", "en0", "2222", "32", "64 GB", "8 GB", "--gdb", "box.vitrinebackup", "Private", "Disc", "huge.img", "65 TB", "64 TB"] where a.contains(value) {
                     XCTAssertTrue(b.contains(value), "\(language): \(b)")
                 }
             }
@@ -52,6 +52,21 @@ final class BackupTextTests: XCTestCase {
     func testDetailsOfTheEngineComeAlong() {
         XCTAssertEqual(BackupText.message(for: BackupError.damaged("the file is cut\u{1B}[2J short"), bundle: english), "The backup is damaged.\nThe file is cut[2J short.")
         XCTAssertEqual(BackupText.message(for: VitrineError.unsupported("the VM needs x"), bundle: english).last, ".")
+    }
+
+    /// Said of a restored VM only when they are on.
+    func testWhatStaysOnIsSaid() throws {
+        let vm = try VMBundle.create(at: FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-text-\(UUID()).vitrinevm"),
+                                     config: VMConfig(name: "box", guestOS: .linux))
+        defer { try? FileManager.default.removeItem(at: vm.url) }
+        for (clipboard, threeD) in [(false, false), (true, false), (false, true), (true, true)] {
+            var config = try vm.loadConfig()
+            config.features.clipboard = clipboard
+            config.display.acceleration3D = threeD
+            try vm.saveConfig(config)
+            XCTAssertEqual(BackupText.notes(for: .init(bundle: vm, notes: []), bundle: english),
+                           (clipboard ? [BackupText.clipboardNote(bundle: english)] : []) + (threeD ? [BackupText.acceleration3DNote(bundle: english)] : []))
+        }
     }
 
     func testLongListsAreCut() {
@@ -81,7 +96,8 @@ final class BackupTextTests: XCTestCase {
             }
             func texts(_ note: VMBackup.Note) -> [String] { BackupText.lines(for: note, vm: "box", bundle: b) }
 
-            check(BackupText.reviewWarning(bundle: b), options, quoted(.shareClipboard))
+            check(BackupText.reviewWarning(bundle: b), options, quoted(.shareClipboard), pane(.graphics), quoted(.acceleration3D))
+            check(BackupText.acceleration3DNote(bundle: b), pane(.graphics), quoted(.acceleration3D))
             check(BackupText.clipboardNote(bundle: b), options, quoted(.shareClipboard))
             check(texts(.sharesLeftOut(["docs"]))[0], options)
             check(texts(.externalFilesLeftOut(["/x"]))[0],

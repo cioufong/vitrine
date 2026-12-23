@@ -300,5 +300,11 @@ final class BackupImportSessionTests: XCTestCase {
         XCTAssertEqual(VMImportSession.guestLabel(of: manifest("windows", "Windows 11")), "Windows 11")
         XCTAssertFalse(VMImportSession.guestLabel(of: manifest("x\u{202E}y", "a\nb")).unicodeScalars.contains { $0 == "\u{202E}" || $0 == "\n" })
         XCTAssertFalse(VMImportSession.sizeLabel(of: manifest("linux", nil)).isEmpty)
+        XCTAssertNil(VMImportSession.fullSizeLabel(of: manifest("linux", nil)))
+        var sparse = manifest("linux", nil)
+        sparse.files = [.init(path: "a", size: 64 << 30, dataBytes: 5 << 20)]
+        XCTAssertEqual(VMImportSession.fullSizeLabel(of: sparse), "64 GB")
+        sparse.files.append(.init(path: "b", size: UInt64.max, dataBytes: 0))
+        XCTAssertNotNil(VMImportSession.fullSizeLabel(of: sparse))
     }
 }

@@ -57,6 +57,26 @@ final class Suspend3DTests: XCTestCase {
         XCTAssertFalse(c.bundle.hasSavedState)
     }
 
+    /// Forced off while it is being suspended, the VM is free at once. What is left of the suspend must not end
+    /// the run a second time: the lock may be an export's by then, in this same process.
+    func testASuspendThatWasForcedOffLeavesTheLockToOthers() async throws {
+        let c = try runningController(threeD: false)
+        let bundle = c.bundle
+        var taken = false
+        let watch = c.$state.sink { state in
+            guard state == .suspending, !taken else { return }
+            taken = true
+            c.qemu = nil // as `forceStop` leaves it
+            do { try bundle.acquireRunLock(role: .operation) } catch { XCTFail("\(error)") }
+        }
+        defer { watch.cancel() }
+        do { try await c.suspend(); XCTFail("there is no QEMU to suspend") } catch {}
+        XCTAssertTrue(taken)
+        XCTAssertTrue(bundle.holdsRunLock)
+        XCTAssertNil(c.lastError)
+        bundle.releaseRunLock()
+    }
+
     func testControlSocketRefusesSuspendOfA3DVMAtOnce() async throws {
         let c = try runningController(threeD: true)
         var asked = false

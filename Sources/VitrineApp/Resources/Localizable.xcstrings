@@ -690,24 +690,68 @@
         }
       }
     },
-    "A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. If it had clipboard sharing on, that stays on: its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options.": {
+    "A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. What it had on stays on: with clipboard sharing, its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options; with 3D acceleration, it can reach more of this Mac's graphics software until you turn off “3D acceleration” under Configuration ▸ Hardware ▸ Graphics.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "復元した仮想マシンでは、バックアップに含まれているものがそのまま動作します。他の人から受け取ったバックアップには注意してください。クリップボードの共有がオンだった場合はオンのままです。「構成」▸「オプション」で「クリップボードを共有」をオフにするまで、この Mac でコピーした内容をゲストが読み取れます。"
+            "value": "復元した仮想マシンでは、バックアップに含まれているものがそのまま動作します。他の人から受け取ったバックアップには注意してください。オンだった機能はオンのままです。クリップボードの共有では、「構成」▸「オプション」で「クリップボードを共有」をオフにするまで、この Mac でコピーした内容をゲストが読み取れます。3D アクセラレーションでは、「構成」▸「ハードウェア」▸「グラフィックス」で「3D アクセラレーション」をオフにするまで、この Mac のグラフィックス関連ソフトウェアのより多くの部分にゲストがアクセスできます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "恢复的虚拟机会运行备份中的任何内容，因此请谨慎对待他人提供的备份。如果其中的剪贴板共享原本已打开，则会保持打开：在你到“配置”▸“选项”中关闭“共享剪贴板”之前，客户机可以读取你在这台 Mac 上拷贝的内容。"
+            "value": "恢复的虚拟机会运行备份中的任何内容，因此请谨慎对待他人提供的备份。原本已打开的功能会保持打开：如果是剪贴板共享，在你到“配置”▸“选项”中关闭“共享剪贴板”之前，客户机可以读取你在这台 Mac 上拷贝的内容；如果是 3D 加速，在你到“配置”▸“硬件”▸“图形”中关闭“3D 加速”之前，客户机可以接触到这台 Mac 上更多的图形软件。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "還原的虛擬機器會執行備份中的任何內容，因此請謹慎對待他人提供的備份。如果其中的剪貼板共享原本已開啟，便會保持開啟：在你到「組態」▸「選項」中關閉「共享剪貼板」之前，客體系統可以讀取你在這台 Mac 上拷貝的內容。"
+            "value": "還原的虛擬機器會執行備份中的任何內容，因此請謹慎對待他人提供的備份。原本已開啟的功能會保持開啟：如果是剪貼板共享，在你到「組態」▸「選項」中關閉「共享剪貼板」之前，客體系統可以讀取你在這台 Mac 上拷貝的內容；如果是 3D 加速，在你到「組態」▸「硬體」▸「圖形」中關閉「3D 加速」之前，客體系統可以接觸到這台 Mac 上更多的圖形軟體。"
+          }
+        }
+      }
+    },
+    "3D acceleration is on: it gives the guest access to more of this Mac's graphics software. If the backup comes from someone else, you can turn off “3D acceleration” under Configuration ▸ Hardware ▸ Graphics.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D アクセラレーションはオンです。この Mac のグラフィックス関連ソフトウェアのより多くの部分にゲストがアクセスできます。他の人から受け取ったバックアップの場合は、「構成」▸「ハードウェア」▸「グラフィックス」で「3D アクセラレーション」をオフにできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速已打开：客户机可以接触到这台 Mac 上更多的图形软件。如果备份来自他人，可以在“配置”▸“硬件”▸“图形”中关闭“3D 加速”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 加速已開啟：客體系統可以接觸到這台 Mac 上更多的圖形軟體。如果備份來自他人，可以在「組態」▸「硬體」▸「圖形」中關閉「3D 加速」。"
+          }
+        }
+      }
+    },
+    "“%@” has a size of %@, but files and disks in a backup can have %@ at most.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」のサイズは %2$@ ですが、バックアップ内のファイルとディスクは最大 %3$@ までです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”的大小为 %2$@，但备份中的文件和磁盘最大只能为 %3$@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」的大小為 %2$@，但備份中的檔案和磁碟最大只能為 %3$@。"
           }
         }
       }
@@ -1534,6 +1578,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "共享資料夾未還原：%@。請在「組態」▸「選項」中加入需要的資料夾。"
+          }
+        }
+      }
+    },
+    "Size once its disks are full": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクがいっぱいになったときのサイズ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘写满后的大小"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁碟寫滿後的大小"
           }
         }
       }

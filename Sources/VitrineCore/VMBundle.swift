@@ -128,11 +128,11 @@ public struct VMBundle: Sendable, Hashable {
         return try config(from: data)
     }
 
-    /// The config in `data`, the contents of a config.json.
-    func config(from data: Data) throws -> VMConfig {
+    /// The config in `data`, the contents of a config.json. Messages say `source` instead of where the bundle has it.
+    func config(from data: Data, source: String? = nil) throws -> VMConfig {
         let config: VMConfig
         do { config = try JSONDecoder().decode(VMConfig.self, from: data) } catch {
-            throw VitrineError.invalidConfig("\(Self.describe(error)) in \(configURL.path)")
+            throw VitrineError.invalidConfig("\(Self.describe(error)) in \(source ?? configURL.path)")
         }
         if config.version > VMConfig.currentVersion {
             throw VitrineError.unsupported("config version \(config.version) is newer than this Vitrine build")

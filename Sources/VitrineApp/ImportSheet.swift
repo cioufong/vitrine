@@ -261,6 +261,9 @@ private struct ImportReviewForm: View {
             LabeledContent("Operating system", value: VMImportSession.guestLabel(of: manifest))
             LabeledContent("Architecture", value: VMImportSession.architectureLabel(of: manifest))
             LabeledContent("Size on disk after restoring", value: VMImportSession.sizeLabel(of: manifest))
+            if let full = VMImportSession.fullSizeLabel(of: manifest) {
+                LabeledContent("Size once its disks are full", value: full)
+            }
             LabeledContent("Created", value: manifest.created.formatted(date: .long, time: .shortened))
             LabeledContent("Protection", value: isProtected ? String(localized: "With a password") : String(localized: "Without a password"))
         }

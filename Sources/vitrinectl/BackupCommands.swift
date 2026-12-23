@@ -38,15 +38,18 @@ func importBackup(_ url: URL, _ args: Args) throws {
     let explicit = try args.options["name"].map { try VMImportName.resolve(explicit: $0, derived: "") }
     if let explicit, isThere(VMLibrary.bundleURL(named: explicit)) { throw VitrineError.invalidConfig("a VM named \(explicit) already exists") }
 
-    var password = args.password()
+    var password = args.password(new: false)
     if password == nil, try BackupArchive.isEncrypted(url) {
         guard isatty(STDIN_FILENO) != 0 else { die("\(explained(BackupError.needsPassword, for: url).localizedDescription) Give the password with --password-stdin.") }
         password = askPassword("Password of the backup: ")
     }
     let restored = stoppable(leaves: "no VM was created") { cancellation in
-        let original: String
-        do { original = try BackupArchive.readManifest(url, password: password).name } catch { throw explained(error, for: url) }
-        let name = explicit ?? VMImportName.unused(like: original)
+        let manifest: BackupManifest
+        do { manifest = try BackupArchive.readManifest(url, password: password) } catch { throw explained(error, for: url) }
+        let name = explicit ?? VMImportName.unused(like: manifest.name)
+        if let full = VMBackup.sizeWithFullDisks(of: manifest) {
+            note("the VM takes \(formatBytes(VMBackup.sizeOnDisk(of: manifest))) on this Mac's disk, and up to \(formatBytes(full)) once its own disks are full", to: .standardError)
+        }
         let progress = BackupProgress(writing: "unpacking")
         defer { progress.finish() }
         return try VMBackup.restore(url, name: name, password: password, cancellation: cancellation, progress: progress.show)
@@ -56,6 +59,9 @@ func importBackup(_ url: URL, _ args: Args) throws {
     for n in restored.notes { note(text(of: n, vm: b.name)) }
     if c.features.clipboard {
         note("clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off \"Share clipboard\" in Vitrine, in the VM's configuration under Options")
+    }
+    if c.display.acceleration3D {
+        note("3D acceleration is on: it gives the guest access to more of this Mac's graphics software. If the backup comes from someone else, you can turn it off: vitrinectl set \(b.name) --3d off")
     }
 }
 
@@ -132,7 +138,7 @@ private func newPassword() throws -> String? {
 }
 
 /// Reads a line from the terminal without showing it. Ctrl-C ends the process, with the terminal as it was.
-private func askPassword(_ prompt: String) -> String {
+func askPassword(_ prompt: String) -> String {
     var buffer = [CChar](repeating: 0, count: 1024)
     defer { _ = memset_s(&buffer, buffer.count, 0, buffer.count) }
     guard readpassphrase(prompt, &buffer, buffer.count, RPP_REQUIRE_TTY) != nil else {

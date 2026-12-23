@@ -75,7 +75,7 @@ public enum VMBackup {
         let givesInternet = config.network.mode == .network
             ? config.network.networkName.flatMap { VirtualNetworks.givesInternet($0, in: library) } : nil
         // A backup that can't be restored is worth nothing.
-        _ = try review(config, files: paths, in: bundle.url, networkGivesInternet: givesInternet, hooks: hooks)
+        let virtualSizes = try review(config, files: paths, in: bundle.url, networkGivesInternet: givesInternet, hooks: hooks).virtualSizes
         try hooks.beforeClones()
 
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
@@ -98,7 +98,9 @@ public enum VMBackup {
         var entries: [BackupManifest.File] = []
         for path in paths {
             try cancellation.check()
-            entries.append(try BackupArchive.file(path, in: root))
+            var file = try BackupArchive.file(path, in: root)
+            file.virtualSize = virtualSizes[path]
+            entries.append(file)
         }
         let manifest = BackupManifest(created: Date(), vitrineVersion: vitrineVersion, vmID: config.id, name: bundle.name,
                                       guestOS: config.guestOS.rawValue, architecture: config.effectiveArchitecture.rawValue,
@@ -137,7 +139,7 @@ public enum VMBackup {
         progress(.init(stage: .checking, fraction: 0))
         do {
             let written = try BackupArchive.read(destination.file, password: password, into: nil, cancellation: cancellation,
-                                                 progress: { report(.checking, done: $0) })
+                                                 progress: { destination.keepYoung(); report(.checking, done: $0) })
             guard written == manifest else { throw BackupError.damaged("its description differs") }
         } catch is BackupError {
             throw VitrineError.io("the backup was not the same when it was read back, so it was deleted; the disk with \(destination.folder.path) may be faulty")
@@ -372,6 +374,8 @@ public enum VMBackup {
         private(set) var partial: URL
         /// The new file; -1 when there is none.
         private(set) var file: Int32 = -1
+        /// When `keepYoung` last did something.
+        private var dated = -TimeInterval.infinity
         private let url: URL
         private let directory: Int32
         private let lock: (Int32) -> Int32
@@ -460,6 +464,15 @@ public enum VMBackup {
                 guard [ENOTSUP, EOPNOTSUPP, EINVAL, ENOTTY].contains(code) else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
                 guard fsync(fd) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             }
+        }
+
+        /// Called while the file is only read, which can take over an hour: another Mac that shares the folder may
+        /// not see the lock, and then takes a file with an old date for a leftover.
+        func keepYoung() {
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - dated >= 60 else { return }
+            dated = now
+            _ = futimes(file, nil)
         }
 
         /// Gives the file its name, unless that is taken by now.

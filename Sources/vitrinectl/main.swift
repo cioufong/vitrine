@@ -164,10 +164,17 @@ struct Args {
     }
 
     /// The guest account password: `--password PW`, or the first line of stdin with
-    /// `--password-stdin` (which keeps it out of `ps`).
-    func password() -> String? {
+    /// `--password-stdin` (which keeps it out of `ps`). In a terminal that one is asked for without showing
+    /// it, and twice for a `new` password: nothing else would tell of a slip.
+    func password(new: Bool = true) -> String? {
         if let pw = options["password"] { return pw }
         guard flags.contains("password-stdin") else { return nil }
+        if isatty(STDIN_FILENO) != 0 {
+            let password = askPassword("Password: ")
+            guard !password.isEmpty else { die("--password-stdin: no password given") }
+            if new, askPassword("The same again: ") != password { die("the passwords differ") }
+            return password
+        }
         guard let line = readLine(strippingNewline: true), !line.isEmpty else { die("--password-stdin: no password on stdin") }
         return line
     }

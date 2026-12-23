@@ -426,6 +426,25 @@ final class BackupExportTests: XCTestCase {
     }
 
     /// What the check reads comes from the disk: nothing of the file is left in memory. Only APFS lets go of it.
+    /// Reading a big backup back can take over an hour: until it ends, the file mustn't look like a leftover to another Mac.
+    func testFileStaysYoungWhileItIsChecked() throws {
+        let bundle = try makeVM()
+        var file: URL?, age: Int?
+        func modified(_ url: URL) -> Int {
+            var info = stat()
+            return stat(url.path, &info) == 0 ? info.st_mtimespec.tv_sec : 0
+        }
+        try export(bundle, hooks: .init(beforeCheck: { url in
+            var times = [timeval(tv_sec: 1_000_000, tv_usec: 0), timeval(tv_sec: 1_000_000, tv_usec: 0)]
+            XCTAssertEqual(utimes(url.path, &times), 0)
+            XCTAssertEqual(modified(url), 1_000_000)
+            file = url
+        })) { step in
+            if step.stage == .checking, step.fraction > 0, age == nil { age = file.map { time(nil) - modified($0) } }
+        }
+        XCTAssertLessThan(try XCTUnwrap(age), 60)
+    }
+
     func testCheckReadsFromTheDisk() throws {
         let bundle = try makeVM()
         try export(bundle, hooks: .init(beforeCheck: { url in

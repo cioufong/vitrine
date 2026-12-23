@@ -299,6 +299,11 @@ final class VMImportSession: ObservableObject {
         formatBytes(min(VMBackup.sizeOnDisk(of: manifest), UInt64(Int64.max)))
     }
 
+    /// Nil when the VM can't get much larger than it is.
+    nonisolated static func fullSizeLabel(of manifest: BackupManifest) -> String? {
+        VMBackup.sizeWithFullDisks(of: manifest).map { formatBytes(min($0, UInt64(Int64.max))) }
+    }
+
     // MARK: Importing
 
     func startImport() {
