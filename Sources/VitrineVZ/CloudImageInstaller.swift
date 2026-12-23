@@ -31,11 +31,6 @@ public enum CloudImageInstaller {
         public var displayManagerSetup: [String]
         /// The X11 session to log in to, as in /usr/share/xsessions.
         public var session = "xfce"
-        /// Xfce's text size for a Retina display, where everything is drawn at 2× already: 96 is the normal
-        /// size. Debian keeps the 192 it has always been installed with.
-        public var retinaTextDPI = 96
-        /// Whether Xfce is told to shut down when Vitrine presses the power button. Debian's never was.
-        public var powerButtonShutsDown = true
         /// The names an account can have.
         public var accountNames: LinuxAccountNames
     }
@@ -57,7 +52,6 @@ public enum CloudImageInstaller {
         checksum: .sha512,
         desktopPackages: ["task-xfce-desktop", "lightdm", "spice-vdagent", "xserver-xorg-video-fbdev", "fonts-noto-cjk"],
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"],
-        retinaTextDPI: 192, powerButtonShutsDown: false,
         accountNames: .debian13)
 
     public static let ubuntu2604 = Distro(
@@ -297,12 +291,13 @@ public enum CloudImageInstaller {
             ["groupadd -f autologin", "usermod -aG autologin \(o.username)"],
         ]
         if o.display.pixelsPerInch >= 200 {
-            // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2).
+            // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2). 96 dpi is the
+            // normal size of text; the 2× applies to it too.
             settings.append(["mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml",
-                             "printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"\(o.distro.retinaTextDPI)\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
+                             "printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"96\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
                              ownXfceSettings(o, "xsettings.xml")])
         }
-        if o.distro.powerButtonShutsDown { settings.append(shutDownOnPowerButton(o)) }
+        settings.append(shutDownOnPowerButton(o))
         return settings
     }
 

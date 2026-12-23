@@ -229,8 +229,7 @@ final class CloudInitTests: XCTestCase {
             commands += (files(parsed)[CloudImageInstaller.desktopInstaller] ?? "").components(separatedBy: "\n")
             let command = try XCTUnwrap(commands.first { $0.contains("WindowScalingFactor") }, distro.id)
             // 192 on top of the 2× scaling makes the text four times as large.
-            let dpi: String = distro.id == "debian-13" ? "192" : "96"
-            let property: String = "name=\"DPI\" type=\"int\" value=\"\(dpi)\""
+            let property: String = "name=\"DPI\" type=\"int\" value=\"96\""
             XCTAssertTrue(command.contains(property), command)
         }
     }
