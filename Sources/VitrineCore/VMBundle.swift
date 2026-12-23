@@ -69,11 +69,15 @@ public struct VMBundle: Sendable, Hashable {
     /// Present while the VM is being created (files copied, macOS installing). Its creator holds
     /// the lock meanwhile; with nobody holding it, the creation was interrupted.
     public var installingMarkerURL: URL { url.appendingPathComponent(".installing") }
-    /// So does a folder that has nothing yet but the lock: its creator died before writing the marker, or
-    /// `abandonCreation` after deleting it.
-    public var isInstalling: Bool {
+    /// An empty folder counts too, see `isEmpty`.
+    public var isInstalling: Bool { hasInstallingMarker || isEmpty }
+
+    private var hasInstallingMarker: Bool { FileManager.default.fileExists(atPath: installingMarkerURL.path) }
+
+    /// Nothing is there yet but the lock: the creator is about to write the marker or the settings, or it
+    /// died before that, or in `abandonCreation` after deleting the marker.
+    private var isEmpty: Bool {
         let fm = FileManager.default
-        if fm.fileExists(atPath: installingMarkerURL.path) { return true }
         guard !fm.fileExists(atPath: configURL.path), let names = try? fm.contentsOfDirectory(atPath: url.path) else { return false }
         return Set(names).isSubset(of: [lockURL.lastPathComponent, logURL.lastPathComponent])
     }
@@ -205,9 +209,14 @@ public struct VMBundle: Sendable, Hashable {
 
     /// Moves a bundle whose creation was interrupted (marker present, nobody holding the lock) to
     /// the Trash, so it can still be recovered. Nil when it isn't one; throws while its creator runs.
+    /// An empty folder only once it is 10 minutes old: until then its creator may be about to lock it.
     @discardableResult
     public func trashAbandonedCreation() throws -> URL? {
-        try withExclusiveLock {
+        if !hasInstallingMarker {
+            var info = stat()
+            guard isEmpty, lstat(url.path, &info) == 0, info.st_mtimespec.tv_sec < time(nil) - 600 else { return nil }
+        }
+        return try withExclusiveLock {
             guard isInstalling else { return nil } // re-checked under the lock
             return try trashWhileLocked() // as deleteSafely(trash: true)
         }
@@ -301,7 +310,7 @@ public struct VMBundle: Sendable, Hashable {
         }
         if effectiveRole != .operation {
             // The marker alone: a folder that is still empty has no settings to start with anyway.
-            if FileManager.default.fileExists(atPath: installingMarkerURL.path) {
+            if hasInstallingMarker {
                 close(fd)
                 throw VitrineError.backend("VM \(name) was never finished being created (its creation was interrupted); remove it and create it again")
             }

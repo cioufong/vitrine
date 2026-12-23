@@ -108,7 +108,7 @@ final class BackupRestoreTests: XCTestCase {
 
             var steps: [VMBackup.Progress] = []
             let restored = try restore("copy", password: password) { steps.append($0) }
-            XCTAssertEqual(restored.notes, [])
+            XCTAssertEqual(restored.notes, [.portForwardsKept(config.network.portForwards)])
             let bundle = restored.bundle
             XCTAssertEqual(try names(library), ["copy.vitrinevm"])
             XCTAssertFalse(bundle.isLocked)
@@ -158,8 +158,12 @@ final class BackupRestoreTests: XCTestCase {
         try put("state.vzvmsave", Data("ram".utf8), in: source.url)
         try assertNewIdentity("two", "suspended")
         try fm.removeItem(at: source.savedStateURL)
+        // Another process is still creating it.
         try put(".installing", Data(), in: source.url)
+        try source.acquireRunLock(role: .operation)
         try assertNewIdentity("three", "unfinished")
+        source.releaseRunLock()
+        try fm.removeItem(at: source.installingMarkerURL)
         // Written by a newer Vitrine: all but the id may look different.
         try Data(#"{"version": 99, "id": "\#(config.id)"}"#.utf8).write(to: source.configURL)
         try assertNewIdentity("four", "newer")
@@ -168,15 +172,69 @@ final class BackupRestoreTests: XCTestCase {
     func testKeepsIdentityOtherwise() throws {
         let config = linux()
         try pack(config, files: ["disk.img": Data("disk".utf8), "machine-identifier.bin": Data("machine".utf8)])
-        // Another VM, one that can't be read, and folders that are no VMs.
+        // Another VM, folders that are no VMs, a link to nothing, and what a crashed restore of the same backup left.
         try VMBundle.create(at: library.appendingPathComponent("other.vitrinevm"), config: linux())
-        try put("broken.vitrinevm/config.json", Data("{".utf8), in: library)
+        try fm.createSymbolicLink(at: library.appendingPathComponent("link.vitrinevm"), withDestinationURL: root.appendingPathComponent("nowhere"))
+        let left = try VMBundle.create(at: library.appendingPathComponent("left.vitrinevm"), config: config)
+        try put(".installing", Data(), in: left.url)
+        try put("empty.vitrinevm/run.lock", Data(), in: library)
         try put("folder/config.json", try JSONEncoder().encode(config), in: library)
         let restored = try restore()
         XCTAssertEqual(restored.notes, [])
         XCTAssertEqual(try restored.bundle.loadConfig().id, config.id)
         XCTAssertEqual(try restored.bundle.loadConfig().network.macAddress, config.network.macAddress)
         XCTAssertEqual(try Data(contentsOf: restored.bundle.machineIdentifierURL), Data("machine".utf8))
+    }
+
+    func testSettingsThatCantBeRead() throws {
+        let config = linux()
+        try pack(config)
+        for (other, isOriginal) in [(linux(), false), (config, true)] {
+            let bundle = try VMBundle.create(at: library.appendingPathComponent("other.vitrinevm"), config: other)
+            let aside = bundle.url.appendingPathComponent("aside")
+            // Away for a moment, as while a snapshot is restored: looked at again.
+            let back = expectation(description: "moved back")
+            var hooks = VMBackup.Hooks(freeSpace: { _ in 1 << 40 })
+            hooks.lock = { fd in
+                XCTAssertEqual(rename(bundle.configURL.path, aside.path), 0)
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+                    XCTAssertEqual(rename(aside.path, bundle.configURL.path), 0)
+                    back.fulfill()
+                }
+                return flock(fd, LOCK_EX | LOCK_NB)
+            }
+            var restored = try restore(hooks: hooks)
+            wait(for: [back], timeout: 5)
+            XCTAssertEqual(restored.notes, isOriginal ? [.newIdentity] : [])
+            try fm.removeItem(at: restored.bundle.url)
+
+            // It stays unreadable: that may be the original.
+            try fm.moveItem(at: bundle.configURL, to: aside)
+            restored = try restore()
+            XCTAssertEqual(restored.notes, [.newIdentity])
+            XCTAssertNotEqual(try restored.bundle.loadConfig().id, config.id)
+            try fm.removeItem(at: restored.bundle.url)
+            try Data("{".utf8).write(to: bundle.configURL)
+            restored = try restore()
+            XCTAssertEqual(restored.notes, [.newIdentity])
+            for url in [restored.bundle.url, bundle.url] { try fm.removeItem(at: url) }
+        }
+    }
+
+    func testWaitingForTheIdentityLock() throws {
+        try pack(linux())
+        let fd = open(library.path, O_RDONLY)
+        defer { close(fd) }
+        XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
+        try assertRefused("another restore", hooks: .init(freeSpace: { _ in 1 << 40 }, identityWait: 0.2))
+        let cancellation = BackupCancellation()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { cancellation.cancel() }
+        let start = Date()
+        XCTAssertThrowsError(try restore(cancellation: cancellation, hooks: .init(freeSpace: { _ in 1 << 40 }, identityWait: 5))) {
+            XCTAssertEqual($0 as? VitrineError, .cancelled)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        XCTAssertEqual(try names(library), [])
     }
 
     /// The same backup twice at the same time: exactly one VM keeps the identity.
@@ -239,13 +297,13 @@ final class BackupRestoreTests: XCTestCase {
         // The VM can't work without these.
         for path in ["/dev/disk0", "~/disk.img", "../x/disk.img", "./disk.img", "a/../disk.img", "/\u{301}etc/passwd"] {
             try pack(linux { $0.disks.append(.init(path: path)) })
-            try assertRefused("isn't in the backup", "writable \(path)")
+            try assertRefused("not in a backup", "writable \(path)")
             try pack(linux { $0.disks.insert(.init(path: path, readOnly: true), at: 0) })
-            try assertRefused("isn't in the backup", "first \(path)")
+            try assertRefused("not in a backup", "first \(path)")
             try pack(linux { $0.boot = .kernel(kernel: path, initrd: nil, commandLine: "") })
-            try assertRefused("isn't in the backup", "kernel \(path)")
+            try assertRefused("not in a backup", "kernel \(path)")
             try pack(linux { $0.boot = .kernel(kernel: "disk.img", initrd: path, commandLine: "") })
-            try assertRefused("isn't in the backup", "initrd \(path)")
+            try assertRefused("not in a backup", "initrd \(path)")
         }
         // Inside, but not one of its files.
         for path in ["missing.img", "Disk.img", "config.json", "Config.json", "guest-account.secret", "run.lock", "tpm/x", "snapshots/x", ".restore-1/x"] {
@@ -278,9 +336,9 @@ final class BackupRestoreTests: XCTestCase {
         try refuse("user name", "long") { $0.account = .init(fullName: "", username: String(repeating: "a", count: 300)) }
 
         // Files that no export writes. Some file systems take "ſ" for an "s".
-        for path in ["x", "agent.token", "cache/x", "vitrine.log", "state.vzvmsave", ".installing", "snapshots/x", "disposable-session.json", "tpm"] {
+        for path in ["x", "tpm", "drivers.iso", "agent.token", "cache/x", "vitrine.log", "state.vzvmsave", ".installing", "snapshots/x", "disposable-session.json"] {
             try pack(linux(), files: disk.merging([path: Data("x".utf8)]) { $1 })
-            try assertRefused("doesn't belong", path)
+            try assertRefused(["x", "tpm", "drivers.iso"].contains(path) ? "doesn't belong" : "uses itself", path)
         }
         for path in ["agent.token", "Agent.Token", "cache/x", ".installing", "disposable-session.json", "di\u{17F}po\u{17F}able-session.json"] {
             try pack(linux { $0.disks.append(.init(path: path)) }, files: disk.merging([path: Data("x".utf8)]) { $1 })
@@ -307,28 +365,7 @@ final class BackupRestoreTests: XCTestCase {
             defer { try? fm.removeItem(at: restored.bundle.url) }
             return (try restored.bundle.loadConfig(), restored.notes)
         }
-        var (taken, notes) = try config { $0.network.mode = .bridged; $0.network.bridgeInterface = "en0" }
-        XCTAssertEqual(taken.network.mode, .nat)
-        XCTAssertNil(taken.network.bridgeInterface)
-        XCTAssertEqual(notes, [.networkReplaced(.bridged, name: "en0")])
-        (taken, notes) = try config { $0.network.mode = .network; $0.network.networkName = "lab"; $0.network.fixedIPv4 = "10.0.0.2" }
-        XCTAssertEqual([taken.network.mode.rawValue, taken.network.networkName, taken.network.fixedIPv4], ["nat", nil, nil])
-        XCTAssertEqual(notes, [.networkReplaced(.network, name: "lab")])
-        for mode in [VMConfig.NetworkConfig.Mode.hostOnly, .none] {
-            (taken, notes) = try config { $0.network.mode = mode; $0.network.fixedIPv4 = "10.0.0.2"; $0.network.networkName = "x" }
-            XCTAssertEqual(taken.network.mode, mode)
-            XCTAssertNil(taken.network.fixedIPv4)
-            XCTAssertNil(taken.network.networkName)
-            XCTAssertEqual(notes, [])
-        }
-
-        let local = [VMConfig.PortForward(hostPort: 8080, guestPort: 80), .init(proto: .udp, hostAddress: "::1", hostPort: 53, guestPort: 53)]
-        let open = ["0.0.0.0", "::", "192.168.1.2", "127.0.0.1,guestfwd=x"].map { VMConfig.PortForward(hostAddress: $0, hostPort: 1, guestPort: 1) }
-        (taken, notes) = try config { $0.network.portForwards = local + open }
-        XCTAssertEqual(taken.network.portForwards, local)
-        XCTAssertEqual(notes, [.portForwardsLeftOut(open)])
-
-        (taken, notes) = try config {
+        var (taken, notes) = try config {
             $0.backend = .qemu
             $0.features.microphone = true; $0.features.startWithVitrine = true; $0.features.usbConnect = .connect; $0.features.gdbPort = 1234
         }
@@ -352,6 +389,142 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual([taken.name, taken.dhcpHostname, taken.installedOS], ["work", "box", "Linux1"])
         XCTAssertTrue(taken.notes.hasPrefix("a\nx"))
         XCTAssertEqual(taken.notes.count, 100_000)
+    }
+
+    /// A restored VM never has more network than before.
+    func testNetworks() throws {
+        let local = [VMConfig.PortForward(hostPort: 8080, guestPort: 80), .init(proto: .udp, hostAddress: "::1", hostPort: 53, guestPort: 53)]
+        let open = ["0.0.0.0", "::", "192.168.1.2", "127.0.0.1,guestfwd=x"].map { VMConfig.PortForward(hostAddress: $0, hostPort: 1, guestPort: 1) }
+        func check(_ mode: VMConfig.NetworkConfig.Mode, internet: Bool? = nil, forwards: [VMConfig.PortForward] = [], becomes: VMConfig.NetworkConfig.Mode,
+                   _ expected: [VMBackup.Note], line: UInt = #line) throws {
+            try pack(linux {
+                $0.network.mode = mode; $0.network.networkName = "lab"; $0.network.bridgeInterface = "en0"; $0.network.fixedIPv4 = "10.0.0.2"
+                $0.network.portForwards = forwards
+            }) { $0.networkGivesInternet = internet }
+            let restored = try restore()
+            defer { try? fm.removeItem(at: restored.bundle.url) }
+            let taken = try restored.bundle.loadConfig().network
+            XCTAssertEqual(taken.mode, becomes, line: line)
+            XCTAssertEqual([taken.networkName, taken.bridgeInterface, taken.fixedIPv4], [nil, nil, nil], line: line)
+            XCTAssertEqual(taken.portForwards, becomes == .none ? [] : forwards.filter(local.contains), line: line)
+            XCTAssertEqual(restored.notes, expected, line: line)
+        }
+        try check(.network, internet: true, becomes: .nat, [.networkReplaced(.network, name: "lab", by: .nat)])
+        try check(.network, internet: false, becomes: .none, [.networkReplaced(.network, name: "lab", by: .none)])
+        try check(.network, becomes: .none, [.networkReplaced(.network, name: "lab", by: .none)])
+        try check(.bridged, becomes: .nat, [.networkReplaced(.bridged, name: "en0", by: .nat)])
+        for mode in [VMConfig.NetworkConfig.Mode.nat, .hostOnly, .none] { try check(mode, internet: true, becomes: mode, []) }
+
+        try check(.nat, forwards: local + open, becomes: .nat, [.portForwardsKept(local), .portForwardsLeftOut(open)])
+        try check(.network, internet: true, forwards: local, becomes: .nat, [.networkReplaced(.network, name: "lab", by: .nat), .portForwardsKept(local)])
+        try check(.network, internet: false, forwards: local + open, becomes: .none,
+                  [.networkReplaced(.network, name: "lab", by: .none), .portForwardsLeftOut(local + open)])
+        try check(.none, forwards: local, becomes: .none, [.portForwardsLeftOut(local)])
+    }
+
+    /// Whether a named network had internet comes from the library the VM is in.
+    func testExportRecordsTheNetwork() throws {
+        func recorded(_ networks: String?, mode: VMConfig.NetworkConfig.Mode = .network) throws -> Bool? {
+            let file = library.appendingPathComponent("networks.json")
+            try? fm.removeItem(at: file)
+            if let networks { try Data(networks.utf8).write(to: file) }
+            try? fm.removeItem(at: backup)
+            let source = try exportVM(linux { $0.network.mode = mode; $0.network.networkName = "lab" })
+            try fm.removeItem(at: source.url)
+            return try BackupArchive.readManifest(backup, password: nil).networkGivesInternet
+        }
+        let other = #"{"name": "other", "kind": "shared"}"#
+        XCTAssertEqual(try recorded(#"[\#(other), {"name": "lab", "kind": "shared", "dhcp": true}]"#), true)
+        XCTAssertEqual(try recorded(#"[\#(other), {"name": "lab", "kind": "hostOnly"}]"#), false)
+        XCTAssertNil(try recorded(#"[\#(other)]"#))
+        XCTAssertNil(try recorded(#"[{"name": "lab", "kind": "something new"}]"#))
+        XCTAssertNil(try recorded("{"))
+        XCTAssertNil(try recorded(nil))
+        XCTAssertNil(try recorded(#"[{"name": "lab", "kind": "shared"}]"#, mode: .nat))
+    }
+
+    /// A file from before the field was there.
+    func testManifestWithoutTheNetwork() throws {
+        let json = #"{"version": 1, "created": "2026-12-23T00:00:00Z", "vitrineVersion": "0.5.0", "vmID": "\#(UUID())", "name": "a", "guestOS": "linux", "architecture": "aarch64", "backend": "vz", "files": []}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        XCTAssertNil(try decoder.decode(BackupManifest.self, from: Data(json.utf8)).networkGivesInternet)
+    }
+
+    /// What a restore refuses, an export refuses for the same reason, before anything is made.
+    func testExportRefusesWhatRestoreRefuses() throws {
+        func check(_ words: String, _ name: String, files: [String] = [], _ change: (inout VMConfig) -> Void) throws {
+            let config = linux(change)
+            let contents = (["disk.img"] + files).reduce(into: [:]) { $0[$1] = Data($1.utf8) }
+            let bundle = try VMBundle.create(at: root.appendingPathComponent("\(UUID()).vitrinevm"), config: config)
+            for (path, data) in contents { try put(path, data, in: bundle.url) }
+            for path in ["vitrine.log", "cache/other"] where contents[path] == nil { try put(path, Data(), in: bundle.url) }
+            try pack(config, files: contents)
+            var restoring = "", exporting = ""
+            XCTAssertThrowsError(try restore(), name) { restoring = $0.localizedDescription }
+            let target = root.appendingPathComponent("refused.vitrinebackup")
+            XCTAssertThrowsError(try VMBackup.export(bundle, to: target, password: nil, vitrineVersion: "", library: library, cancellation: .init(),
+                                                     hooks: .init(freeSpace: { _ in 1 << 40 }, beforeClones: { XCTFail("cloned: \(name)") }), progress: { _ in }), name) {
+                exporting = $0.localizedDescription
+            }
+            XCTAssertTrue(restoring.contains(words), "\(name): \(restoring)")
+            XCTAssertEqual(exporting, restoring, name)
+            try? fm.removeItem(at: target)
+            XCTAssertEqual(try names(library), [], name)
+        }
+        try check("not in a backup", "first disk") { $0.disks.insert(.init(path: "/dev/disk0", readOnly: true), at: 0) }
+        for path in ["cache/x", "transfer/x", "vitrine.log", "Console.log", ".unpacked", ".unpacked/x"] {
+            try check("uses itself", path, files: [path]) { $0.disks.append(.init(path: path)) }
+        }
+        try check("comma", "initrd", files: ["a,b"]) { $0.boot = .kernel(kernel: "disk.img", initrd: "a,b", commandLine: "") }
+        try check("command line", "control character") { $0.boot = .kernel(kernel: "disk.img", initrd: nil, commandLine: "a\u{1}") }
+        try check("command line", "long") { $0.boot = .kernel(kernel: "disk.img", initrd: nil, commandLine: String(repeating: "a", count: 4097)) }
+        try check("display size", "display") { $0.display.widthPixels = 20000 }
+        try check("640", "small display") { $0.display.widthPixels = 1 }
+        try check("MAC", "MAC") { $0.network.macAddress = "01:00:00:00:00:00" }
+    }
+
+    // MARK: Guests
+
+    func testWindowsShaped() throws {
+        var config = VMConfig(name: "win", guestOS: .windows, cpuCount: 1, memoryMiB: 4096)
+        config.backend = .qemu
+        config.architecture = .x86_64
+        config.features.secureBoot = true
+        config.disks = [.init(path: "disk.img", interface: .nvme)]
+        config.driverMedia = "drivers.iso"
+        config.account = .init(fullName: "Ann", username: "Ann")
+        try checkGuest(config, files: ["disk.img", "drivers.iso", "efivars.fd", "efivars.secureboot", "tpm/tpm2-00.permall", "guest-account.secret"])
+    }
+
+    func testMacShaped() throws {
+        var config = VMConfig(name: "mac", guestOS: .macOS, cpuCount: 1, memoryMiB: 4096)
+        config.disks = [.init(path: "disk.img")]
+        config.installedOS = "macOS 27.2 (27C100)"
+        config.account = .init(fullName: "Ann", username: "ann")
+        try checkGuest(config, files: ["disk.img", "aux-storage.bin", "hardware-model.bin", "machine-identifier.bin", "guest-account.secret"])
+    }
+
+    /// Exported, restored, and as Vitrine would check it before a start.
+    private func checkGuest(_ config: VMConfig, files: [String]) throws {
+        let source = try VMBundle.create(at: library.appendingPathComponent("source.vitrinevm"), config: config)
+        for path in files { try put(path, random(3000), in: source.url) }
+        try VMBackup.export(source, to: backup, password: password, vitrineVersion: "0.5.0", library: library, cancellation: .init(),
+                            hooks: .init(freeSpace: { _ in 1 << 40 }), progress: { _ in })
+        let elsewhere = root.appendingPathComponent("elsewhere.vitrinevm")
+        try fm.moveItem(at: source.url, to: elsewhere)
+        let restored = try restore(config.name, password: password)
+        XCTAssertEqual(restored.notes, [])
+        let bundle = restored.bundle, taken = try bundle.loadConfig()
+        XCTAssertEqual(taken, config)
+        XCTAssertNoThrow(try taken.validate(bundle: bundle))
+        func mode(_ url: URL) throws -> Int? { try fm.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int }
+        XCTAssertEqual(try mode(bundle.url), 0o700)
+        for path in files {
+            XCTAssertTrue(fm.contentsEqual(atPath: bundle.resolve(path).path, andPath: elsewhere.appendingPathComponent(path).path), path)
+            XCTAssertEqual(try mode(bundle.resolve(path)), 0o600, path)
+        }
+        if files.contains(where: { $0.hasPrefix("tpm/") }) { XCTAssertEqual(try mode(bundle.tpmStateDirectory), 0o700) }
     }
 
     /// Fails for a setting that was added later: decide in `VMBackup.Reviewed` whether a stranger's VM may
@@ -391,9 +564,9 @@ final class BackupRestoreTests: XCTestCase {
         }
         config.features.closeAction = .ask
         config.features.usbConnect = .keepOnMac
-        let reviewed = try VMBackup.Reviewed(config, files: ["disk.img", "a", "b", "c"], hooks: .init(hostCPUs: 8, hostMemoryMiB: 8192))
+        let reviewed = try VMBackup.Reviewed(config, files: ["disk.img", "a", "b", "c"], networkGivesInternet: nil, hooks: .init(hostCPUs: 8, hostMemoryMiB: 8192))
         XCTAssertEqual(reviewed.config, config)
-        XCTAssertEqual(reviewed.notes, [])
+        XCTAssertEqual(reviewed.notes, [.portForwardsKept(config.network.portForwards)])
     }
 
     // MARK: Failures
@@ -490,6 +663,39 @@ final class BackupRestoreTests: XCTestCase {
             }
             XCTAssertEqual(try names(library), [], "\(stage)")
         }
+    }
+
+    func testSyncs() throws {
+        try pack(linux(), files: ["disk.img": Data("disk".utf8), "tpm/x": Data("tpm".utf8)])
+        let vm = library.appendingPathComponent("work.vitrinevm")
+        // Everything while the VM is still hidden, the package last; once more when it isn't.
+        var before: [String] = [], after: [String] = []
+        var hooks = VMBackup.Hooks(freeSpace: { _ in 1 << 40 })
+        hooks.sync = { url, full in
+            let name = (full ? "full " : "") + url.lastPathComponent
+            if VMBundle(url: vm).isInstalling { before.append(name) } else { after.append(name) }
+        }
+        _ = try restore(hooks: hooks)
+        XCTAssertTrue(Set(before).isSuperset(of: ["config.json", "disk.img", "tpm", "x"]), "\(before)")
+        XCTAssertEqual(before.last, "full work.vitrinevm")
+        XCTAssertEqual(after, ["full work.vitrinevm", "library"])
+        try fm.removeItem(at: vm)
+
+        // The VM is there by the last ones: a failure is only noted.
+        hooks.sync = { url, _ in if !VMBundle(url: vm).isInstalling { throw VitrineError.io("no sync for \(url.lastPathComponent)") } }
+        let restored = try restore(hooks: hooks)
+        XCTAssertTrue(try String(contentsOf: restored.bundle.logURL, encoding: .utf8).contains("no sync for work.vitrinevm"))
+        try fm.removeItem(at: vm)
+
+        // Before, it isn't. Cancelling works between two files.
+        hooks.sync = { _, _ in throw VitrineError.io("no sync") }
+        try assertRefused("no sync", hooks: hooks)
+        let cancellation = BackupCancellation()
+        var synced = 0
+        hooks.sync = { _, _ in synced += 1; cancellation.cancel() }
+        XCTAssertThrowsError(try restore(cancellation: cancellation, hooks: hooks)) { XCTAssertEqual($0 as? VitrineError, .cancelled) }
+        XCTAssertEqual(synced, 1)
+        XCTAssertEqual(try names(library), [])
     }
 
     /// Whenever the process dies, what it leaves is hidden and can be cleaned up.

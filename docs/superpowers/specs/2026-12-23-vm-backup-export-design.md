@@ -38,7 +38,9 @@ the lowercase hex SHA-256 of `vitrine-backup-1\n` + the user's password (NFC, UT
 
 Entries, all with `TYP` = `F`:
 1. `PAT` `manifest.json`, `DAT`: version, created, Vitrine version, VM name, guest, architecture, backend,
-   installed OS, and per file: path, size, data bytes.
+   installed OS, and per file: path, size, data bytes. For a VM on a named network also `networkGivesInternet`:
+   whether that network leads to the internet, left out when that isn't known. A restore gives such a VM the
+   shared network (NAT) only when it is true, and no network otherwise.
 2. Per piece of data, at most 4 MiB: `PAT` `files/<path>`, `OFF`, `DAT`. Holes and blocks of zeros are left out.
 3. `PAT` `end`, `DAT`: the number of pieces and a SHA-256 over the manifest and every piece's path, offset,
    length and data. Numbers are 64 bits, little-endian; the manifest and each path have their length in front. **Without a password macOS doesn't notice a flipped bit, so this check is needed.**

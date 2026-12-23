@@ -159,8 +159,8 @@ final class BackupExportTests: XCTestCase {
             ("installMedia", { $0.installMedia = $1 }),
             ("extraMedia", { $0.extraMedia = ["seed.iso", $1] }),
             ("driverMedia", { $0.driverMedia = $1 }),
-            ("kernel", { $0.boot = .kernel(kernel: $1, initrd: nil, commandLine: "") }),
-            ("initrd", { $0.boot = .kernel(kernel: "vmlinuz", initrd: $1, commandLine: "") }),
+            ("kernel", { $0.guestOS = .linux; $0.boot = .kernel(kernel: $1, initrd: nil, commandLine: "") }),
+            ("initrd", { $0.guestOS = .linux; $0.boot = .kernel(kernel: "vmlinuz", initrd: $1, commandLine: "") }),
         ]
         func set(_ change: (inout VMConfig, String) -> Void, _ path: String) throws {
             var config = clean
@@ -185,13 +185,18 @@ final class BackupExportTests: XCTestCase {
             for path in [outside, "/nowhere/x.iso", "../../installer.iso", "~/nowhere.iso"] {
                 try set(change, path)
                 try? fm.removeItem(at: backup)
+                // The VM can't start without these, so it couldn't be restored.
+                if ["kernel", "initrd"].contains(name) {
+                    assertFails(bundle, "isn't in its package")
+                    continue
+                }
                 try export(bundle)
                 let (manifest, files) = try unpack()
                 XCTAssertFalse(manifest.files.contains { $0.path.contains("installer") || $0.path.contains("nowhere") }, name)
                 XCTAssertEqual(try VMBundle(url: files).loadConfig(), try bundle.loadConfig(), name)
             }
 
-            try fm.removeItem(at: backup)
+            try? fm.removeItem(at: backup)
             try fm.removeItem(at: bundle.resolve("boot"))
             for path in ["boot/file.bin", "link.bin", "linked/installer.iso", "folder", "snapshots/x.img", "state.usb", "run.lock",
                          "./seed.iso", "folder/../seed.iso", bundle.resolve("seed.iso").path] {
@@ -629,14 +634,23 @@ final class BackupExportTests: XCTestCase {
             try Data("unfinished".utf8).write(to: url)
             return url
         }
+        // Beside another Mac's export on a shared folder, whose lock isn't seen here: too new.
+        let new = try make(".new.partial-\(UUID())")
         let free = try [make(".work.vitrinebackup.partial-\(id)"), make(".another.partial-\(UUID())")]
         let used = try make(".used.partial-\(UUID())")
         let lock = open(used.path, O_RDWR)
         defer { close(lock) }
         XCTAssertEqual(flock(lock, LOCK_EX | LOCK_NB), 0)
-        var kept = [used]
+        func age(_ url: URL, _ seconds: Int) {
+            var times = [timeval(tv_sec: time(nil) - seconds, tv_usec: 0), timeval(tv_sec: time(nil) - seconds, tv_usec: 0)]
+            XCTAssertEqual(utimes(url.path, &times), 0)
+        }
+        age(new, 3000)
+        for url in free + [used] { age(url, 4000) }
+        var kept = [used, new]
         for name in ["work.partial-\(id)", ".partial-\(id)", ".work.partial-\(id.lowercased())", ".work.partial-\(id)x", ".work.partial-1", ".work.\(id)"] {
             kept.append(try make(name))
+            age(kept.last!, 4000)
         }
         kept.append(folder.appendingPathComponent(".link.partial-\(UUID())"))
         try fm.createSymbolicLink(at: kept.last!, withDestinationURL: outside)

@@ -32,10 +32,12 @@ public struct BackupManifest: Codable, Equatable, Sendable {
     public var architecture: String
     public var backend: String
     public var installedOS: String?
+    /// For a VM on a named network: whether that one leads to the internet. Nil when it isn't known.
+    public var networkGivesInternet: Bool?
     public var files: [File]
 
     public init(created: Date, vitrineVersion: String, vmID: UUID, name: String, guestOS: String,
-                architecture: String, backend: String, installedOS: String?, files: [File]) {
+                architecture: String, backend: String, installedOS: String?, networkGivesInternet: Bool? = nil, files: [File]) {
         self.created = Date(timeIntervalSince1970: created.timeIntervalSince1970.rounded(.down))
         self.vitrineVersion = vitrineVersion
         self.vmID = vmID
@@ -44,6 +46,7 @@ public struct BackupManifest: Codable, Equatable, Sendable {
         self.architecture = architecture
         self.backend = backend
         self.installedOS = installedOS
+        self.networkGivesInternet = networkGivesInternet
         self.files = files
     }
 }

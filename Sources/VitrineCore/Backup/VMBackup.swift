@@ -24,6 +24,10 @@ public enum VMBackup {
         var hostCPUs = ProcessInfo.processInfo.processorCount
         var hostMemoryMiB = ProcessInfo.processInfo.physicalMemory / (1 << 20)
         var supportsASIF = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 26, minorVersion: 0, patchVersion: 0))
+        /// Gets a file or folder onto the disk; `true` also empties the disk's own cache.
+        var sync: (URL, Bool) throws -> Void = VMBackup.sync
+        /// Seconds to wait for other restores that decide about their identity.
+        var identityWait: TimeInterval = 30
     }
 
     /// Writes a backup of a VM that is shut down to `url`, which must not exist. Takes as long as reading
@@ -62,6 +66,10 @@ public enum VMBackup {
         let settings = try Data(contentsOf: bundle.configURL)
         let config = try bundle.config(from: settings)
         let paths = try files(of: bundle, config: config)
+        let givesInternet = config.network.mode == .network
+            ? config.network.networkName.flatMap { VirtualNetworks.givesInternet($0, in: library) } : nil
+        // A backup that can't be restored is worth nothing.
+        _ = try review(config, files: paths, in: bundle.url, networkGivesInternet: givesInternet, hooks: hooks)
         try hooks.beforeClones()
 
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
@@ -88,7 +96,8 @@ public enum VMBackup {
         }
         let manifest = BackupManifest(created: Date(), vitrineVersion: vitrineVersion, vmID: config.id, name: bundle.name,
                                       guestOS: config.guestOS.rawValue, architecture: config.effectiveArchitecture.rawValue,
-                                      backend: config.effectiveBackend.rawValue, installedOS: config.installedOS, files: entries)
+                                      backend: config.effectiveBackend.rawValue, installedOS: config.installedOS,
+                                      networkGivesInternet: givesInternet, files: entries)
         let total = entries.reduce(0) { $0 + $1.dataBytes }
         let space = Space(destination.folder, library: library, hooks: hooks)
         // Compression can't be foretold: so much is enough for sure, less may be.
@@ -371,14 +380,17 @@ public enum VMBackup {
             return UUID(uuidString: id)?.uuidString == id
         }
 
-        /// Deletes the files of exports to this folder that were cut short. Where files can't be locked they stay.
+        /// Deletes the files of exports to this folder that were cut short. Where files can't be locked they
+        /// stay. On a shared folder the lock of another Mac may not be seen here: only those that nobody has
+        /// written to for an hour.
         private func removeLeftovers() {
             for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where Self.isPartialName(name) {
                 let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
                 guard fd >= 0 else { continue }
                 defer { close(fd) }
                 var info = stat()
-                guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, lock(fd) == 0, isSame(fd, directory, name) else { continue }
+                guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                      info.st_mtimespec.tv_sec < time(nil) - 3600, lock(fd) == 0, isSame(fd, directory, name) else { continue }
                 unlinkat(directory, name, 0)
             }
         }

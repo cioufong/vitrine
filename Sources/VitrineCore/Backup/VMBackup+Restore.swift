@@ -10,15 +10,19 @@ extension VMBackup {
     }
 
     public enum Note: Equatable, Sendable {
-        /// The library still has the original, so the VM got a new id, MAC address and machine identifier.
+        /// The library still has the original, or a VM that may be it because its settings can't be read. So the
+        /// VM got a new id, MAC address and machine identifier.
         case newIdentity
         /// Names of shared folders.
         case sharesLeftOut([String])
         /// Paths of read-only disks and discs outside the package.
         case externalFilesLeftOut([String])
-        /// The VM was on a named network or bridged to an interface (`name`); it now uses the shared network (NAT).
-        case networkReplaced(NetworkMode, name: String)
-        /// Port forwards that listened on more than this Mac.
+        /// The VM was on a named network or bridged to an interface (`name`). It now has the shared network
+        /// (`by` is `nat`), or none when the old one had no internet or that isn't known.
+        case networkReplaced(NetworkMode, name: String, by: NetworkMode)
+        /// Port forwards that were taken over: the guest answers on these ports of this Mac, for this Mac only.
+        case portForwardsKept([VMConfig.PortForward])
+        /// Port forwards that listened on more than this Mac, or all when the VM has no network now.
         case portForwardsLeftOut([VMConfig.PortForward])
         /// Turned off: they give the guest something of this Mac without asking.
         case turnedOff([Feature])
@@ -99,14 +103,16 @@ extension VMBackup {
                   original.effectiveArchitecture.rawValue == manifest.architecture, original.effectiveBackend.rawValue == manifest.backend else {
                 throw BackupError.damaged("its settings don't match its description")
             }
-            let reviewed = try Reviewed(original, files: manifest.files.map(\.path), hooks: hooks)
+            let paths = manifest.files.map(\.path)
+            let reviewed = try review(original, files: paths, in: unpacked, networkGivesInternet: manifest.networkGivesInternet, hooks: hooks)
             var config = reviewed.config
             notes += reviewed.notes
-            try checkPackage(unpacked, manifest: manifest, config: config, hooks: hooks)
+            try checkBelongs(paths, to: config)
+            try checkDiskFormats(of: config, in: unpacked, hooks: hooks)
             config.rename(to: name)
 
             // Saved before looking: whoever restores the same backup at the same time finds this VM.
-            try withIdentityLock(in: library, lock: hooks.lock) {
+            try withIdentityLock(in: library, cancellation: cancellation, hooks: hooks) {
                 try bundle.saveConfig(config)
                 if try hasVM(config.id, in: library, except: bundle) {
                     config.takeNewIdentity()
@@ -115,17 +121,17 @@ extension VMBackup {
                 }
             }
             try cancellation.check()
-            for path in manifest.files.map(\.path) where path != "config.json" {
+            for path in paths where path != "config.json" {
                 // As VMCloner: two VMs with the same machine identifier must never run together.
                 if path == "machine-identifier.bin", notes.contains(.newIdentity) { continue }
                 let target = bundle.url.appendingPathComponent(path)
-                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
                 try FileManager.default.moveItem(at: unpacked.appendingPathComponent(path), to: target)
             }
             try FileManager.default.removeItem(at: unpacked)
-            try config.validate(bundle: bundle, hostCPUs: hooks.hostCPUs, hostMemoryMiB: hooks.hostMemoryMiB)
             try hooks.beforeFinish(bundle)
-            try syncTree(bundle.url, cancellation: cancellation)
+            try syncTree(bundle.url, cancellation: cancellation, sync: hooks.sync)
             try cancellation.check()
             try bundle.finishCreation()
         } catch {
@@ -133,8 +139,12 @@ extension VMBackup {
             throw error
         }
         // Without the marker's removal on the disk, a power cut would make the VM look unfinished again.
-        try? sync(bundle.url, full: true)
-        try? sync(library, full: false)
+        // But the VM is there now: that is no reason to report a failure.
+        for (folder, full) in [(bundle.url, true), (library, false)] {
+            do { try hooks.sync(folder, full) } catch {
+                bundle.appendToLog("restored, but not certain to be on the disk yet: \(error.localizedDescription)")
+            }
+        }
         progress(.init(stage: .checking, fraction: 1))
         return Restored(bundle: bundle, notes: notes)
     }
@@ -149,35 +159,53 @@ extension VMBackup {
         guard manifest.files.contains(where: { $0.path.utf8.elementsEqual("config.json".utf8) }) else {
             throw BackupError.damaged("it has no settings")
         }
-        for file in manifest.files where smallFiles.contains(file.path) && file.size > 1 << 20 {
-            throw BackupError.damaged("\(file.path) is too large")
-        }
+        for file in manifest.files { try checkSize(of: file.path, file.size) }
+    }
+
+    private static func checkSize(of path: String, _ size: UInt64) throws {
+        if smallFiles.contains(path), size > 1 << 20 { throw VitrineError.invalidConfig("\(path) is too large") }
     }
 
     /// Names in a package that mean something to Vitrine but are never in a backup.
     private static let reservedNames = SnapshotStore.memoryFiles + [
-        ".installing", "run.lock", "snapshots", "snapshot.json", "disposable-session.json", "agent.token", "ssh_known_hosts", "cache",
+        ".installing", ".unpacked", "run.lock", "snapshots", "snapshot.json", "disposable-session.json", "agent.token", "ssh_known_hosts", "cache",
         "transfer", "thumbnail.png", "vitrine.log", "console.log", "qemu.log", "vitrinectl-run.log", "state.qemusave.partial", "efivars.fd.new",
     ]
 
-    /// The files are those that an export writes, and nothing else; disks have a format this macOS can open.
-    private static func checkPackage(_ folder: URL, manifest: BackupManifest, config: VMConfig, hooks: Hooks) throws {
+    /// The settings of a VM as a restore takes them over. Everything a restore refuses about the settings and
+    /// the files they name is refused here, for an export too: `folder` is the package or its unpacked files.
+    static func review(_ original: VMConfig, files: [String], in folder: URL, networkGivesInternet: Bool?, hooks: Hooks) throws -> Reviewed {
+        let reviewed = try Reviewed(original, files: files, networkGivesInternet: networkGivesInternet, hooks: hooks)
+        for path in files {
+            var file = stat(), top = stat(), reserved = stat()
+            if lstat(folder.appendingPathComponent(path).path, &file) == 0 { try checkSize(of: path, UInt64(max(0, file.st_size))) }
+            // Asked of the file system, which has its own idea of which names are the same.
+            guard let first = SnapshotStore.pathComponents(path).first, lstat(folder.appendingPathComponent(first).path, &top) == 0 else { continue }
+            for name in reservedNames where lstat(folder.appendingPathComponent(name).path, &reserved) == 0
+                && reserved.st_dev == top.st_dev && reserved.st_ino == top.st_ino {
+                throw VitrineError.invalidConfig("the VM has a file with a name that Vitrine uses itself: \(printable(path, 100))")
+            }
+        }
+        // The name is another one after a restore.
+        var config = reviewed.config
+        config.name = "vm"
+        try config.validate(bundle: VMBundle(url: folder), hostCPUs: hooks.hostCPUs, hostMemoryMiB: hooks.hostMemoryMiB)
+        return reviewed
+    }
+
+    /// The files are those that an export writes, and nothing else.
+    private static func checkBelongs(_ files: [String], to config: VMConfig) throws {
         let referenced = config.packageFiles
-        for file in manifest.files {
-            let path = file.path
+        for path in files {
             let isKnown = SnapshotStore.persistentFiles.contains(path) && path != "tpm" || path == GuestCredentialStore.fileName
                 || path.utf8.starts(with: "tpm/".utf8)
             guard isKnown || referenced.contains(where: { $0.utf8.elementsEqual(path.utf8) }) else {
                 throw BackupError.damaged("it has a file that doesn't belong to the VM: \(printable(path, 100))")
             }
         }
-        // Asked of the file system, which has its own idea of which names are the same.
-        for name in reservedNames {
-            var info = stat()
-            guard lstat(folder.appendingPathComponent(name).path, &info) != 0 else {
-                throw BackupError.damaged("it has a file with a name that Vitrine uses itself: \(name)")
-            }
-        }
+    }
+
+    private static func checkDiskFormats(of config: VMConfig, in folder: URL, hooks: Hooks) throws {
         for path in config.disks.map(\.path) where !hooks.supportsASIF && DiskImage.format(of: folder.appendingPathComponent(path)) == .asif {
             throw VitrineError.unsupported("the disk \(path) has Apple's sparse image format (ASIF), which needs macOS 26 or later")
         }
@@ -187,39 +215,63 @@ extension VMBackup {
 
     /// One restore at a time decides about the identity in a library, so that one of two keeps it. Where
     /// folders can't be locked it goes on without: then both may get a new one, but never the same.
-    private static func withIdentityLock(in library: URL, lock: (Int32) -> Int32, _ body: () throws -> Void) throws {
+    private static func withIdentityLock(in library: URL, cancellation: BackupCancellation, hooks: Hooks, _ body: () throws -> Void) throws {
         let fd = open(library.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { throw VitrineError.io("cannot open \(library.path): \(String(cString: strerror(errno)))") }
         defer { close(fd) }
-        // Held only for a moment by anyone.
-        while lock(fd) != 0, errno == EWOULDBLOCK || errno == EINTR { usleep(2000) }
+        // Others hold it for a second at most.
+        let end = ProcessInfo.processInfo.systemUptime + hooks.identityWait
+        while hooks.lock(fd) != 0, errno == EWOULDBLOCK || errno == EINTR {
+            try cancellation.check()
+            guard ProcessInfo.processInfo.systemUptime < end else {
+                throw VitrineError.io("another restore keeps the VM library \(library.path) locked; try again later")
+            }
+            usleep(10_000)
+        }
         try body()
     }
 
-    /// Whether another VM in the library has this id, also one that is suspended or not finished yet.
-    /// Settings of a newer Vitrine count too; a VM whose settings can't be read can't run either.
+    /// Whether another VM in the library has this id, or may have it because its settings can't be read. Also
+    /// one that is suspended or still being made, but not what an interrupted creation left. Of settings
+    /// written by a newer Vitrine only the id is looked at.
     private static func hasVM(_ id: UUID, in library: URL, except own: VMBundle) throws -> Bool {
         struct Identity: Decodable { var id: UUID }
-        return try FileManager.default.contentsOfDirectory(atPath: library.path).contains { name in
-            let url = library.appendingPathComponent(name, isDirectory: true)
-            guard url.pathExtension == VMBundle.pathExtension, name != own.url.lastPathComponent,
-                  let data = try? Data(contentsOf: VMBundle(url: url).configURL) else { return false }
-            return (try? JSONDecoder().decode(Identity.self, from: data))?.id == id
+        // The lock is asked first: whoever finishes a VM deletes the marker before releasing the lock.
+        func isLeftover(_ bundle: VMBundle) -> Bool { !bundle.isLocked && bundle.isInstalling }
+        var unreadable: [VMBundle] = []
+        for attempt in 0..<10 {
+            // Settings can be away for a moment, while a snapshot is restored or a VM is renamed.
+            if attempt > 0 { usleep(50_000) }
+            unreadable = []
+            for name in try FileManager.default.contentsOfDirectory(atPath: library.path) where name != own.url.lastPathComponent {
+                let bundle = VMBundle(url: library.appendingPathComponent(name, isDirectory: true))
+                var isFolder: ObjCBool = false
+                guard bundle.url.pathExtension == VMBundle.pathExtension,
+                      FileManager.default.fileExists(atPath: bundle.url.path, isDirectory: &isFolder), isFolder.boolValue else { continue }
+                if let data = try? Data(contentsOf: bundle.configURL), let identity = try? JSONDecoder().decode(Identity.self, from: data) {
+                    if identity.id == id, !isLeftover(bundle) { return true }
+                } else {
+                    unreadable.append(bundle)
+                }
+            }
+            if unreadable.isEmpty { return false }
         }
+        return !unreadable.allSatisfy(isLeftover)
     }
 
     // MARK: Getting it onto the disk
 
-    private static func syncTree(_ root: URL, cancellation: BackupCancellation) throws {
+    private static func syncTree(_ root: URL, cancellation: BackupCancellation, sync: (URL, Bool) throws -> Void) throws {
         for case let path as String in FileManager.default.enumerator(atPath: root.path) ?? .init() {
             try cancellation.check()
-            try sync(root.appendingPathComponent(path), full: false)
+            try sync(root.appendingPathComponent(path), false)
         }
-        try sync(root, full: true)
+        try cancellation.check()
+        try sync(root, true)
     }
 
     /// `full` also empties the disk's own cache, with all that was synced before.
-    private static func sync(_ url: URL, full: Bool) throws {
+    static func sync(_ url: URL, _ full: Bool) throws {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw VitrineError.io("cannot open \(url.path): \(String(cString: strerror(errno)))") }
         defer { close(fd) }
@@ -253,8 +305,8 @@ extension VMBackup {
         private(set) var config: VMConfig
         private(set) var notes: [Note] = []
 
-        /// `files` are those in the backup.
-        init(_ original: VMConfig, files: [String], hooks: Hooks) throws {
+        /// `files` are those in the backup. `networkGivesInternet` is about the named network it is on.
+        init(_ original: VMConfig, files: [String], networkGivesInternet: Bool?, hooks: Hooks) throws {
             config = VMConfig(name: original.name, guestOS: original.guestOS, cpuCount: original.cpuCount, memoryMiB: original.memoryMiB)
             config.id = original.id
             config.backend = original.backend
@@ -270,12 +322,12 @@ extension VMBackup {
             if !original.shares.isEmpty { notes.append(.sharesLeftOut(original.shares.map { printable($0.name, 100) })) }
 
             try takeFiles(of: original, files: files)
-            try takeNetwork(original.network)
+            try takeNetwork(original.network, givesInternet: networkGivesInternet)
             try takeDisplay(original.display)
             takeFeatures(original.features)
             if let account = original.account {
                 // `validate` checks which characters it has.
-                guard account.username.utf8.count <= 255 else { throw BackupError.damaged("the user name in its settings is too long") }
+                guard account.username.utf8.count <= 255 else { throw VitrineError.invalidConfig("the user name in the settings is too long") }
                 var reviewed = VMConfig.GuestAccount(fullName: printable(account.fullName, 255), username: account.username)
                 reviewed.autoLogin = account.autoLogin
                 reviewed.remoteLogin = account.remoteLogin
@@ -310,10 +362,10 @@ extension VMBackup {
             func isInBackup(_ path: String) throws -> Bool {
                 guard SnapshotStore.isRelativePath(path) else { return false }
                 guard !path.unicodeScalars.contains(where: isControl) else {
-                    throw BackupError.damaged("its settings refer to a file with an invalid name")
+                    throw VitrineError.invalidConfig("the settings refer to a file with an invalid name")
                 }
                 guard SnapshotStore.isDiskPath(path), files.contains(where: { $0.utf8.elementsEqual(path.utf8) }) else {
-                    throw BackupError.damaged("its settings refer to \(printable(path, 100)), which isn't one of its files")
+                    throw VitrineError.invalidConfig("the settings refer to \(printable(path, 100)), which isn't one of its files")
                 }
                 return true
             }
@@ -327,7 +379,7 @@ extension VMBackup {
                 guard try isInBackup(disk.path) else {
                     // The first is the one the VM starts from.
                     guard disk.readOnly, index > 0 else {
-                        throw VitrineError.unsupported("the VM needs the disk \(printable(disk.path, 1000)), which isn't in the backup")
+                        throw VitrineError.unsupported("the VM needs the disk \(printable(disk.path, 1000)), which isn't in its package and so not in a backup")
                     }
                     outside.append(printable(disk.path, 1000))
                     continue
@@ -345,52 +397,58 @@ extension VMBackup {
             case .efi: config.boot = .efi
             case .kernel(let kernel, let initrd, let commandLine):
                 for path in [kernel] + [initrd].compactMap({ $0 }) where try !isInBackup(path) {
-                    throw VitrineError.unsupported("the VM starts from \(printable(path, 1000)), which isn't in the backup")
+                    throw VitrineError.unsupported("the VM starts from \(printable(path, 1000)), which isn't in its package and so not in a backup")
                 }
                 // QEMU takes what follows a comma for another file, anywhere on this Mac.
                 guard initrd?.utf8.contains(UInt8(ascii: ",")) != true else {
                     throw VitrineError.unsupported("the VM starts from a file with a comma in its name")
                 }
                 guard commandLine.utf8.count <= 4096, !commandLine.unicodeScalars.contains(where: isControl) else {
-                    throw BackupError.damaged("the kernel's command line in its settings is invalid")
+                    throw VitrineError.invalidConfig("the kernel's command line in the settings is invalid")
                 }
                 config.boot = .kernel(kernel: kernel, initrd: initrd, commandLine: commandLine)
             }
             if !outside.isEmpty { notes.append(.externalFilesLeftOut(outside)) }
         }
 
-        private mutating func takeNetwork(_ original: VMConfig.NetworkConfig) throws {
+        private mutating func takeNetwork(_ original: VMConfig.NetworkConfig, givesInternet: Bool?) throws {
             var network = VMConfig.NetworkConfig()
             switch original.mode {
             case .nat, .hostOnly, .none: network.mode = original.mode
             case .network, .bridged:
-                // Neither has to exist here, and one that does is this Mac's: a stranger's VM mustn't join it unasked.
-                network.mode = .nat
+                // Neither has to exist here, and one that does is this Mac's: a stranger's VM mustn't join it
+                // unasked. Never more network than before: bridged had the internet already, a named network
+                // only if it is known. Not `hostOnly` for one without, where other VMs may be that it never reached.
+                network.mode = original.mode == .bridged || givesInternet == true ? .nat : .none
                 let name = original.mode == .network ? original.networkName : original.bridgeInterface
-                notes.append(.networkReplaced(original.mode, name: printable(name ?? "", 100)))
+                notes.append(.networkReplaced(original.mode, name: printable(name ?? "", 100), by: network.mode))
             }
             // `validate` checks the format. A group address (the lowest bit) can't belong to a single machine.
             if let first = UInt8(original.macAddress.prefix(2), radix: 16), first & 1 != 0 {
-                throw BackupError.damaged("the MAC address in its settings is invalid")
+                throw VitrineError.invalidConfig("the MAC address in the settings is invalid")
             }
             network.macAddress = original.macAddress
             func isLocal(_ forward: VMConfig.PortForward) -> Bool {
                 VMConfig.PortForward.isListenAddress(forward.hostAddress) && (forward.hostAddress == "::1" || forward.hostAddress.hasPrefix("127."))
             }
-            network.portForwards = original.portForwards.filter(isLocal)
-            let others = original.portForwards.filter { !isLocal($0) }.map { forward in
+            // `validate` refuses forwards without a network.
+            func isKept(_ forward: VMConfig.PortForward) -> Bool { network.isConnected && isLocal(forward) }
+            let kept = original.portForwards.filter(isKept)
+            if !kept.isEmpty { notes.append(.portForwardsKept(kept)) }
+            let others = original.portForwards.filter { !isKept($0) }.map { forward in
                 var forward = forward
                 forward.hostAddress = printable(forward.hostAddress, 50)
                 return forward
             }
             if !others.isEmpty { notes.append(.portForwardsLeftOut(others)) }
+            network.portForwards = kept
             config.network = network
         }
 
         private mutating func takeDisplay(_ original: VMConfig.DisplayConfig) throws {
             // Memory for the picture grows with it. `validate` checks the smallest size.
             guard original.widthPixels <= 16384, original.heightPixels <= 16384, (1...2000).contains(original.pixelsPerInch) else {
-                throw BackupError.damaged("the display size in its settings is invalid")
+                throw VitrineError.invalidConfig("the display size in the settings is invalid")
             }
             var display = VMConfig.DisplayConfig(widthPixels: original.widthPixels, heightPixels: original.heightPixels,
                                                  pixelsPerInch: original.pixelsPerInch)
