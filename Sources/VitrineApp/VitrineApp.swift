@@ -29,6 +29,9 @@ struct VitrineApp: App {
             InstallationAssistantView().environmentObject(model)
         }
         .windowResizability(.contentSize)
+        // Without a size it opens at its least height. This one has the title bar in it; the content's largest
+        // height limits it, and AssistantWindow.fit the screen's.
+        .defaultSize(width: AssistantWindow.width, height: AssistantWindow.height + 100)
 
         Window("Software Update", id: "update") { UpdateView() }
             .windowResizability(.contentSize)
