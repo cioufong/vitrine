@@ -280,14 +280,26 @@ struct QEMUDisplayRepresentable: NSViewRepresentable {
 /// Hands the hosting NSWindow to a closure once the view is in a window (called once).
 struct WindowAccessor: NSViewRepresentable {
     let onWindow: (NSWindow) -> Void
-    final class Coordinator { var done = false }
-    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async {
-            if let w = v.window, !context.coordinator.done { context.coordinator.done = true; onWindow(w) }
-        }
+        let v = Probe()
+        v.onWindow = onWindow
         return v
     }
     func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class Probe: NSView {
+        var onWindow: ((NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            // Later, when SwiftUI is done with setting up the window.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window, let report = self.onWindow else { return }
+                self.onWindow = nil
+                report(window)
+            }
+        }
+    }
 }
