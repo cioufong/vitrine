@@ -24,6 +24,8 @@ library, agent 0.6.0. Commands and copies through `vitrinectl mcp`, which says w
 | Logging in again | PASS | — |
 | A command running while the user logs out | — | PASS: reported as failed at once |
 | Another account's desktop: its agent talks to the host, and the first account's again after it logs out | PASS | — |
+| The same with the other account's services staying after its logout (linger) | PASS | — |
+| Installed again by another account: that one's agent starts with the guest, the first one's doesn't | PASS | — |
 | Update from agent 0.5.1 with `vitrinectl agent install` | PASS | — |
 
 The QEMU guests were copies of the disks of the others. Not tried: Debian, distributions other than these, a Wayland desktop.
