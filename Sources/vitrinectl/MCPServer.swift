@@ -308,7 +308,7 @@ enum MCPServer {
                           "arch": ["type": "string", "enum": ["arm64", "x64"], "description": "Windows: arm64 (default, fast) or x64 (emulated, slow)"],
                           "image": ["type": "string", "description": "Windows: installer ISO path (default: the newest cached one). macOS: IPSW path or latest"],
                           "locale": ["type": "string", "description": "Windows: Setup language such as zh-TW (default: the ISO's own)"],
-                          "username": ["type": "string", "description": "Guest account (default vitrine): lowercase letters, digits, - and _, up to 32, not a built-in account name. Linux also takes capitals and ."],
+                          "username": ["type": "string", "description": "Guest account (default vitrine), up to 32 characters. Windows and macOS: lowercase letters, digits, - and _, starting with a letter or _, not a built-in account name. Linux: letters, digits, -, _ and ., not starting with -, not only digits, not a user or group of the system itself"],
                           "cpus": ["type": "integer", "minimum": 1, "maximum": 64],
                           "memory": ["type": "string", "description": "e.g. 8G"],
                           "disk": ["type": "string", "description": "e.g. 80G"],

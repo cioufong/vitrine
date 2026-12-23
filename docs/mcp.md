@@ -66,10 +66,11 @@ The guest account's password is random (20 letters and digits), handed to the cr
 stdin (`--password-stdin`, so it never shows in `ps`) and kept in the VM bundle's
 `guest-account.secret`, like a VM made in the app. No tool returns it, and the file tools refuse the
 VM library unless you allow it (see [Security](#security)). VM names are letters, digits, `.`, `-` and `_`
-(up to 64, starting with a letter or digit); usernames are lowercase letters, digits, `-` and `_`
-(up to 32, starting with a letter or `_`) and not a built-in account name such as `administrator` or
-`root`, since they end up in file names, cloud-init and `autounattend.xml`. Linux VMs take what the app
-takes: capitals and `.` too, but no name that is only digits or that the system uses itself.
+(up to 64, starting with a letter or digit), since they end up in file names. Usernames, up to 32
+characters, end up in `autounattend.xml` and cloud-init: for Windows and macOS they are lowercase letters,
+digits, `-` and `_`, starting with a letter or `_`, and not a built-in account name such as
+`administrator` or `root`; for Linux letters, digits, `-`, `_` and `.`, not starting with `-`, not only
+digits, and not a user or group the system has itself, such as `root` or `lightdm`.
 
 After `create_status` says `running`, the guest is still finishing setup: Linux installs its
 packages (and Xfce) on first boot, Windows runs Setup and restarts by itself, macOS creates the

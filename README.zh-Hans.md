@@ -133,7 +133,7 @@ ad-hoc 构建不需要 Apple 账户。VZ 自带的桥接网络、VZ USB 直通�
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS 虚拟机
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # or ubuntu-26.04, fedora-45
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # 或 ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任意 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 无人值守安装 Windows 11
 vitrinectl set win --eject                                # 安装完成后：卸下安装介质和种子介质

@@ -200,7 +200,7 @@ Debian 約 12 分鐘。Ubuntu 或 Fedora 若中途被打斷，請在虛擬機器
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS 虛擬機器
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # or ubuntu-26.04, fedora-45
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # 或 ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任何 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人值守安裝 Windows 11
 vitrinectl set win --eject                                # 安裝完成後：卸除安裝媒體與種子媒體

@@ -204,7 +204,7 @@ macOS VM でシームレスモードを使うには、VM ウインドウ上部�
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS VM
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # or ubuntu-26.04, fedora-45
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # または ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任意の Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人インストールの Windows 11
 vitrinectl set win --eject                                # インストール後: インストーラーとシードのメディアを取り外す
