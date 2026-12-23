@@ -34,7 +34,7 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | Tool | What it does |
 |---|---|
 | `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13`, `ubuntu-26.04` or `fedora-45` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one; `locale` = Setup language such as `zh-TW`, default the ISO's own) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
-| `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed |
+| `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed. For a running Linux VM with a desktop also `desktop`: `installing`, `done` or `stopped` |
 | `clone_vm` | Instant APFS copy of a VM that is not running, with its own MAC address; the guest account carries over. A suspended VM is refused: shut it down first |
 | `list_vms`, `vm_info` | VMs with state, OS, backend and size; one VM's IP address and configuration |
 | `start_vm` | Starts or resumes a VM in the background (`gui: true` opens a window). The VM keeps running after the server exits |
@@ -75,8 +75,10 @@ digits, and not a user or group the system has itself, such as `root` or `lightd
 After `create_status` says `running`, the guest is still finishing setup: Linux installs its
 packages (and Xfce) on first boot, Windows runs Setup and restarts by itself, macOS creates the
 account. `exec` works once the guest's SSH server is up or a user is logged in with the agent running, and `agentInstalled` turns true when
-Vitrine's agent is in. If that first boot of Ubuntu or Fedora was interrupted or had no network, run
-`sudo vitrine-install-desktop` in the guest to install the desktop. A failed job can leave a partial VM behind; delete it with
+Vitrine's agent is in. The agent is in minutes before a Linux desktop is complete, so wait for `desktop` to
+say `done`; `create_status` asks the guest for it and leaves it out when the guest doesn't answer. `stopped`
+means the first boot was interrupted or had no network: in Ubuntu and Fedora run `sudo vitrine-install-desktop`
+in the guest (its log is `/var/log/vitrine-install-desktop.log`); Debian doesn't try again, a new VM does. A failed job can leave a partial VM behind; delete it with
 `vitrinectl delete <name>` before trying the same name again (the MCP server has no delete tool).
 
 ## Commands and file copies

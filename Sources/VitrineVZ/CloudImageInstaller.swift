@@ -338,11 +338,11 @@ public enum CloudImageInstaller {
     }
 
     static let desktopInstaller = "/usr/local/sbin/vitrine-install-desktop"
-    private static let desktopLog = "/var/log/vitrine-install-desktop.log"
+    static let desktopLog = "/var/log/vitrine-install-desktop.log"
     /// Held while the script runs.
-    private static let desktopLock = "/run/vitrine-install-desktop.lock"
+    static let desktopLock = "/run/vitrine-install-desktop.lock"
     /// The note on the text console. As long as it is there the desktop isn't complete.
-    private static let desktopMarker = "/etc/issue.d/50-vitrine.issue"
+    static let desktopMarker = "/etc/issue.d/50-vitrine.issue"
     private static let desktopLoginNote = "/etc/profile.d/vitrine-install-desktop.sh"
 
     /// cloud-init's messages push the login prompt off the screen. After a failure it is shown again, with
@@ -356,7 +356,7 @@ public enum CloudImageInstaller {
     private static let desktopInstallRuns = 75
     /// Whether the last part of cloud-init, which runs the script on the first boot, is waiting for its turn or
     /// at work. On later boots that is a matter of seconds, and nothing is left when it failed.
-    private static let cloudInitIsBusy = "systemctl show -P Job cloud-final | grep -q '[1-9]'"
+    static let cloudInitIsBusy = "systemctl show -P Job cloud-final | grep -q '[1-9]'"
 
     /// Installs the desktop in the guest. Does nothing when that is done or going on: it would end the
     /// session, reinstall packages and restart the network of a VM in use. During the first boot only

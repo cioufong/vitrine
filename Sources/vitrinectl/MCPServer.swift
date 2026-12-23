@@ -317,7 +317,7 @@ enum MCPServer {
             [text(try createVM(a))]
         },
         Tool(name: "create_status", title: "Creation status",
-             description: "Progress of a VM started with create_vm: creating, failed (with the error), created, or running (booted; setup continues inside the guest), with the last lines of its log.",
+             description: "Progress of a VM started with create_vm: creating, failed (with the error), created, or running (booted; setup continues inside the guest), with the last lines of its log. For a running Linux VM with a desktop, desktop is installing, done or stopped (left out when the guest doesn't answer).",
              properties: ["name": vmName], required: ["name"], readOnly: true) { a in
             [text(try creationStatus(try a.string("name")))]
         },
@@ -609,26 +609,55 @@ enum MCPServer {
         let st = job.status(bundle: bundle)
         var d: [String: Any] = ["name": name, "state": st.state.rawValue, "log": st.log]
         if let code = st.exitCode { d["exitCode"] = code }
+        var desktop: GuestDesktop?
+        var desktopState: GuestDesktop.State?
         if let b = bundle, let c = try? b.loadConfig() {
+            if st.state == .running, let wanted = GuestDesktop(of: b, c) {
+                desktop = wanted
+                desktopState = try? blocking { await wanted.state(in: b) }
+            }
             d["os"] = c.guestOS.rawValue
             d["ip"] = b.guestIPAddress(c) ?? NSNull()
             d["agentInstalled"] = c.account?.agentInstalled ?? false
         }
-        switch st.state {
-        case .running where d["agentInstalled"] as? Bool == true:
-            d["next"] = "Set up, with Vitrine's agent installed. Once it has booted, exec, screenshot, click and type_text work; type_text sends non-US characters through the agent (in macOS guests once it is allowed Accessibility)."
-        case .running:
-            d["next"] = "The guest is booting and finishing setup; screenshot shows how far. exec works once its SSH server is up or a user is logged in with the agent (agentInstalled turns true when Vitrine's agent is in)."
-        case .created:
-            d["next"] = "Created. start_vm boots it; setup finishes inside the guest."
-        case .failed:
-            d["next"] = "See log. A partly created VM may remain; delete it with vitrinectl delete \(name) before trying again."
-        case .unknown:
-            d["next"] = "No create_vm job for \(name)."
-        case .creating:
-            break
-        }
+        if let state = desktopState { d["desktop"] = state.rawValue }
+        let agent = d["agentInstalled"] as? Bool == true
+        if let next = nextStep(name, st.state, agent: agent, desktop: desktop, desktopState) { d["next"] = next }
         return json(d)
+    }
+
+    /// What create_status tells the client to do. `desktop` is nil without one; its state is nil when the
+    /// guest didn't say.
+    static func nextStep(_ name: String, _ state: VMCreationJob.State, agent: Bool,
+                         desktop: GuestDesktop? = nil, _ desktopState: GuestDesktop.State? = nil) -> String? {
+        let tools = "exec, screenshot, click and type_text work; type_text sends non-US characters through the agent (in macOS guests once it is allowed Accessibility)."
+        switch state {
+        case .running:
+            if let desktop {
+                switch desktopState {
+                case .installing:
+                    return "Still installing the desktop; that takes some minutes. Poll create_status until desktop is done; don't restart the VM before."
+                case .stopped:
+                    return "The desktop is not installed: its installation stopped. \(desktop.remedy)."
+                case .done where agent:
+                    return "Set up, with the desktop and Vitrine's agent installed. Once it has booted, \(tools)"
+                case nil where agent:
+                    return "Vitrine's agent is installed, but the guest didn't say whether its desktop is; it may be booting. Call create_status again."
+                case .done, nil:
+                    break
+                }
+            }
+            if agent { return "Set up, with Vitrine's agent installed. Once it has booted, \(tools)" }
+            return "The guest is booting and finishing setup; screenshot shows how far. exec works once its SSH server is up or a user is logged in with the agent (agentInstalled turns true when Vitrine's agent is in)."
+        case .created:
+            return "Created. start_vm boots it; setup finishes inside the guest."
+        case .failed:
+            return "See log. A partly created VM may remain; delete it with vitrinectl delete \(name) before trying again."
+        case .unknown:
+            return "No create_vm job for \(name)."
+        case .creating:
+            return nil
+        }
     }
 
     // MARK: Starting VMs

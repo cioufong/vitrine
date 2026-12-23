@@ -1,6 +1,7 @@
 import XCTest
 @testable import vitrinectl
 @testable import VitrineCore
+@testable import VitrineVZ
 
 /// What an agent reads about create_vm, for every system it offers.
 final class MCPCreateTextTests: XCTestCase {
@@ -26,5 +27,31 @@ final class MCPCreateTextTests: XCTestCase {
         }
         XCTAssertTrue(MCPServer.installNote(.init(name: "box", kind: .windows)).contains("Windows 11"))
         XCTAssertTrue(MCPServer.installNote(.init(name: "box", kind: .macOS)).contains("macOS"))
+    }
+
+    func testStatusTellsHowFarTheDesktopIs() throws {
+        let script = try XCTUnwrap(GuestDesktop(seed: Data("  - path: /usr/local/sbin/vitrine-install-desktop\n".utf8)))
+        let debian = try XCTUnwrap(GuestDesktop(seed: Data(#"packages: ["curl", "task-xfce-desktop"]"#.utf8)))
+        func next(_ desktop: GuestDesktop?, _ state: GuestDesktop.State?, agent: Bool = true) -> String {
+            MCPServer.nextStep("box", .running, agent: agent, desktop: desktop, state) ?? ""
+        }
+        for desktop in [script, debian] {
+            for agent in [true, false] {
+                XCTAssertTrue(next(desktop, .installing, agent: agent).hasPrefix("Still installing the desktop"))
+                XCTAssertTrue(next(desktop, .stopped, agent: agent).contains("stopped"))
+            }
+            XCTAssertTrue(next(desktop, .done).hasPrefix("Set up, with the desktop"))
+            // No answer: neither finished nor stopped.
+            XCTAssertFalse(next(desktop, nil).contains("Set up"))
+            XCTAssertFalse(next(desktop, nil).contains("stopped"))
+            XCTAssertEqual(next(desktop, nil, agent: false), next(nil, nil, agent: false))
+        }
+        XCTAssertTrue(next(script, .stopped).contains("sudo vitrine-install-desktop"))
+        XCTAssertTrue(next(script, .stopped).contains("/var/log/vitrine-install-desktop.log"))
+        XCTAssertFalse(next(debian, .stopped).contains("vitrine-install-desktop"), "Debian doesn't have it")
+        XCTAssertFalse(next(debian, .stopped).contains("delete"))
+        // Headless, Windows and macOS.
+        XCTAssertTrue(next(nil, nil).hasPrefix("Set up, with Vitrine's agent installed. Once it has booted, exec, screenshot"))
+        XCTAssertTrue(next(nil, nil, agent: false).hasPrefix("The guest is booting and finishing setup"))
     }
 }
