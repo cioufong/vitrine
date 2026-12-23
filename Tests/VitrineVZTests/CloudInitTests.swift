@@ -204,7 +204,7 @@ final class CloudInitTests: XCTestCase {
             XCTAssertTrue(command.contains(#"<property name="power-button-action" type="uint" value="4"/>"#), command)
             // Without this, Xfce keeps logind from acting on the button, also while the desktop isn't ready to.
             XCTAssertTrue(command.contains(#"<property name="logind-handle-power-key" type="bool" value="true"/>"#), command)
-            XCTAssertEqual(lines[index + 1], "chown -R tester: /home/tester/.config")
+            XCTAssertTrue(lines[index + 1].hasPrefix("chown tester:$(id -g tester) "), lines[index + 1])
         }
     }
 

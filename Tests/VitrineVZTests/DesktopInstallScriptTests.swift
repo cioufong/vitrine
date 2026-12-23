@@ -199,8 +199,26 @@ final class DesktopInstallScriptTests: XCTestCase {
             _ = try run(distro, [], ["LIGHTDM": "active"])
             let calls: [String] = text("calls").components(separatedBy: "\n")
             let kill = try XCTUnwrap(calls.firstIndex(of: "pkill -KILL -u tester -x xfconfd"), distro.id)
-            let written = try XCTUnwrap(calls.lastIndex { $0.hasPrefix("chown -R tester:") }, distro.id)
+            let written = try XCTUnwrap(calls.lastIndex { $0.hasPrefix("chown tester:") }, distro.id)
             XCTAssertGreaterThan(kill, written)
+        }
+    }
+
+    /// Files of others in .config keep their owner: in a repair the account may have been in use for long.
+    func testGivesTheAccountOnlyWhatTheScriptMakes() throws {
+        for distro in Self.distros {
+            try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(at: root.appendingPathComponent("calls"))
+            _ = try run(distro)
+            var given: Set<String> = []
+            for call in text("calls").components(separatedBy: "\n") where call.hasPrefix("chown ") {
+                XCTAssertTrue(call.hasPrefix("chown tester:0 "), call)
+                for path in call.split(separator: " ").dropFirst(2) { given.insert(String(path)) }
+            }
+            let config: String = root.path + "/home/tester/.config"
+            var made: Set<String> = [config]
+            for item in try FileManager.default.subpathsOfDirectory(atPath: config) { made.insert(config + "/" + item) }
+            XCTAssertEqual(given, made, distro.id)
         }
     }
 

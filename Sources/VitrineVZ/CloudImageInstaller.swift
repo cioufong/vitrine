@@ -300,10 +300,24 @@ public enum CloudImageInstaller {
             // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2).
             settings.append(["mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml",
                              "printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"\(o.distro.retinaTextDPI)\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
-                             "chown -R \(o.username): /home/\(o.username)/.config"])
+                             ownXfceSettings(o, "xsettings.xml")])
         }
         if o.distro.powerButtonShutsDown { settings.append(shutDownOnPowerButton(o)) }
         return settings
+    }
+
+    /// Gives the account a settings file and the folders made for it.
+    private static func ownXfceSettings(_ o: Options, _ file: String) -> String {
+        var path = "/home/\(o.username)/.config"
+        // cloud-init does this before anybody can have files there; the script may run again later.
+        guard case .script = o.distro.desktopInstall else { return "chown -R \(o.username): \(path)" }
+        var paths: [String] = [path]
+        for part in ["xfce4", "xfconf", "xfce-perchannel-xml", file] {
+            path += "/" + part
+            paths.append(path)
+        }
+        // Ubuntu's chown leaves the group alone when only "name:" is given.
+        return "chown \(o.username):$(id -g \(o.username)) " + paths.joined(separator: " ")
     }
 
     /// Stopping a VM presses its power button. Xfce would ask what to do, where nobody may see it, and
@@ -324,7 +338,7 @@ public enum CloudImageInstaller {
         return [
             "mkdir -p \(folder)",
             "printf '%s\\n' \(quoted) > \(folder)/xfce4-power-manager.xml",
-            "chown -R \(o.username): /home/\(o.username)/.config",
+            ownXfceSettings(o, "xfce4-power-manager.xml"),
         ]
     }
 
