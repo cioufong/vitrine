@@ -485,33 +485,34 @@ final class BackupArchiveTests: XCTestCase {
             entry.damage = { $0[index] = value }
             return entry
         }
-        for (name, entries) in [
-            ("no end", [first] + good),
-            ("piece missing", [first] + good.dropLast() + [last]),
-            ("nothing but a manifest", [first]),
-            ("count", [first] + good + [wrongCount]),
-            ("digest", [first] + good + [wrongDigest]),
-            ("short digest", [first] + good + [Entry("end", last.data.prefix(20))]),
-            ("empty digest", [first] + good + [Entry("end", Data())]),
-            ("end twice", [first] + good + [last, last]),
-            ("piece after end", [first] + good + [last, good[0]]),
-            ("manifest twice", [first, first] + good + [last]),
-            ("not a file", [first, directory] + good.dropFirst() + [last]),
-            ("unknown field", [first, link] + good.dropFirst() + [last]),
-            // AppleArchive's own reader ends the process at the first of these.
-            ("field name", [first, damaged(6, 0xD4)] + good.dropFirst() + [last]),
-            ("field type", [first, damaged(9, UInt8(ascii: "8"))] + good.dropFirst() + [last]),
-            ("header size", [first, damaged(5, 0xFF)] + good.dropFirst() + [last]),
-            ("header size 0", [first, damaged(4, 0)] + good.dropFirst() + [last]),
-            ("magic", [first, damaged(0, 0)] + good.dropFirst() + [last]),
-            ("name size", [first, damaged(16, 0xFF)] + good.dropFirst() + [last]),
-            ("name not UTF-8", [first, damaged(17, 0xFF)] + good.dropFirst() + [last]),
-            ("manifest is no JSON", [Entry("manifest.json", data)]),
-            ("manifest is empty", [Entry("manifest.json", Data())]),
-            ("manifest over the limit", [Entry("manifest.json", padded)] + good + [end(padded, good)]),
-            ("manifest says it is huge", [Entry("manifest.json", json, size: 1 << 40)]),
-            ("deep JSON", [Entry("manifest.json", Data(repeating: UInt8(ascii: "["), count: 500_000))]),
-        ] as [(String, [Entry])] { try assertRefused(try craft(entries), name) }
+        // One statement for each: Swift 6.2 can't type-check them as one list.
+        let rest = Array(good.dropFirst())
+        func refused(_ name: String, _ entries: [Entry]) throws { try assertRefused(try craft(entries), name) }
+        try refused("no end", [first] + good)
+        try refused("piece missing", [first] + Array(good.dropLast()) + [last])
+        try refused("nothing but a manifest", [first])
+        try refused("count", [first] + good + [wrongCount])
+        try refused("digest", [first] + good + [wrongDigest])
+        try refused("short digest", [first] + good + [Entry("end", last.data.prefix(20))])
+        try refused("empty digest", [first] + good + [Entry("end", Data())])
+        try refused("end twice", [first] + good + [last, last])
+        try refused("piece after end", [first] + good + [last, good[0]])
+        try refused("manifest twice", [first, first] + good + [last])
+        try refused("not a file", [first, directory] + rest + [last])
+        try refused("unknown field", [first, link] + rest + [last])
+        // AppleArchive's own reader ends the process at the first of these.
+        try refused("field name", [first, damaged(6, 0xD4)] + rest + [last])
+        try refused("field type", [first, damaged(9, UInt8(ascii: "8"))] + rest + [last])
+        try refused("header size", [first, damaged(5, 0xFF)] + rest + [last])
+        try refused("header size 0", [first, damaged(4, 0)] + rest + [last])
+        try refused("magic", [first, damaged(0, 0)] + rest + [last])
+        try refused("name size", [first, damaged(16, 0xFF)] + rest + [last])
+        try refused("name not UTF-8", [first, damaged(17, 0xFF)] + rest + [last])
+        try refused("manifest is no JSON", [Entry("manifest.json", data)])
+        try refused("manifest is empty", [Entry("manifest.json", Data())])
+        try refused("manifest over the limit", [Entry("manifest.json", padded)] + good + [end(padded, good)])
+        try refused("manifest says it is huge", [Entry("manifest.json", json, size: 1 << 40)])
+        try refused("deep JSON", [Entry("manifest.json", Data(repeating: UInt8(ascii: "["), count: 500_000))])
     }
 
     /// What decides how much memory macOS takes to open a file is checked first.
