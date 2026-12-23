@@ -170,12 +170,15 @@ final class BackupArchiveTests: XCTestCase {
         data[data.count - 1] = 1
         try put("disk.img", data)
         XCTAssertGreaterThanOrEqual(allocated(source.appendingPathComponent("disk.img")), 12 << 20)
-        var stored: UInt64 = 0
+        var progress: [UInt64] = [], hooks = 0, stored: UInt64 = 0
         let written = try manifest("disk.img")
-        let url = try write(written, progress: { stored = $0 })
-        XCTAssertEqual(stored, 2 * 65536)
+        let url = try write(written, progress: { progress.append($0) }, beforePiece: { hooks += 1 })
+        // The zeros take time to read too.
+        XCTAssertEqual(progress, [4 << 20, (5 << 20) + 65536, 8 << 20, 12 << 20])
+        XCTAssertEqual(hooks, 3)
         let target = try newTarget()
-        try BackupArchive.read(url, password: nil, into: target)
+        try BackupArchive.read(url, password: nil, into: target, progress: { stored = $0 })
+        XCTAssertEqual(stored, 2 * 65536)
         try assertSameFiles(written, target)
         XCTAssertLessThanOrEqual(allocated(target.appendingPathComponent("disk.img")), 4 * 65536)
     }

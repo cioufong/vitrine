@@ -17,11 +17,13 @@ public enum VMBackup {
         var beforeClones: () throws -> Void = {}
         /// Runs when the file is complete but not yet checked.
         var beforeCheck: (URL) throws -> Void = { _ in }
+        /// `flock`, without waiting.
+        var lock: (Int32) -> Int32 = { flock($0, LOCK_EX | LOCK_NB) }
     }
 
     /// Writes a backup of a VM that is shut down to `url`, which must not exist. Takes as long as reading
     /// the disks: not for the main thread. The VM can start again as soon as `writing` begins, except where
-    /// its files can't be cloned (see `Staging`); then it stays locked until they are written.
+    /// there can be no clones of its files (see `Staging`); then it stays locked until they are written.
     /// The file gets its name only after it was read back and checked; until then, and after an error,
     /// there is nothing at `url`.
     public static func export(_ bundle: VMBundle, to url: URL, password: String?, vitrineVersion: String,
@@ -34,11 +36,12 @@ public enum VMBackup {
     static func export(_ bundle: VMBundle, to url: URL, password: String?, vitrineVersion: String, library: URL,
                        cancellation: BackupCancellation, hooks: Hooks, progress: (Progress) -> Void) throws {
         try cancellation.check()
+        try BackupArchive.checkPassword(password)
         progress(.init(stage: .preparing, fraction: 0))
         guard !MCPPathPolicy.isInside(MCPPathPolicy.resolve(url.path), MCPPathPolicy.resolve(bundle.url.path)) else {
             throw VitrineError.invalidConfig("a backup can't be saved inside the VM it is made of; choose another folder")
         }
-        let destination = try Destination(url)
+        let destination = try Destination(url, lock: hooks.lock)
         defer { destination.discard() }
         removeLeftovers(in: library)
 
@@ -52,14 +55,14 @@ public enum VMBackup {
         defer { unlock() }
         try checkCanExport(bundle)
         let settings = try Data(contentsOf: bundle.configURL)
-        let config = try bundle.loadConfig()
+        let config = try bundle.config(from: settings)
         let paths = try files(of: bundle, config: config)
         try hooks.beforeClones()
 
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         let librarySpace = Space(library, library: library, hooks: hooks)
         // While the VM runs, the clones keep what it overwrites. A disk without room for that gets none.
-        let staging = librarySpace.isLow() ? nil : try Staging(cloning: paths, of: bundle, in: library, cancellation: cancellation)
+        let staging = librarySpace.isLow() ? nil : try Staging(cloning: paths, of: bundle, in: library, cancellation: cancellation, lock: hooks.lock)
         defer { staging?.remove() }
         /// The settings can be changed without the VM's lock.
         func checkSettings(in root: URL) throws {
@@ -94,7 +97,7 @@ public enum VMBackup {
         try checkSpace()
         progress(.init(stage: .preparing, fraction: 1))
 
-        /// Ends at 1 although blocks of zeros, which `total` counts, are left out.
+        /// Checking ends at 1 although blocks of zeros, which `total` counts, aren't in the backup.
         func report(_ stage: Progress.Stage, done: UInt64) {
             if done < total { progress(.init(stage: stage, fraction: Double(done) / Double(total))) }
         }
@@ -113,7 +116,7 @@ public enum VMBackup {
         try hooks.beforeCheck(destination.partial)
         progress(.init(stage: .checking, fraction: 0))
         do {
-            let written = try BackupArchive.read(destination.partial, password: password, into: nil, cancellation: cancellation,
+            let written = try BackupArchive.read(destination.file, password: password, into: nil, cancellation: cancellation,
                                                  progress: { report(.checking, done: $0) })
             guard written == manifest else { throw BackupError.damaged("its description differs") }
         } catch is BackupError {
@@ -127,10 +130,9 @@ public enum VMBackup {
     /// Deletes the clones of exports that were cut short (the process killed, power lost), but not those
     /// of an export that is running, here or in another process. For the start of the app.
     public static func removeLeftovers(in library: URL = VMLibrary.root) {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []
-        for name in names where name.hasPrefix(Staging.prefix) && UUID(uuidString: String(name.dropFirst(Staging.prefix.count))) != nil {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? [] {
             let folder = library.appendingPathComponent(name, isDirectory: true)
-            guard let lock = Staging.lock(folder) else { continue }
+            guard Staging.isLeftover(folder), case .held(let lock) = Staging.lock(folder) else { continue }
             defer { close(lock) }
             Staging.delete(folder)
         }
@@ -218,25 +220,43 @@ public enum VMBackup {
         return nil
     }
 
+    /// Whether the open file is the one at `path` (relative to `directory`), which isn't followed when it is a link.
+    private static func isSame(_ fd: Int32, _ directory: Int32, _ path: String) -> Bool {
+        var opened = stat(), named = stat()
+        return fstat(fd, &opened) == 0 && fstatat(directory, path, &named, AT_SYMLINK_NOFOLLOW) == 0
+            && opened.st_dev == named.st_dev && opened.st_ino == named.st_ino
+    }
+
     // MARK: Clones
 
     /// Clones of the VM's files in a folder of the library, so that the VM can run while they are read.
     /// The folder's lock file is locked while an export uses it.
     private final class Staging {
         static let prefix = ".vitrine-export-"
+        /// Until it is locked the folder has this name, which `removeLeftovers` passes over for an hour.
+        static let unlockedPrefix = ".vitrine-new-export-"
+        enum Lock { case held(Int32), inUse, unavailable }
 
         private let folder: URL
         private var lock: Int32?
         var files: URL { folder.appendingPathComponent("files", isDirectory: true) }
 
-        /// Nil where files can't be cloned (only APFS can, and only within a volume); they are never copied.
-        init?(cloning paths: [String], of bundle: VMBundle, in library: URL, cancellation: BackupCancellation) throws {
-            folder = library.appendingPathComponent(Self.prefix + UUID().uuidString, isDirectory: true)
-            guard mkdir(folder.path, 0o700) == 0 else { throw VitrineError.io("cannot create \(folder.path): \(String(cString: strerror(errno)))") }
-            // Another process may take the new folder for a leftover before it is locked.
-            guard let lock = Self.lock(folder) else {
-                Self.delete(folder)
-                throw VitrineError.io("cannot lock \(folder.path); try again")
+        /// Nil where files can't be cloned (only APFS can, and only within a volume), or the folder can't be
+        /// locked; the files are never copied.
+        init?(cloning paths: [String], of bundle: VMBundle, in library: URL, cancellation: BackupCancellation, lock flock: (Int32) -> Int32) throws {
+            let id = UUID().uuidString
+            let new = library.appendingPathComponent(Self.unlockedPrefix + id, isDirectory: true)
+            folder = library.appendingPathComponent(Self.prefix + id, isDirectory: true)
+            guard mkdir(new.path, 0o700) == 0 else { throw VitrineError.io("cannot create \(new.path): \(String(cString: strerror(errno)))") }
+            guard case .held(let lock) = Self.lock(new, flock) else {
+                Self.delete(new)
+                return nil
+            }
+            guard rename(new.path, folder.path) == 0 else {
+                let code = errno
+                Self.delete(new)
+                close(lock)
+                throw VitrineError.io("cannot create \(folder.path): \(String(cString: strerror(code)))")
             }
             self.lock = lock
             do {
@@ -266,22 +286,35 @@ public enum VMBackup {
             close(lock)
         }
 
-        /// Locks the folder; nil when it is in use, or not a folder. Closing the descriptor unlocks it.
-        static func lock(_ folder: URL) -> Int32? {
+        /// Whether the name is one of an export's clones, in use or not. One that isn't locked yet only
+        /// counts when it is an hour old: its process died before it could lock and rename it.
+        static func isLeftover(_ folder: URL) -> Bool {
+            let name = folder.lastPathComponent
+            func has(_ prefix: String) -> Bool { name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil }
+            if has(prefix) { return true }
+            var info = stat()
+            return has(unlockedPrefix) && lstat(folder.path, &info) == 0 && info.st_mtimespec.tv_sec < time(nil) - 3600
+        }
+
+        /// Locks the folder; `unavailable` when it isn't one, or its disk has no locks. Closing the
+        /// descriptor unlocks it.
+        static func lock(_ folder: URL, _ flock: (Int32) -> Int32 = Hooks().lock) -> Lock {
             let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard directory >= 0 else { return nil }
+            guard directory >= 0 else { return .unavailable }
             defer { close(directory) }
             let fd = openat(directory, "lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { return nil }
-            // Whoever had it before may have deleted the folder just now.
-            var held = stat(), current = stat()
-            guard flock(fd, LOCK_EX | LOCK_NB) == 0, fstat(fd, &held) == 0,
-                  lstat(folder.appendingPathComponent("lock").path, &current) == 0,
-                  held.st_dev == current.st_dev, held.st_ino == current.st_ino else {
+            guard fd >= 0 else { return .unavailable }
+            guard flock(fd) == 0 else {
+                let isInUse = errno == EWOULDBLOCK
                 close(fd)
-                return nil
+                return isInUse ? .inUse : .unavailable
             }
-            return fd
+            // Whoever had it before may have deleted the folder just now.
+            guard VMBackup.isSame(fd, AT_FDCWD, folder.appendingPathComponent("lock").path) else {
+                close(fd)
+                return .inUse
+            }
+            return .held(fd)
         }
 
         /// The caller made the folder or holds its lock. Links in it are deleted, not followed.
@@ -297,27 +330,68 @@ public enum VMBackup {
     // MARK: The new file
 
     /// The backup under a hidden name beside its destination, until it is finished. Works on the opened
-    /// folder, so that it also cleans up when the folder was renamed meanwhile.
+    /// folder, so that it also cleans up when the folder was renamed meanwhile. The file stays open and
+    /// locked: another export to the folder deletes those that aren't.
     private final class Destination {
         let folder: URL
-        let partial: URL
+        private(set) var partial: URL
+        /// The new file; -1 when there is none.
+        private(set) var file: Int32 = -1
         private let url: URL
         private let directory: Int32
-        private var exists = false
+        private let lock: (Int32) -> Int32
 
-        init(_ url: URL) throws {
+        init(_ url: URL, lock: @escaping (Int32) -> Int32) throws {
             self.url = url
+            self.lock = lock
             folder = url.deletingLastPathComponent()
-            // The hidden name must not be longer than a file's name may be.
-            var name = url.lastPathComponent
-            while name.utf8.count > 200 { name.removeLast() }
-            partial = folder.appendingPathComponent(".\(name).partial-\(UUID().uuidString)")
+            partial = folder
             directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
             guard directory >= 0 else { throw Self.failure(errno, folder) }
             try checkFree()
+            removeLeftovers()
         }
 
-        deinit { if directory >= 0 { close(directory) } }
+        deinit {
+            if file >= 0 { close(file) }
+            if directory >= 0 { close(directory) }
+        }
+
+        private static let infix = ".partial-"
+
+        private static func isPartialName(_ name: String) -> Bool {
+            guard name.hasPrefix("."), let infix = name.range(of: infix, options: .backwards),
+                  infix.lowerBound > name.index(after: name.startIndex) else { return false }
+            let id = String(name[infix.upperBound...])
+            return UUID(uuidString: id)?.uuidString == id
+        }
+
+        /// Deletes the files of exports to this folder that were cut short. Where files can't be locked they stay.
+        private func removeLeftovers() {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where Self.isPartialName(name) {
+                let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                guard fd >= 0 else { continue }
+                defer { close(fd) }
+                var info = stat()
+                guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, lock(fd) == 0, isSame(fd, directory, name) else { continue }
+                unlinkat(directory, name, 0)
+            }
+        }
+
+        private func create() throws {
+            // The hidden name must not be longer than a file's name may be.
+            var name = url.lastPathComponent
+            while name.utf8.count > 200 { name.removeLast() }
+            for _ in 0..<10 {
+                partial = folder.appendingPathComponent(".\(name)\(Self.infix)\(UUID().uuidString)")
+                file = openat(directory, partial.lastPathComponent, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+                guard file >= 0 else { throw Self.failure(errno, folder) }
+                // Before it was locked, another export may have taken it for a leftover.
+                if lock(file) == 0 || errno != EWOULDBLOCK, isSame(file, directory, partial.lastPathComponent) { return }
+                discard()
+            }
+            throw VitrineError.io("cannot lock a new file in \(folder.path); try again")
+        }
 
         private static func failure(_ code: Int32, _ folder: URL) -> Error {
             switch code {
@@ -337,10 +411,8 @@ public enum VMBackup {
 
         /// Creates the file, lets `body` write it, and returns once it is on the disk itself.
         func write(_ body: (Int32) throws -> Void) throws {
-            let fd = openat(directory, partial.lastPathComponent, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { throw Self.failure(errno, folder) }
-            exists = true
-            defer { close(fd) }
+            try create()
+            let fd = file
             // What stays in memory would be checked instead of what the disk holds.
             _ = fcntl(fd, F_NOCACHE, 1)
             try body(fd)
@@ -355,6 +427,11 @@ public enum VMBackup {
         /// Gives the file its name, unless that is taken by now.
         func finish() throws {
             let from = partial.lastPathComponent, to = url.lastPathComponent
+            var opened = stat(), named = stat()
+            guard isSame(file, directory, from), fstat(directory, &opened) == 0, stat(folder.path, &named) == 0,
+                  opened.st_dev == named.st_dev, opened.st_ino == named.st_ino else {
+                throw VitrineError.io("the unfinished backup in \(folder.path) was moved or replaced meanwhile; try again")
+            }
             if renameatx_np(directory, from, directory, to, UInt32(RENAME_EXCL)) != 0 {
                 if errno == EEXIST { throw BackupError.exists(url.path) }
                 // ExFAT and FAT can't do both in one step.
@@ -362,13 +439,16 @@ public enum VMBackup {
                 try checkFree()
                 guard renameat(directory, from, directory, to) == 0 else { throw Self.failure(errno, folder) }
             }
-            exists = false
+            close(file)
+            file = -1
             _ = fsync(directory)
         }
 
         func discard() {
-            if exists { unlinkat(directory, partial.lastPathComponent, 0) }
-            exists = false
+            guard file >= 0 else { return }
+            unlinkat(directory, partial.lastPathComponent, 0)
+            close(file)
+            file = -1
         }
     }
 

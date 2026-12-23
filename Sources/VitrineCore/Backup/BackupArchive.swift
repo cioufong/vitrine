@@ -113,9 +113,14 @@ public enum BackupArchive {
         return .init(path: path, size: UInt64(size), dataBytes: dataBytes)
     }
 
+    static func checkPassword(_ password: String?) throws {
+        if let password, normalized(password).count < minimumPasswordLength { throw BackupError.passwordTooShort }
+    }
+
     /// Writes the files that `manifest` lists, from the package `root`, to an empty file. They must not
-    /// change meanwhile. `beforePiece` runs before each piece of at most 4 MiB, `progress` gets the bytes
-    /// of data written so far; at the end that is at most the sum of the manifest's `dataBytes`.
+    /// change meanwhile. `beforePiece` runs before each piece of at most 4 MiB, and for every 4 MiB that
+    /// hold only zeros and are left out. `progress` gets the bytes of data done so far, zeros included; at
+    /// the end that is the sum of the manifest's `dataBytes`.
     /// After an error the file is incomplete and `read` refuses it.
     public static func write(manifest: BackupManifest, root: URL, to fd: Int32, password: String?,
                              cancellation: BackupCancellation = .init(), progress: (UInt64) -> Void = { _ in },
@@ -123,7 +128,7 @@ public enum BackupArchive {
         if let problem = problem(in: manifest) { throw VitrineError.invalidConfig(problem) }
         let json = try encoder.encode(manifest)
         guard json.count <= maximumManifest else { throw VitrineError.unsupported("a backup of so many files") }
-        if let password, normalized(password).count < minimumPasswordLength { throw BackupError.passwordTooShort }
+        try checkPassword(password)
         var info = stat()
         guard fstat(fd, &info) == 0 else { throw systemError(errno, "the backup") }
         // What is there would stay behind the end of a shorter backup.
@@ -133,7 +138,7 @@ public enum BackupArchive {
         let layers = try Layers(writingTo: fd, password: password)
         try layers.run {
             var checksum = Checksum(manifest: json)
-            var written: UInt64 = 0
+            var done: UInt64 = 0
             try json.withUnsafeBytes { try layers.write(manifestName, offset: nil, $0) }
             var buffer = [UInt8](repeating: 0, count: maximumPiece)
             for file in manifest.files {
@@ -149,7 +154,9 @@ public enum BackupArchive {
                         let count = Int(min(off_t(maximumPiece), range.upperBound - start))
                         try buffer.withUnsafeMutableBytes { buffer in
                             try readFully(source, UnsafeMutableRawBufferPointer(rebasing: buffer[..<count]), at: start, path: file.path)
-                            for run in dataRuns(UnsafeRawBufferPointer(rebasing: buffer[..<count]), at: start) {
+                            let runs = dataRuns(UnsafeRawBufferPointer(rebasing: buffer[..<count]), at: start)
+                            if runs.isEmpty { try beforePiece() }
+                            for run in runs {
                                 let piece = UnsafeRawBufferPointer(rebasing: buffer[run])
                                 let offset = UInt64(start) + UInt64(run.lowerBound)
                                 guard UInt64(piece.count) <= left else { throw changed }
@@ -158,10 +165,11 @@ public enum BackupArchive {
                                 try beforePiece()
                                 try layers.write(filesPrefix + file.path, offset: offset, piece)
                                 checksum.add(path: file.path, offset: offset, piece)
-                                written += UInt64(piece.count)
-                                progress(written)
+                                if run.upperBound < count { progress(done + UInt64(run.upperBound)) }
                             }
                         }
+                        done += UInt64(count)
+                        progress(done)
                         start += off_t(count)
                     }
                 }
@@ -193,13 +201,22 @@ public enum BackupArchive {
 
     /// Reads and checks the whole backup. With `root`, an existing folder, its files are created in there;
     /// without, it is only checked. After an error the folder may hold some of the files.
-    /// `beforePiece` and `progress` as in `write`.
+    /// `beforePiece` runs before each piece, `progress` gets the bytes of data read so far: at the end that
+    /// is at most the sum of the manifest's `dataBytes`, which counts zeros that were left out.
     @discardableResult
     public static func read(_ url: URL, password: String?, into root: URL?, cancellation: BackupCancellation = .init(),
                             progress: (UInt64) -> Void = { _ in }, beforePiece: () throws -> Void = {}) throws -> BackupManifest {
         try cancellation.check()
         let fd = try openBackup(url)
         defer { close(fd) }
+        return try read(fd, password: password, into: root, cancellation: cancellation, progress: progress, beforePiece: beforePiece)
+    }
+
+    /// The same for an open file, wherever its position is.
+    @discardableResult
+    static func read(_ fd: Int32, password: String?, into root: URL?, cancellation: BackupCancellation = .init(),
+                     progress: (UInt64) -> Void = { _ in }, beforePiece: () throws -> Void = {}) throws -> BackupManifest {
+        try cancellation.check()
         let layers = try Layers(readingFrom: fd, password: password)
         return try layers.run {
             let (manifest, json) = try readManifest(layers)

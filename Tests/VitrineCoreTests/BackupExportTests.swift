@@ -399,12 +399,36 @@ final class BackupExportTests: XCTestCase {
             assertFails(bundle, "read back", "faulty", password: password, hooks: hooks)
             try assertNothingLeft(bundle)
         }
+        // Another file in its place, though a whole copy of it: what was checked isn't what would get the name.
+        assertFails(bundle, "replaced", hooks: .init(beforeCheck: { [fm] in
+            let copy = $0.appendingPathExtension("copy")
+            try fm.copyItem(at: $0, to: copy)
+            XCTAssertEqual(rename(copy.path, $0.path), 0)
+        }))
+        try assertNothingLeft(bundle)
         // Another backup, undamaged.
         let other = root.appendingPathComponent("other")
         try export(bundle, to: other)
         try put("nvram.bin", random(501), in: bundle)
         assertFails(bundle, "read back", hooks: .init(beforeCheck: { try Data(contentsOf: other).write(to: $0) }))
         try assertNothingLeft(bundle)
+    }
+
+    /// What the check reads comes from the disk: nothing of the file is left in memory. Only APFS lets go of it.
+    func testCheckReadsFromTheDisk() throws {
+        let bundle = try makeVM()
+        try export(bundle, hooks: .init(beforeCheck: { url in
+            let fd = open(url.path, O_RDONLY)
+            defer { close(fd) }
+            let size = Int(lseek(fd, 0, SEEK_END)), page = Int(getpagesize())
+            let map = try XCTUnwrap(mmap(nil, size, PROT_READ, MAP_SHARED, fd, 0))
+            guard map != MAP_FAILED else { return XCTFail("mmap") }
+            defer { munmap(map, size) }
+            var pages = [CChar](repeating: 0, count: (size + page - 1) / page)
+            XCTAssertEqual(mincore(map, size, &pages), 0)
+            XCTAssertGreaterThan(pages.count, 100)
+            XCTAssertEqual(pages.filter { Int32($0) & MINCORE_INCORE != 0 }.count, 0)
+        }))
     }
 
     // MARK: Failures
@@ -427,7 +451,10 @@ final class BackupExportTests: XCTestCase {
         cancelled.cancel()
         XCTAssertThrowsError(try export(bundle, cancellation: cancelled))
 
-        XCTAssertThrowsError(try export(bundle, password: "short")) { XCTAssertEqual($0 as? BackupError, .passwordTooShort) }
+        // Before anything is made.
+        XCTAssertThrowsError(try export(bundle, password: "short", hooks: .init(beforeClones: { XCTFail("cloned") }))) {
+            XCTAssertEqual($0 as? BackupError, .passwordTooShort)
+        }
         // A file that can't be cloned, after others were.
         chmod(bundle.resolve("guest-account.secret").path, 0)
         XCTAssertThrowsError(try export(bundle))
@@ -485,6 +512,17 @@ final class BackupExportTests: XCTestCase {
         }
         try fm.removeItem(at: url)
 
+        // Zeros that are left out take time to read, and the disk may fill up meanwhile.
+        try put("zeros.img", Data(count: 80 << 20), in: bundle)
+        try bundle.updateConfig { $0.disks = [.init(path: "zeros.img")] }
+        asked = 0
+        assertNoSpace(5 * gigabyte + 80 << 20...5 * gigabyte + 81 << 20, hooks: .init(freeSpace: { _ in
+            asked += 1
+            return asked < 30 ? 100 * gigabyte : 5 * gigabyte
+        }))
+        try assertNothingLeft(bundle)
+        try bundle.updateConfig { $0.disks = [.init(path: "disk.img")] }
+
         // The disk is full although it said otherwise.
         try put("big.img", random(50 << 20), in: bundle)
         try bundle.updateConfig { $0.disks.append(.init(path: "big.img")) }
@@ -532,8 +570,20 @@ final class BackupExportTests: XCTestCase {
         let named = library.appendingPathComponent(".vitrine-export-notes")
         try fm.createDirectory(at: named, withIntermediateDirectories: true)
 
+        // Not locked yet: its export has just begun, or died an hour ago.
+        func unnamed(age: Int) throws -> URL {
+            let url = library.appendingPathComponent(".vitrine-new-export-\(UUID())")
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            var times = [timeval(tv_sec: time(nil) - age, tv_usec: 0), timeval(tv_sec: time(nil) - age, tv_usec: 0)]
+            XCTAssertEqual(utimes(url.path, &times), 0)
+            return url
+        }
+        let new = try unnamed(age: 3000), old = try unnamed(age: 4000)
+
         VMBackup.removeLeftovers(in: library)
-        XCTAssertEqual(try names(library), [used, link, file, named, bundle.url].map(\.lastPathComponent).sorted())
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try names(library), [used, link, file, named, new, bundle.url].map(\.lastPathComponent).sorted())
+        try fm.removeItem(at: new)
         XCTAssertFalse(fm.fileExists(atPath: unlocked.path))
         XCTAssertEqual(try names(outside), ["keep"])
         XCTAssertTrue(fm.fileExists(atPath: used.appendingPathComponent("files/disk.img").path))
@@ -549,5 +599,66 @@ final class BackupExportTests: XCTestCase {
         }
         XCTAssertEqual(try names(folder), ["second", "work.vitrinebackup"])
         XCTAssertEqual(try names(library), [link, file, named, bundle.url].map(\.lastPathComponent).sorted())
+    }
+
+    /// Another process looks for leftovers whenever this one is about to lock something new.
+    func testNewFilesAreNotLeftovers() throws {
+        let bundle = try makeVM()
+        var asked = 0
+        let hooks = VMBackup.Hooks(lock: { [library, folder, fm] fd in
+            asked += 1
+            VMBackup.removeLeftovers(in: library!)
+            // First the clones, then the file beside the destination: that one is gone before it is locked.
+            if asked == 2 {
+                for name in (try? fm.contentsOfDirectory(atPath: folder!.path)) ?? [] { unlink(folder!.appendingPathComponent(name).path) }
+            }
+            return flock(fd, LOCK_EX | LOCK_NB)
+        })
+        try export(bundle, hooks: hooks) { if $0.stage == .writing { XCTAssertFalse(bundle.isLocked) } }
+        XCTAssertEqual(asked, 3)
+        try assertNothingLeft(bundle, expected: ["work.vitrinebackup"])
+        XCTAssertNoThrow(try unpack())
+    }
+
+    func testLeftoversBesideTheDestination() throws {
+        let bundle = try makeVM()
+        let id = UUID().uuidString, outside = root.appendingPathComponent("outside")
+        try Data("keep".utf8).write(to: outside)
+        func make(_ name: String) throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            try Data("unfinished".utf8).write(to: url)
+            return url
+        }
+        let free = try [make(".work.vitrinebackup.partial-\(id)"), make(".another.partial-\(UUID())")]
+        let used = try make(".used.partial-\(UUID())")
+        let lock = open(used.path, O_RDWR)
+        defer { close(lock) }
+        XCTAssertEqual(flock(lock, LOCK_EX | LOCK_NB), 0)
+        var kept = [used]
+        for name in ["work.partial-\(id)", ".partial-\(id)", ".work.partial-\(id.lowercased())", ".work.partial-\(id)x", ".work.partial-1", ".work.\(id)"] {
+            kept.append(try make(name))
+        }
+        kept.append(folder.appendingPathComponent(".link.partial-\(UUID())"))
+        try fm.createSymbolicLink(at: kept.last!, withDestinationURL: outside)
+        kept.append(folder.appendingPathComponent(".folder.partial-\(UUID())"))
+        try fm.createDirectory(at: kept.last!, withIntermediateDirectories: false)
+
+        // Where files can't be locked, one in use can't be told from one that isn't.
+        let noLocks = VMBackup.Hooks(lock: { _ in errno = ENOTSUP; return -1 })
+        try export(bundle, hooks: noLocks) { if $0.stage == .writing, $0.fraction < 1 { XCTAssertTrue(bundle.isLocked) } }
+        XCTAssertEqual(try names(folder), (kept + free + [backup]).map(\.lastPathComponent).sorted())
+        XCTAssertEqual(try names(library), ["work.vitrinevm"])
+        XCTAssertNoThrow(try unpack())
+
+        try fm.removeItem(at: backup)
+        // Another export meanwhile leaves this one's file alone.
+        var second = false
+        try export(bundle) { step in
+            guard step.stage == .checking, !second else { return }
+            second = true
+            try self.export(bundle, to: self.folder.appendingPathComponent("second"))
+        }
+        XCTAssertEqual(try names(folder), (kept + [backup, folder.appendingPathComponent("second")]).map(\.lastPathComponent).sorted())
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "keep")
     }
 }

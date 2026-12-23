@@ -114,6 +114,11 @@ public struct VMBundle: Sendable, Hashable {
         do { data = try Data(contentsOf: configURL) } catch {
             throw VitrineError.fileNotFound(configURL.path)
         }
+        return try config(from: data)
+    }
+
+    /// The config in `data`, the contents of a config.json.
+    func config(from data: Data) throws -> VMConfig {
         let config: VMConfig
         do { config = try JSONDecoder().decode(VMConfig.self, from: data) } catch {
             throw VitrineError.invalidConfig("\(Self.describe(error)) in \(configURL.path)")
