@@ -110,6 +110,14 @@ public enum DiskImage {
         return UInt64(values?.totalFileAllocatedSize ?? 0)
     }
 
+    /// What can still be written to the volume of `folder`; nil when it doesn't say.
+    public static func freeSpace(on folder: URL) -> UInt64? {
+        var info = statfs()
+        // Some network shares have no sizes at all.
+        guard statfs(folder.path, &info) == 0, info.f_blocks > 0 else { return nil }
+        return UInt64(info.f_bavail) * UInt64(info.f_bsize)
+    }
+
     /// True when a raw disk has no partition table yet (no MBR/protective-MBR signature).
     public static func isBlank(_ url: URL) -> Bool {
         guard let h = try? FileHandle(forReadingFrom: url) else { return false }

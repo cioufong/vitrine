@@ -15,6 +15,11 @@ public enum Qcow2Image {
         return Array(start) == magic
     }
 
+    /// The size of the disk in the image, and so the most `convert` can write.
+    public static func virtualSize(of url: URL) throws -> UInt64 {
+        try Header(Input(url)).size
+    }
+
     /// Writes the disk in `source` to a new sparse raw file of exactly the disk's size.
     /// `destination` must not exist; it is removed again on failure or when the task is cancelled.
     public static func convert(_ source: URL, toRaw destination: URL, progress: ((Double) -> Void)? = nil) throws {

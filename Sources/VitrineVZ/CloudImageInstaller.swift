@@ -24,8 +24,19 @@ public enum CloudImageInstaller {
         /// on every use, cached copy included: a "latest" image changes under the same URL.
         public var checksums: URL
         public var checksum: Checksum
+        /// Groups of the account, among them the administrators'.
+        public var groups = ["sudo", "adm", "audio", "video", "input"]
         public var desktopPackages: [String]
+        /// Commands that install `$packages` (`desktopPackages`). They become a script in the guest, which
+        /// the user can run again when the first boot had no network. Empty: cloud-init installs the
+        /// packages (Debian).
+        public var desktopInstall: [String] = []
         public var displayManagerSetup: [String]
+        /// The X11 session to log in to, as in /usr/share/xsessions.
+        public var session = "xfce"
+        /// Xfce's text size for a Retina display, where everything is drawn at 2× already: 96 is the normal
+        /// size. Debian keeps the 192 it has always been installed with.
+        public var retinaTextDPI = 96
     }
 
     public static let debian13 = Distro(
@@ -35,9 +46,39 @@ public enum CloudImageInstaller {
         checksums: URL(string: "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS")!,
         checksum: .sha512,
         desktopPackages: ["task-xfce-desktop", "lightdm", "spice-vdagent", "xserver-xorg-video-fbdev", "fonts-noto-cjk"],
+        displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"],
+        retinaTextDPI: 192)
+
+    public static let ubuntu2604 = Distro(
+        id: "ubuntu-26.04", name: "Ubuntu 26.04 LTS (Xfce)",
+        url: URL(string: "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-arm64.img")!,
+        checksums: URL(string: "https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS")!,
+        checksum: .sha256,
+        desktopPackages: ["xubuntu-desktop-minimal", "lightdm", "xorg", "spice-vdagent", "fonts-noto-cjk"],
+        desktopInstall: [
+            "export DEBIAN_FRONTEND=noninteractive",
+            "dpkg --configure -a", // after an install that was cut short
+            "apt-get -o DPkg::Lock::Timeout=600 update",
+            "apt-get -o DPkg::Lock::Timeout=600 -y install $packages",
+            // The server image's network belongs to systemd-networkd, so the desktop would show none.
+            "printf 'network:\\n  version: 2\\n  renderer: NetworkManager\\n' > /etc/netplan/90-vitrine.yaml",
+            "chmod 600 /etc/netplan/90-vitrine.yaml",
+            "netplan apply || true",
+        ],
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"])
 
-    public static let all = [debian13]
+    public static let fedora45 = Distro(
+        id: "fedora-45", name: "Fedora 45 (Xfce)",
+        url: URL(string: "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2")!,
+        checksums: URL(string: "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-45-1.4-aarch64-CHECKSUM")!,
+        checksum: .sha256,
+        groups: ["wheel", "adm", "audio", "video", "input"],
+        desktopPackages: ["@xfce-desktop", "@base-x", "lightdm", "spice-vdagent", "google-noto-sans-cjk-vf-fonts"],
+        // Without the first-run wizard, crash reports and reminders to update, which the group brings along.
+        desktopInstall: ["dnf -y --exclude=initial-setup-gui,abrt-desktop,dnfdragora-updater install $packages"],
+        displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable --force lightdm"])
+
+    public static let all = [debian13, ubuntu2604, fedora45]
 
     public struct Options {
         public var name: String
@@ -59,6 +100,7 @@ public enum CloudImageInstaller {
 
     @discardableResult
     public static func create(_ o: Options, progress: @escaping @Sendable (Phase) -> Void = { _ in }) async throws -> VMBundle {
+        try validateAccount(o)
         let archive = try await verifiedDownload(o.distro) { progress(.downloading($0)) }
         var config = VMConfig(name: o.name, guestOS: .linux, cpuCount: o.cpuCount, memoryMiB: o.memoryMiB)
         config.boot = .efi
@@ -81,9 +123,25 @@ public enum CloudImageInstaller {
         }
     }
 
-    static func extractDisk(archive: URL, member: String?, to dest: URL) async throws {
+    /// Linux can't have these accounts: useradd would refuse them on the first boot, where nobody sees it,
+    /// and leave a VM without any account.
+    static func validateAccount(_ o: Options) throws {
+        guard o.username.range(of: #"^[A-Za-z_][A-Za-z0-9_.-]{0,31}\z"#, options: .regularExpression) != nil, o.username != "root" else {
+            throw VitrineError.invalidConfig("the account name \(o.username.debugDescription) can't be used in Linux; use letters without accents, digits, '-', '_' and '.' (up to 32, starting with a letter or '_', not \"root\")")
+        }
+        guard !o.fullName.contains(":"), o.fullName.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw VitrineError.invalidConfig("the full name can't contain ':' or line breaks in Linux")
+        }
+    }
+
+    static func extractDisk(archive: URL, member: String?, to dest: URL,
+                            freeSpace: (URL) -> UInt64? = DiskImage.freeSpace) async throws {
         guard let member else {
-            try DiskImage.clone(archive, to: dest)
+            if Qcow2Image.isQcow2(archive) {
+                try await convert(archive, to: dest, freeSpace: freeSpace)
+            } else {
+                try DiskImage.clone(archive, to: dest)
+            }
             return
         }
         let dir = dest.deletingLastPathComponent().appendingPathComponent(".extract-\(UUID().uuidString)")
@@ -99,6 +157,23 @@ public enum CloudImageInstaller {
         try FileManager.default.moveItem(at: dir.appendingPathComponent(member), to: dest)
     }
 
+    private static func convert(_ image: URL, to dest: URL, freeSpace: (URL) -> UInt64?) async throws {
+        // The disk is sparse and takes less, but how much less shows only while it is written.
+        let needed = try Qcow2Image.virtualSize(of: image)
+        if let free = freeSpace(dest.deletingLastPathComponent()), free < needed {
+            throw VitrineError.io("not enough space for the VM's disk: \(formatBytes(needed)) must be free, \(formatBytes(free)) are. The desktop needs some more later")
+        }
+        let work = Task.detached { try Qcow2Image.convert(image, toRaw: dest) }
+        do {
+            // A detached task doesn't hear of this one's cancellation by itself.
+            try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+        } catch {
+            // Cancelled is cancelled, also when the half-written disk couldn't be removed: the bundle goes next.
+            try Task.checkCancellation()
+            throw error
+        }
+    }
+
     /// cloud-init user-data (YAML). Values are JSON-encoded, which is valid YAML, to avoid quoting bugs.
     public static func userData(_ o: Options, hostname: String) -> String {
         func q(_ s: String) -> String {
@@ -106,30 +181,32 @@ public enum CloudImageInstaller {
         }
         var packages = ["openssh-server", "curl", "ca-certificates"]
         var runcmd: [String] = []
+        var files = ""
+        // Shared folders: mount the "vitrine" virtiofs tag at boot (nofail so a VM without shares still boots).
+        let mountShares = "mkdir -p /mnt/vitrine && grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab && mount -a || true"
         if o.desktop {
-            packages += o.distro.desktopPackages
-            runcmd += o.distro.displayManagerSetup
-            // Autologin into an X11 session (the Linux agent needs X11).
-            runcmd.append("mkdir -p /etc/lightdm/lightdm.conf.d && printf '[Seat:*]\\nautologin-user=\(o.username)\\nautologin-session=xfce\\n' > /etc/lightdm/lightdm.conf.d/50-vitrine.conf")
-            runcmd.append("groupadd -f autologin && usermod -aG autologin \(o.username)")
-            if o.display.pixelsPerInch >= 200 {
-                // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2).
-                runcmd.append("mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml && printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"192\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml && chown -R \(o.username): /home/\(o.username)/.config")
-            }
             // The user's systemd instance started (first SSH login) before apt installed
             // dbus-user-session, so it has no session bus; Xfce would come up without one.
-            runcmd.append("systemctl try-restart user@$(id -u \(o.username)).service || true")
-            runcmd.append("systemctl restart lightdm || true")
+            let startDesktop = ["systemctl try-restart user@$(id -u \(o.username)).service || true",
+                                "systemctl restart lightdm || true"]
+            if o.distro.desktopInstall.isEmpty {
+                packages += o.distro.desktopPackages
+                runcmd = o.distro.displayManagerSetup + desktopSettings(o) + startDesktop + [mountShares]
+            } else {
+                // The packages last: the rest is in place even when the mirror can't be reached.
+                files = desktopInstallFiles(o.distro, then: startDesktop, quote: q)
+                runcmd = desktopSettings(o) + [shutDownOnPowerButton(o), mountShares, desktopInstallCommand]
+            }
+        } else {
+            runcmd = [mountShares]
         }
-        // Shared folders: mount the "vitrine" virtiofs tag at boot (nofail so a VM without shares still boots).
-        runcmd.append("mkdir -p /mnt/vitrine && grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab && mount -a || true")
         return """
         #cloud-config
         hostname: \(q(hostname))
         users:
           - name: \(q(o.username))
             gecos: \(q(o.fullName))
-            groups: [sudo, adm, audio, video, input]
+            groups: [\(o.distro.groups.joined(separator: ", "))]
             shell: /bin/bash
             sudo: "ALL=(ALL) NOPASSWD:ALL"
             lock_passwd: false
@@ -138,11 +215,80 @@ public enum CloudImageInstaller {
         package_update: true
         packages: [\(packages.map(q).joined(separator: ", "))]
         growpart: {mode: auto, devices: ["/"]}
-        runcmd:
+        \(files)runcmd:
         \(runcmd.map { "  - \(q($0))" }.joined(separator: "\n"))
         final_message: "vitrine: cloud-init finished"
 
         """
+    }
+
+    /// Automatic login and the size of everything on a Retina display.
+    private static func desktopSettings(_ o: Options) -> [String] {
+        // Autologin into an X11 session (the Linux agent needs X11).
+        var commands = [
+            "mkdir -p /etc/lightdm/lightdm.conf.d && printf '[Seat:*]\\nautologin-user=\(o.username)\\nautologin-session=\(o.distro.session)\\n' > /etc/lightdm/lightdm.conf.d/50-vitrine.conf",
+            "groupadd -f autologin && usermod -aG autologin \(o.username)",
+        ]
+        if o.display.pixelsPerInch >= 200 {
+            // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2).
+            commands.append("mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml && printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"\(o.distro.retinaTextDPI)\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml && chown -R \(o.username): /home/\(o.username)/.config")
+        }
+        return commands
+    }
+
+    /// Stopping a VM presses its power button. Xfce would ask what to do, where nobody may see it, and
+    /// Vitrine would cut the power after half a minute.
+    private static func shutDownOnPowerButton(_ o: Options) -> String {
+        let folder = "/home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml"
+        let lines = [
+            #"<?xml version="1.0" encoding="UTF-8"?>"#,
+            #"<channel name="xfce4-power-manager" version="1.0">"#,
+            #"  <property name="xfce4-power-manager" type="empty"><property name="power-button-action" type="uint" value="4"/></property>"#,
+            "</channel>",
+        ]
+        let quoted = lines.map { "'\($0)'" }.joined(separator: " ")
+        return "mkdir -p \(folder) && printf '%s\\n' \(quoted) > \(folder)/xfce4-power-manager.xml && chown -R \(o.username): /home/\(o.username)/.config"
+    }
+
+    static let desktopInstaller = "/usr/local/sbin/vitrine-install-desktop"
+
+    /// cloud-init's messages push the login prompt off the screen. After a failure it is shown again, with
+    /// the note above it, unless somebody has started to log in.
+    private static let desktopInstallCommand = desktopInstaller
+        + " || { systemd-run --no-block sh -c 'sleep 10; pgrep -t tty1 agetty && systemctl restart getty@tty1'; exit 1; }"
+
+    /// cloud-init's `write_files` for a desktop the guest installs itself: the script, and a note on the
+    /// text console and at login that stays until the script got to its end.
+    private static func desktopInstallFiles(_ distro: Distro, then start: [String], quote: (String) -> String) -> String {
+        let log = "/var/log/vitrine-install-desktop.log"
+        let notes = ["/etc/issue.d/50-vitrine.issue", "/etc/profile.d/vitrine-install-desktop.sh"]
+        var script = [
+            "#!/bin/bash",
+            "# Installs the desktop. Vitrine runs this on the first boot; run it again if that was cut short.",
+            "[ $(id -u) = 0 ] || exec sudo \(desktopInstaller)",
+            "exec > >(tee -a \(log)) 2>&1",
+            "set -ex",
+        ]
+        script.append("packages='\(distro.desktopPackages.joined(separator: " "))'")
+        script += distro.desktopInstall
+        script += distro.displayManagerSetup
+        script.append("rm -f " + notes.joined(separator: " "))
+        script += start
+        let text = [
+            "The desktop is not installed yet. The first start does it and takes some minutes.",
+            "If it does not appear, check the network and run: sudo vitrine-install-desktop",
+            "What went wrong is in \(log)",
+        ]
+        let files = [
+            (desktopInstaller, "0755", script.joined(separator: "\n") + "\n"),
+            (notes[0], "0644", text.joined(separator: "\n") + "\n\n"),
+            (notes[1], "0644", text.map { "echo '\($0)'\n" }.joined()),
+        ]
+        var yaml = "write_files:\n"
+        for (path, mode, content) in files {
+            yaml += "  - path: \(path)\n    permissions: \"\(mode)\"\n    content: \(quote(content))\n"
+        }
+        return yaml
     }
 
     // MARK: Image integrity
