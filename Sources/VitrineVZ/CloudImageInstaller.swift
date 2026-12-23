@@ -27,16 +27,29 @@ public enum CloudImageInstaller {
         /// Groups of the account, among them the administrators'.
         public var groups = ["sudo", "adm", "audio", "video", "input"]
         public var desktopPackages: [String]
-        /// Commands that install `$packages` (`desktopPackages`). They become a script in the guest, which
-        /// the user can run again when the first boot had no network. Empty: cloud-init installs the
-        /// packages (Debian).
-        public var desktopInstall: [String] = []
+        public var desktopInstall = DesktopInstall.cloudInit
         public var displayManagerSetup: [String]
         /// The X11 session to log in to, as in /usr/share/xsessions.
         public var session = "xfce"
         /// Xfce's text size for a Retina display, where everything is drawn at 2× already: 96 is the normal
         /// size. Debian keeps the 192 it has always been installed with.
         public var retinaTextDPI = 96
+        /// Whether Xfce is told to shut down when Vitrine presses the power button. Debian's never was.
+        public var powerButtonShutsDown = true
+        /// Whether sudo takes a user name in capitals for an alias, which leaves that user without rights.
+        public var sudoReadsCapitalsAsAlias = false
+        /// Users and groups of the image and the desktop, separated by spaces. An account can't have their
+        /// names: useradd or the desktop's packages would fail.
+        public var systemNames: String
+    }
+
+    /// Who installs `desktopPackages`.
+    public enum DesktopInstall: Sendable, Hashable {
+        /// cloud-init, once.
+        case cloudInit
+        /// A script in the guest with these commands, which install `$packages`. The user can run it again
+        /// when the first boot had no network or was cut short.
+        case script([String])
     }
 
     public static let debian13 = Distro(
@@ -47,7 +60,13 @@ public enum CloudImageInstaller {
         checksum: .sha512,
         desktopPackages: ["task-xfce-desktop", "lightdm", "spice-vdagent", "xserver-xorg-video-fbdev", "fonts-noto-cjk"],
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"],
-        retinaTextDPI: 192)
+        retinaTextDPI: 192, powerButtonShutsDown: false,
+        systemNames: """
+            root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc _apt nobody systemd-network \
+            systemd-timesync dhcpcd uuidd messagebus tcpdump systemd-resolve sshd polkitd adm tty disk kmem dialout fax voice \
+            cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users nogroup systemd-journal \
+            input sgx clock kvm render _ssh lightdm
+            """)
 
     public static let ubuntu2604 = Distro(
         id: "ubuntu-26.04", name: "Ubuntu 26.04 LTS (Xfce)",
@@ -55,13 +74,14 @@ public enum CloudImageInstaller {
         checksums: URL(string: "https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS")!,
         checksum: .sha256,
         desktopPackages: ["xubuntu-desktop-minimal", "lightdm", "xorg", "spice-vdagent", "fonts-noto-cjk"],
-        desktopInstall: [
+        desktopInstall: .script([
             "export DEBIAN_FRONTEND=noninteractive",
             "apt() { apt-get -o DPkg::Lock::Timeout=600 -y \"$@\"; }",
             // After an install that was cut short: a package that was just being unpacked can't be
             // configured, only installed again, and apt does that only when told which.
             "dpkg --configure -a || true",
-            "apt update",
+            // apt doesn't wait for the lock of the package lists, which the daily update may hold.
+            "for try in {1..60}; do apt update && break; sleep 5; done",
             "broken=$(dpkg-query -W -f '${db:Status-Eflag} ${Package}\\n' | sed -n 's/^reinstreq //p')",
             "[ -z \"$broken\" ] || apt --fix-broken --reinstall install $broken",
             "apt --fix-broken install $packages",
@@ -69,8 +89,15 @@ public enum CloudImageInstaller {
             "printf 'network:\\n  version: 2\\n  renderer: NetworkManager\\n' > /etc/netplan/90-vitrine.yaml",
             "chmod 600 /etc/netplan/90-vitrine.yaml",
             "netplan apply || true",
-        ],
-        displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"])
+        ]),
+        displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable lightdm"],
+        sudoReadsCapitalsAsAlias: true,
+        systemNames: """
+            root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc _apt nobody systemd-network \
+            dhcpcd messagebus syslog systemd-resolve _chrony uuidd sshd tcpdump landscape fwupd-refresh polkitd adm tty disk \
+            kmem dialout fax voice cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users \
+            nogroup systemd-journal crontab input sgx clock kvm render lxd _ssh rdma admin netdev lightdm
+            """)
 
     public static let fedora45 = Distro(
         id: "fedora-45", name: "Fedora 45 (Xfce)",
@@ -79,7 +106,7 @@ public enum CloudImageInstaller {
         checksum: .sha256,
         groups: ["wheel", "adm", "audio", "video", "input"],
         desktopPackages: ["@xfce-desktop", "@base-x", "lightdm", "spice-vdagent", "google-noto-sans-cjk-vf-fonts"],
-        desktopInstall: [
+        desktopInstall: .script([
             // After an install that was cut short: rpm counts packages as installed whose files never got to
             // the disk. So what came after this script did is installed again (on the first run, nothing).
             "since=$(stat -c %Y \(desktopInstaller))",
@@ -89,8 +116,14 @@ public enum CloudImageInstaller {
             "[ -z \"$recent\" ] || dnf -y reinstall --skip-unavailable $recent",
             // Without the first-run wizard, crash reports and reminders to update, which the group brings along.
             "dnf -y --exclude=initial-setup-gui,abrt-desktop,dnfdragora-updater install $packages",
-        ],
-        displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable --force lightdm"])
+        ]),
+        displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable --force lightdm"],
+        systemNames: """
+            root bin daemon adm lp sync shutdown halt mail operator games ftp nobody dbus tss systemd-oom systemd-coredump \
+            systemd-timesync systemd-network systemd-resolve unbound sssd dhcpcd sshd chrony sys tty disk mem kmem wheel cdrom \
+            man dialout floppy utmp tape kvm video lock audio users clock input render sgx empower systemd-journal printadmin polkitd rtkit \
+            openvpn nm-openvpn nm-openconnect pcscd wsdd geoclue pipewire usbmuxd rdma dip utempter lightdm
+            """)
 
     public static let all = [debian13, ubuntu2604, fedora45]
 
@@ -140,11 +173,34 @@ public enum CloudImageInstaller {
     /// Linux can't have these accounts: useradd would refuse them on the first boot, where nobody sees it,
     /// and leave a VM without any account.
     static func validateAccount(_ o: Options) throws {
-        guard o.username.range(of: #"^[A-Za-z_][A-Za-z0-9_.-]{0,31}\z"#, options: .regularExpression) != nil, o.username != "root" else {
-            throw VitrineError.invalidConfig("the account name \(o.username.debugDescription) can't be used in Linux; use letters without accents, digits, '-', '_' and '.' (up to 32, starting with a letter or '_', not \"root\")")
+        let name = o.username
+        let shown = "the account name \(name.debugDescription)"
+        let allowed = name.range(of: #"^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,31}\z"#, options: .regularExpression) != nil
+        // Only digits would be taken for a user's number.
+        let number = name.range(of: #"^[0-9]+\z"#, options: .regularExpression) != nil
+        guard allowed, !number, name != ".", name != ".." else {
+            throw VitrineError.invalidConfig("\(shown) can't be used in Linux; use letters without accents, digits, '-', '_' and '.' (up to 32, not starting with '-' and not only digits)")
         }
-        guard !o.fullName.contains(":"), o.fullName.rangeOfCharacter(from: .controlCharacters) == nil else {
-            throw VitrineError.invalidConfig("the full name can't contain ':' or line breaks in Linux")
+        // "ALL" in sudo's settings is everybody.
+        let taken = Set(o.distro.systemNames.split(separator: " ").map(String.init)).union(["ALL"])
+        guard !taken.contains(name) else {
+            throw VitrineError.invalidConfig("\(shown) can't be used: \(o.distro.name) has a user or group of that name itself")
+        }
+        let capitals = name.range(of: #"^[A-Z][A-Z0-9_]*\z"#, options: .regularExpression) != nil
+        guard !(capitals && o.distro.sudoReadsCapitalsAsAlias) else {
+            throw VitrineError.invalidConfig("\(shown) can't be used: in \(o.distro.name) a name only in capitals can't become an administrator; add a small letter")
+        }
+        guard !o.fullName.unicodeScalars.contains(where: isRefusedInFullName) else {
+            throw VitrineError.invalidConfig("the full name can't contain ':', line breaks or other control characters in Linux")
+        }
+    }
+
+    /// ':' separates the fields of /etc/passwd; the rest are line breaks and what YAML can't hold. Format
+    /// characters (joiners, direction marks) are part of names in some scripts and stay.
+    private static func isRefusedInFullName(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar {
+        case ":", "\u{2028}", "\u{2029}", "\u{FFFE}", "\u{FFFF}": return true
+        default: return scalar.properties.generalCategory == .control
         }
     }
 
@@ -188,8 +244,8 @@ public enum CloudImageInstaller {
         }
     }
 
-    /// cloud-init user-data (YAML). Values are JSON-encoded, which is valid YAML, to avoid quoting bugs.
-    public static func userData(_ o: Options, hostname: String) -> String {
+    /// cloud-init user-data (YAML) for an account that passed `validateAccount`. Values are JSON-encoded, which is valid YAML, to avoid quoting bugs.
+    static func userData(_ o: Options, hostname: String) -> String {
         func q(_ s: String) -> String {
             String(data: try! JSONEncoder().encode(s), encoding: .utf8)!
         }
@@ -199,17 +255,22 @@ public enum CloudImageInstaller {
         // Shared folders: mount the "vitrine" virtiofs tag at boot (nofail so a VM without shares still boots).
         let mountShares = "mkdir -p /mnt/vitrine && grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab && mount -a || true"
         if o.desktop {
+            var settings: [String] = desktopSettings(o)
+            if o.distro.powerButtonShutsDown { settings.append(shutDownOnPowerButton(o)) }
             // The user's systemd instance started (first SSH login) before apt installed
             // dbus-user-session, so it has no session bus; Xfce would come up without one.
-            let startDesktop = ["systemctl try-restart user@$(id -u \(o.username)).service || true",
-                                "systemctl restart lightdm || true"]
-            if o.distro.desktopInstall.isEmpty {
+            let restartUser = "systemctl try-restart user@$(id -u \(o.username)).service || true"
+            switch o.distro.desktopInstall {
+            case .cloudInit:
                 packages += o.distro.desktopPackages
-                runcmd = o.distro.displayManagerSetup + desktopSettings(o) + startDesktop + [mountShares]
-            } else {
+                runcmd = o.distro.displayManagerSetup
+                runcmd += settings
+                runcmd += [restartUser, "systemctl restart lightdm || true", mountShares]
+            case .script(let commands):
                 // The packages last: the rest is in place even when the mirror can't be reached.
-                files = desktopInstallFiles(o.distro, then: startDesktop, quote: q)
-                runcmd = desktopSettings(o) + [shutDownOnPowerButton(o), mountShares, desktopInstallCommand]
+                files = desktopInstallFiles(o.distro, commands, restartUser: restartUser, quote: q)
+                runcmd = settings
+                runcmd += [mountShares, desktopInstallCommand]
             }
         } else {
             runcmd = [mountShares]
@@ -265,43 +326,91 @@ public enum CloudImageInstaller {
     }
 
     static let desktopInstaller = "/usr/local/sbin/vitrine-install-desktop"
+    private static let desktopLog = "/var/log/vitrine-install-desktop.log"
+    /// Held while the script runs.
+    private static let desktopLock = "/run/vitrine-install-desktop.lock"
+    /// The note on the text console. As long as it is there the desktop isn't complete.
+    private static let desktopMarker = "/etc/issue.d/50-vitrine.issue"
+    private static let desktopLoginNote = "/etc/profile.d/vitrine-install-desktop.sh"
 
     /// cloud-init's messages push the login prompt off the screen. After a failure it is shown again, with
-    /// the note above it, unless somebody has started to log in.
-    private static let desktopInstallCommand = desktopInstaller
-        + " || { systemd-run --no-block sh -c 'sleep 10; pgrep -t tty1 agetty && systemctl restart getty@tty1'; exit 1; }"
+    /// the note above it, unless somebody has started to log in. It is no failure when the user was
+    /// quicker and the script runs already.
+    private static let desktopInstallCommand: String = {
+        let showPrompt = "sleep 10; pgrep -t tty1 agetty && systemctl restart getty@tty1; true"
+        return "\(desktopInstaller) || [ $? = \(desktopInstallRuns) ] || { systemd-run --no-block sh -c '\(showPrompt)'; exit 1; }"
+    }()
+    /// The script's exit status when it is running already.
+    private static let desktopInstallRuns = 75
 
-    /// cloud-init's `write_files` for a desktop the guest installs itself: the script, and a note on the
-    /// text console and at login that stays until the script got to its end.
-    private static func desktopInstallFiles(_ distro: Distro, then start: [String], quote: (String) -> String) -> String {
-        let log = "/var/log/vitrine-install-desktop.log"
-        let notes = ["/etc/issue.d/50-vitrine.issue", "/etc/profile.d/vitrine-install-desktop.sh"]
-        var script = [
+    /// Installs the desktop in the guest. Does nothing when that is done or going on: it would end the
+    /// session, reinstall packages and restart the network of a VM in use.
+    private static func desktopInstallScript(_ distro: Distro, _ commands: [String], restartUser: String) -> String {
+        let packages: String = distro.desktopPackages.joined(separator: " ")
+        var script: [String] = [
             "#!/bin/bash",
             "# Installs the desktop. Vitrine runs this on the first boot; run it again if that was cut short.",
             "[ $(id -u) = 0 ] || exec sudo \(desktopInstaller)",
-            "exec > >(tee -a \(log)) 2>&1",
+            "exec 9> \(desktopLock)",
+            // A second to spare: the note at login looks at the lock too.
+            "flock -w 1 9 || { echo 'The desktop is being installed already; see \(desktopLog)' >&2; exit \(desktopInstallRuns); }",
+            "[ -e \(desktopMarker) ] || { echo 'The desktop is installed already.'; exit 0; }",
+            "install_desktop() {",
+            "exec > >(tee -a \(desktopLog)) 2>&1",
             "set -ex",
+            // Then this may be running in a window of the desktop.
+            "in_use=$(systemctl is-active lightdm || true)",
+            "packages='\(packages)'",
         ]
-        script.append("packages='\(distro.desktopPackages.joined(separator: " "))'")
-        script += distro.desktopInstall
+        script += commands
         script += distro.displayManagerSetup
-        script.append("rm -f " + notes.joined(separator: " "))
-        script += start
-        let text = [
-            "The desktop is not installed yet. The first start does it and takes some minutes.",
-            "If it does not appear, check the network and run: sudo vitrine-install-desktop",
-            "What went wrong is in \(log)",
+        script += [
+            "if [ \"$in_use\" != active ]; then",
+            restartUser,
+            "systemctl reset-failed lightdm || true",
+            "systemctl restart lightdm || true",
+            "sleep 5", // it may give up only after some tries
+            "fi",
+            "systemctl is-active --quiet lightdm || { echo 'LightDM does not run; see: journalctl -u lightdm'; exit 1; }",
+            "sync", // the packages before the note that says they are missing
+            "rm -f \(desktopLoginNote) \(desktopMarker)",
+            "}",
+            // Without the lock: a program the packages start would hold it for good.
+            "install_desktop 9>&-",
         ]
-        let files = [
-            (desktopInstaller, "0755", script.joined(separator: "\n") + "\n"),
-            (notes[0], "0644", text.joined(separator: "\n") + "\n\n"),
-            (notes[1], "0644", text.map { "echo '\($0)'\n" }.joined()),
+        return script.joined(separator: "\n") + "\n"
+    }
+
+    /// cloud-init's `write_files` for a desktop the guest installs itself: the script, and a note on the
+    /// text console and at login that stays until the desktop runs.
+    private static func desktopInstallFiles(_ distro: Distro, _ commands: [String], restartUser: String, quote: (String) -> String) -> String {
+        let script: String = desktopInstallScript(distro, commands, restartUser: restartUser)
+        let missing = "The desktop is not installed yet."
+        let help = "If it does not appear, check the network and run: sudo vitrine-install-desktop"
+        let log = "What went wrong is in \(desktopLog)"
+        let console: [String] = [
+            missing + " The first start does that and takes some minutes; it may still be going on.",
+            help, log, "", "",
+        ]
+        let login: [String] = [
+            // cloud-final is the part of the first boot that ends with the script.
+            "if [ \"$(systemctl is-active cloud-final)\" = activating ] || { [ -e \(desktopLock) ] && ! flock -n \(desktopLock) true; }; then",
+            "echo 'The desktop is being installed; it takes some minutes. Progress is in \(desktopLog)'",
+            "else",
+            "echo '\(missing) Check the network and run: sudo vitrine-install-desktop'",
+            "echo '\(log)'",
+            "fi",
+            "",
         ]
         var yaml = "write_files:\n"
-        for (path, mode, content) in files {
-            yaml += "  - path: \(path)\n    permissions: \"\(mode)\"\n    content: \(quote(content))\n"
+        func add(_ path: String, _ mode: String, _ content: String) {
+            yaml += "  - path: \(path)\n"
+            yaml += "    permissions: \"\(mode)\"\n"
+            yaml += "    content: \(quote(content))\n"
         }
+        add(desktopInstaller, "0755", script)
+        add(desktopMarker, "0644", console.joined(separator: "\n"))
+        add(desktopLoginNote, "0644", login.joined(separator: "\n"))
         return yaml
     }
 
