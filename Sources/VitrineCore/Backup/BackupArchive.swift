@@ -186,14 +186,20 @@ public enum BackupArchive {
     public static func isEncrypted(_ url: URL) throws -> Bool {
         let fd = try openBackup(url)
         defer { close(fd) }
-        return try Container(fd).isEncrypted
+        return try isEncrypted(fd)
     }
+
+    static func isEncrypted(_ fd: Int32) throws -> Bool { try Container(fd).isEncrypted }
 
     /// The description alone, without reading the rest: it isn't checked against the checksum.
     /// A password for a backup that has none is ignored, here and in `read`.
     public static func readManifest(_ url: URL, password: String?) throws -> BackupManifest {
         let fd = try openBackup(url)
         defer { close(fd) }
+        return try readManifest(fd, password: password)
+    }
+
+    static func readManifest(_ fd: Int32, password: String?) throws -> BackupManifest {
         let layers = try Layers(readingFrom: fd, password: password)
         defer { layers.abandon() }
         return try layers.reading { try readManifest(layers).manifest }
@@ -713,7 +719,8 @@ public enum BackupArchive {
         }
     }
 
-    private static func openBackup(_ url: URL) throws -> Int32 {
+    /// The caller closes it.
+    static func openBackup(_ url: URL) throws -> Int32 {
         let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw errno == ENOENT ? VitrineError.fileNotFound(url.path) : systemError(errno, url.path) }
         var info = stat()

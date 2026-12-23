@@ -1,6 +1,6 @@
 import Foundation
 
-/// Exports a VM to one checked file. See docs/superpowers/specs/2026-12-23-vm-backup-export-design.md.
+/// Exports a VM to one checked file, and restores it (`VMBackup+Restore.swift`). See docs/superpowers/specs/2026-12-23-vm-backup-export-design.md.
 public enum VMBackup {
     public struct Progress: Equatable, Sendable {
         public enum Stage: Sendable { case preparing, writing, checking }
@@ -19,6 +19,11 @@ public enum VMBackup {
         var beforeCheck: (URL) throws -> Void = { _ in }
         /// `flock`, without waiting.
         var lock: (Int32) -> Int32 = { flock($0, LOCK_EX | LOCK_NB) }
+        /// Runs when a restored VM is complete but not on the disk yet, and still hidden.
+        var beforeFinish: (VMBundle) throws -> Void = { _ in }
+        var hostCPUs = ProcessInfo.processInfo.processorCount
+        var hostMemoryMiB = ProcessInfo.processInfo.physicalMemory / (1 << 20)
+        var supportsASIF = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 26, minorVersion: 0, patchVersion: 0))
     }
 
     /// Writes a backup of a VM that is shut down to `url`, which must not exist. Takes as long as reading

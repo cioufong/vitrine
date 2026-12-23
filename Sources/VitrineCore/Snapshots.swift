@@ -50,7 +50,7 @@ public struct SnapshotStore: Sendable {
     /// it saved with the SPICE clipboard port?).
     static let memoryFiles = ["state.vzvmsave", "state.qemusave", "state.usb", "state.spice", "usb-attachments.json"]
 
-    private static let persistentFiles = ["config.json", "aux-storage.bin", "hardware-model.bin",
+    static let persistentFiles = ["config.json", "aux-storage.bin", "hardware-model.bin",
         "machine-identifier.bin", "nvram.bin", "efivars.fd", "efivars.secureboot", "tpm"]
 
     /// Snapshot entries are canonical bundle-relative names, never filesystem aliases. In
@@ -393,6 +393,21 @@ public struct SnapshotStore: Sendable {
     }()
 }
 
+extension VMConfig {
+    /// For a copy of the VM under another name: its disk keeps announcing the host name it has, until
+    /// the guest changes it.
+    mutating func rename(to newName: String) {
+        guestHostname = dhcpHostname
+        name = newName
+    }
+
+    /// For a copy of a VM that still exists. The copy must not have its machine-identifier.bin either.
+    mutating func takeNewIdentity() {
+        id = UUID()
+        network.macAddress = randomMACAddress()
+    }
+}
+
 /// Full copy of a VM with a fresh identity. Disks are APFS clones.
 public enum VMCloner {
     public static func clone(_ source: VMBundle, to dest: URL, newName: String) throws -> VMBundle {
@@ -434,11 +449,8 @@ public enum VMCloner {
                 }
                 // machine-identifier.bin is intentionally not copied: the backend generates a new one,
                 // since two VMs with the same identifier must never run together.
-                // The cloned disk keeps announcing the source's host name until the guest changes it.
-                config.guestHostname = config.dhcpHostname
-                config.id = UUID()
-                config.name = newName
-                config.network.macAddress = randomMACAddress()
+                config.rename(to: newName)
+                config.takeNewIdentity()
                 try out.saveConfig(config)
             } catch {
                 try? fm.removeItem(at: dest)

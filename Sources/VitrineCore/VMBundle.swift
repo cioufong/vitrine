@@ -69,7 +69,14 @@ public struct VMBundle: Sendable, Hashable {
     /// Present while the VM is being created (files copied, macOS installing). Its creator holds
     /// the lock meanwhile; with nobody holding it, the creation was interrupted.
     public var installingMarkerURL: URL { url.appendingPathComponent(".installing") }
-    public var isInstalling: Bool { FileManager.default.fileExists(atPath: installingMarkerURL.path) }
+    /// So does a folder that has nothing yet but the lock: its creator died before writing the marker, or
+    /// `abandonCreation` after deleting it.
+    public var isInstalling: Bool {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: installingMarkerURL.path) { return true }
+        guard !fm.fileExists(atPath: configURL.path), let names = try? fm.contentsOfDirectory(atPath: url.path) else { return false }
+        return Set(names).isSubset(of: [lockURL.lastPathComponent, logURL.lastPathComponent])
+    }
 
     /// Whether the VM is suspended: a saved state from either backend is waiting to be resumed.
     public var hasSavedState: Bool {
@@ -184,7 +191,15 @@ public struct VMBundle: Sendable, Hashable {
 
     /// Deletes a bundle whose creation failed in this process (its creator still holds the lock).
     public func abandonCreation() {
-        try? FileManager.default.removeItemForcibly(at: url) // may hold files copied off read-only media
+        let fm = FileManager.default
+        fm.makeWritable(url) // may hold files copied off read-only media
+        // The marker last: if this is cut short or a file can't be deleted, the rest stays hidden.
+        do {
+            for name in try fm.contentsOfDirectory(atPath: url.path) where ![installingMarkerURL, lockURL].map(\.lastPathComponent).contains(name) {
+                try fm.removeItem(at: url.appendingPathComponent(name))
+            }
+            try fm.removeItem(at: url)
+        } catch {}
         releaseRunLock()
     }
 
@@ -285,7 +300,8 @@ public struct VMBundle: Sendable, Hashable {
             appendToLog("could not undo an interrupted snapshot restore: \(error.localizedDescription)")
         }
         if effectiveRole != .operation {
-            if isInstalling {
+            // The marker alone: a folder that is still empty has no settings to start with anyway.
+            if FileManager.default.fileExists(atPath: installingMarkerURL.path) {
                 close(fd)
                 throw VitrineError.backend("VM \(name) was never finished being created (its creation was interrupted); remove it and create it again")
             }
