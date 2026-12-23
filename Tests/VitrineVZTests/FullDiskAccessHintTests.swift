@@ -44,4 +44,13 @@ final class FullDiskAccessHintTests: XCTestCase {
         // Banner logic (Screen Recording and Accessibility only) is unchanged.
         XCTAssertFalse(C.lacksSeamlessPermissions(guestOS: .macOS, capabilities: withExec))
     }
+
+    func testLinuxAgentWithoutADesktop() {
+        XCTAssertTrue(C.lacksDesktop(guestOS: .linux, capabilities: ["exec", "files", "network"]))
+        XCTAssertFalse(C.lacksDesktop(guestOS: .linux, capabilities: ["coherence", "exec"]))
+        XCTAssertFalse(C.lacksDesktop(guestOS: .linux, capabilities: nil), "not connected")
+        // Theirs is a missing permission, or an agent too old.
+        XCTAssertFalse(C.lacksDesktop(guestOS: .macOS, capabilities: ["exec"]))
+        XCTAssertFalse(C.lacksDesktop(guestOS: .windows, capabilities: ["exec"]))
+    }
 }

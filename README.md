@@ -362,8 +362,7 @@ and scripted agents; they never boot guests.
   AI inference and other matrix-heavy work. Whether Virtualization.framework and QEMU can expose it
   still needs to be checked.
 - Guest menu bar in seamless mode; dragging files from guest to host.
-- Networking: a bridged run through the installed root helper on more Macs; a headless Linux agent
-  mode so servers without X report their address.
+- Networking: a bridged run through the installed root helper on more Macs.
 - Broader USB passthrough acceptance testing; VZ physical USB and VZ's own bridged networking need
   restricted entitlements, so they work only in builds signed by a team ([docs/signing.md](docs/signing.md)).
 - The Windows guest camera tested on Windows 11; the macOS guest camera tested end to end with a

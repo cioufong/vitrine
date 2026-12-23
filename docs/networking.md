@@ -121,9 +121,8 @@ The relay itself handles about 209k packets/s (316 MB/s) in isolation.
   (`EBUSY`) after many other networks have been created and torn down in the same process. Owners
   that exit when idle (netd) don't run into it; it affected only the helper's `--serve-shared` test
   mode.
-- **Headless Linux guests don't report an address**: the Linux agent exits when there is no X
-  display. Bridged guests are found from their frames anyway; on VZ host-only and named networks
-  give such VMs a fixed address, or use NAT. A headless agent mode is future work.
+- **Linux guests with an agent older than 0.6 report no address without a desktop.** Install the agent
+  again (Actions ▸ Install Vitrine Agent, or `vitrinectl agent install`), or give such VMs a fixed address.
 - **Duplicate MACs.** Cloned VMs get new MACs, but VMs copied by hand may not; two adapters with
   one MAC on the same network will break each other.
 - **Windows guests**: shared folders and drag and drop go through the NAT gateway, so they need the

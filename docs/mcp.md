@@ -75,7 +75,7 @@ names only in capitals, such as `LEO`: its `sudo` would take them for something 
 
 After `create_status` says `running`, the guest is still finishing setup: Linux installs its
 packages (and Xfce) on first boot, Windows runs Setup and restarts by itself, macOS creates the
-account. `exec` works once the guest's SSH server is up or a user is logged in with the agent running, and `agentInstalled` turns true when
+account. `exec` works once the guest's SSH server is up or the agent is connected (Windows and macOS: once a user is logged in), and `agentInstalled` turns true when
 Vitrine's agent is in. The agent is in minutes before a Linux desktop is complete, so wait for `desktop` to
 say `done`; `create_status` asks the guest for it and leaves it out when the guest doesn't answer.
 While a running guest doesn't answer, a call can take up to about 18 seconds; if that goes on, look with `screenshot`. `stopped`
@@ -87,7 +87,7 @@ in the guest (its log is `/var/log/vitrine-install-desktop.log`); Debian doesn't
 
 `exec`, `push_file` and `pull_file` go through Vitrine's guest agent when they can, so a guest needs
 no SSH server for them. That needs the VM running in Vitrine or `vitrinectl run` (whose control
-socket the server talks to), a user logged in to the guest (the agent runs in their session) and an
+socket the server talks to), a user logged in to the guest (the agent runs in their session; in Linux guests it runs from the start) and an
 agent new enough to offer it. Otherwise they use the guest's SSH account, as before. Each result says
 which was used (`via agent` or `via SSH`). Once the agent has been asked, a failure is reported as
 is and not retried over SSH, so a command never runs twice.
@@ -98,6 +98,8 @@ This is on for every VM; there is no setting to turn it off. What it means:
   Anything running as you can already do the same through `vitrinectl`.
 - Commands run as the logged-on guest user. On Windows guests that is the account Vitrine's agent
   runs as, elevated (the agent's scheduled task runs with highest privileges), through `cmd.exe /c`.
+- In a Linux guest with a desktop, logging in to it replaces the agent, usually some seconds after the start. A
+  command or copy still running through the agent then is cut off and reported as failed.
 - The agent offers this only over its private virtio channels (vsock, virtio-serial), not over the
   TCP fallback (`agent --tcp`).
 - `exec` stops the command and everything it started after `timeout` seconds (default 600, at most

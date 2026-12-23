@@ -6,7 +6,7 @@ import (
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 )
 
-// Backend is the windowing-system integration (X11 on Linux).
+// Backend is the windowing-system integration (X11 on Linux; package headless stands in without one).
 // Methods may be called concurrently from different goroutines.
 type Backend interface {
 	// OS describes the guest, e.g. "Linux Debian GNU/Linux 13 (kernel 6.12.0)".

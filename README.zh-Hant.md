@@ -345,8 +345,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 在 M4 及更新的 Mac 上，讓 Linux 與 Windows 客體系統使用 Apple 的 Scalable Matrix Extension（SME），
   用於本機 AI 推論等大量矩陣運算。Virtualization.framework 與 QEMU 能否提供，仍待確認。
 - 無縫模式中的客體系統選單列；從客體系統把檔案拖到主機。
-- 網路：在更多台 Mac 上透過已安裝的 root 輔助程式測試橋接執行；無介面的 Linux agent
-  模式，讓沒有 X 的伺服器也能回報其位址。
+- 網路：在更多台 Mac 上透過已安裝的 root 輔助程式測試橋接執行。
 - 更廣泛的 USB 直通驗收測試；VZ 實體 USB 與 VZ 自己的橋接網路需要
   受限的 entitlement，因此只能在團隊簽署的建置中運作（[docs/signing.md](docs/signing.md)）。
 - 在 Windows 11 上測試 Windows 客體系統相機；以團隊簽署的 agent 端對端測試 macOS 客體系統相機。

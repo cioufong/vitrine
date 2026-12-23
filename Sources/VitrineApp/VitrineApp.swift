@@ -235,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start(bundle)
         guard coherence else { return }
         for _ in 0..<240 {
-            if c.state == .running, c.agent?.guestHello != nil {
+            if c.state == .running, c.agent?.guestHello != nil, !c.agentLacksDesktop {
                 model.enterCoherence(bundle)
                 return
             }

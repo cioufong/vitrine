@@ -1,6 +1,7 @@
-//go:build linux
+//go:build !windows
 
-package x11
+// Package system has what the agent does in a Unix guest whether or not there is a desktop.
+package system
 
 import (
 	"bufio"
@@ -10,8 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// osDescription returns e.g. "Linux Debian GNU/Linux 13 (trixie) (kernel 6.12.48-arm64)".
-func osDescription() string {
+// Description names the guest's system, e.g. "Linux Debian GNU/Linux 13 (trixie) (kernel 6.12.0)".
+func Description() string {
 	name := "Linux"
 	if f, err := os.Open("/etc/os-release"); err == nil {
 		defer f.Close()

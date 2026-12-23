@@ -143,6 +143,9 @@ extension VirtualMachineController {
                 }
                 return
             }
+            guard !agentLacksDesktop else {
+                throw VitrineError.unsupported("nobody is logged in to a desktop in \(bundle.name), which the guest agent needs to type")
+            }
             // The macOS agent only offers input once it may post events (Accessibility), which only
             // a person can allow. It can still set the clipboard, and ⌘V needs no permission.
             guard qemu == nil, hello.capabilities.contains("clipboard") else {

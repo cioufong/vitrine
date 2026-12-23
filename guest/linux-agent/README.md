@@ -147,11 +147,13 @@ This installs:
 - `/usr/local/bin/vitrine-agent`
 - `/etc/systemd/user/vitrine-agent.service` — a systemd **user** service
   (`After=graphical-session.target`, `Restart=on-failure`), enabled for all
-  users with `systemctl --global enable`
+  users' desktops with `systemctl --global enable`. The account that runs
+  `install.sh` also gets it from the guest's start: a link in
+  `~/.config/systemd/user/default.target.wants` and `loginctl enable-linger`
 - `/etc/xdg/autostart/vitrine-agent.desktop` — imports `DISPLAY`/`XAUTHORITY`
   into the user manager and starts the service at login (needed on desktops
   that never reach `graphical-session.target`, e.g. XFCE)
-- `/etc/udev/rules.d/70-vitrine-agent.rules` — lets the logged-in user open the
+- `/etc/udev/rules.d/70-vitrine-agent.rules` — lets the logged-in user and that account open the
   QEMU virtio-serial port (it is root-only by default)
 
 Manual control:
@@ -161,6 +163,15 @@ systemctl --user status vitrine-agent
 journalctl --user -u vitrine-agent -f
 ```
 
+### Without a desktop
+
+The service runs `vitrine-agent --headless-fallback`: without an X display the
+agent reports the address and statistics, keeps the clock, runs commands and
+copies files, and offers no windows, clipboard or input. It looks for a display
+every 3 s and ends when there is one, so that systemd starts it again with the
+desktop; the full agent ends when its X server goes away. While another account
+is logged in to an X11 desktop, it leaves the port to that account's agent.
+
 Flags: `--unix PATH`, `--tcp ADDR`, `--serial PATH`, `--port N` (vsock),
 `--display :0`, `--scale N` (0 = auto), `--command-key super|ctrl`,
 `--no-auto-resize` (don't follow the host's display size), `--log FILE`,
@@ -168,7 +179,7 @@ Flags: `--unix PATH`, `--tcp ADDR`, `--serial PATH`, `--port N` (vsock),
 
 ## Requirements and limitations
 
-- An **X11 session** (`DISPLAY` set). **Wayland is not supported** yet; on
+- For windows, clipboard and input: an **X11 session** (`DISPLAY` set). **Wayland is not supported** yet; on
   GNOME/KDE pick the "on Xorg"/"X11" session at the login screen.
 - XTEST (input), XFixes (clipboard notifications, region fetch), DAMAGE and
   MIT-SHM (efficient capture) — all standard in Xorg. Without DAMAGE/MIT-SHM

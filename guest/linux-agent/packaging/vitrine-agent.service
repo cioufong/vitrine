@@ -1,14 +1,14 @@
 [Unit]
-Description=Vitrine guest agent (Coherence windows, clipboard, input)
+Description=Vitrine guest agent (commands, statistics; with a desktop also its windows, clipboard and input)
 After=graphical-session.target
-PartOf=graphical-session.target
 # Keep retrying while the X session is still coming up.
 StartLimitIntervalSec=0
 
 [Service]
-# Needs DISPLAY (and XAUTHORITY if the server uses cookies) in the user
-# manager's environment; the XDG autostart entry imports them on login.
-ExecStart=/usr/local/bin/vitrine-agent
+# For a desktop it needs DISPLAY (and XAUTHORITY if the server uses cookies) in the user manager's environment;
+# the XDG autostart entry imports them on login. Without one it runs headless. It ends when a desktop comes or
+# goes, to be started again with the other.
+ExecStart=/usr/local/bin/vitrine-agent --headless-fallback
 Restart=on-failure
 RestartSec=3
 

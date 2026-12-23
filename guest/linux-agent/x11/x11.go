@@ -21,6 +21,7 @@ import (
 
 	"github.com/cioufong/vitrine/guest/linux-agent/keymap"
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
+	"github.com/cioufong/vitrine/guest/linux-agent/system"
 )
 
 // Options configures the backend.
@@ -33,6 +34,8 @@ type Options struct {
 
 // Backend talks to one X server. It satisfies agent.Backend.
 type Backend struct {
+	system.Clock
+
 	opts    Options
 	display string
 	conn    *xgb.Conn // windows, actions, input and display queries
@@ -50,6 +53,8 @@ type Backend struct {
 
 	in   inputState
 	clip *clipboard
+
+	lost chan struct{} // closed when the connection to the X server ends
 }
 
 // Open connects to the X server and initializes extensions.
@@ -76,6 +81,7 @@ func Open(opts Options) (*Backend, error) {
 	b := &Backend{
 		opts: opts, display: display, conn: conn, setup: setup, screen: screen, root: screen.Root,
 		geoms: map[uint32]winGeom{}, frames: map[xproto.Window]xproto.Window{},
+		lost: make(chan struct{}),
 	}
 	b.atoms.conn = conn
 	b.setScale(1)
@@ -114,6 +120,7 @@ func (d dropLines) Write(p []byte) (int, error) {
 // drainEvents consumes events and async errors on the main connection; xgb
 // stalls a connection whose event queue is never read.
 func (b *Backend) drainEvents() {
+	defer close(b.lost)
 	for {
 		ev, err := b.conn.WaitForEvent()
 		if ev == nil && err == nil {
@@ -125,6 +132,9 @@ func (b *Backend) drainEvents() {
 	}
 }
 
+// Lost is closed when the connection to the X server ends: the user logged out, or the server crashed.
+func (b *Backend) Lost() <-chan struct{} { return b.lost }
+
 // Close disconnects from the X server.
 func (b *Backend) Close() {
 	if b.clip != nil {
@@ -134,7 +144,7 @@ func (b *Backend) Close() {
 }
 
 // OS implements agent.Backend.
-func (b *Backend) OS() string { return osDescription() }
+func (b *Backend) OS() string { return system.Description() }
 
 // Capabilities implements agent.Backend.
 func (b *Backend) Capabilities() []string {

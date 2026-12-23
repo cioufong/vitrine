@@ -243,7 +243,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 把 Virtualization.framework 的 Linux 虚拟机转换为 QEMU，让现有的 Linux 虚拟机也能使用 3D 加速（[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)）。
 - 在 M4 及更新的 Mac 上，让 Linux 和 Windows 客户机使用 Apple 的 Scalable Matrix Extension（SME），用于本地 AI 推理等大量矩阵运算。Virtualization.framework 和 QEMU 能否提供，仍待确认。
 - 无缝模式下的客户机菜单栏；从客户机向主机拖动文件。
-- 网络：在更多 Mac 上通过已安装的 root 辅助程序进行桥接运行；无头 Linux 代理模式，让没有 X 的服务器也能报告其地址。
+- 网络：在更多 Mac 上通过已安装的 root 辅助程序进行桥接运行。
 - 更广泛的 USB 直通验收测试；VZ 物理 USB 和 VZ 自带的桥接网络需要受限权限（entitlement），因此只能在由团队签名的构建中使用（[docs/signing.md](docs/signing.md)）。
 - 在 Windows 11 上测试 Windows 客户机摄像头；用团队签名的代理端到端测试 macOS 客户机摄像头。
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。

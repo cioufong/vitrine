@@ -79,7 +79,7 @@ private struct VMWindowContent: View {
                         Label("Seamless", systemImage: "square.on.square")
                     }
                     .help("Seamless mode: show the VM's apps as Mac windows (⌃⌘C)")
-                    .disabled(controller.agent?.guestHello == nil || !controller.config.features.coherence)
+                    .disabled(controller.agent?.guestHello == nil || controller.agentLacksDesktop || !controller.config.features.coherence)
                     Menu {
                         Button("Suspend") { model.suspend(bundle) }
                             .disabled(controller.suspendUnsupportedReason != nil)

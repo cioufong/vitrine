@@ -31,5 +31,8 @@ func Open(Options) (*Backend, error) {
 // Close is a no-op.
 func (*Backend) Close() {}
 
+// Lost is never closed: there is no connection to lose.
+func (*Backend) Lost() <-chan struct{} { return nil }
+
 // StartAutoResize is unavailable outside Linux.
 func (*Backend) StartAutoResize() error { return errors.New("RandR is only supported on Linux") }
