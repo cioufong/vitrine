@@ -282,10 +282,17 @@ final class CloudInitTests: XCTestCase {
 
     /// Users and groups the image or the desktop brings along: useradd or the desktop's install would fail.
     func testRefusesNamesTheSystemUses() {
-        let common: [String] = ["root", "adm", "audio", "video", "input", "daemon", "games", "operator", "nobody", "lightdm", "ALL"]
+        let common: [String] = ["root", "adm", "audio", "video", "input", "daemon", "games", "operator", "nobody", "lightdm", "autologin", "ALL"]
+        // Read from finished desktops.
+        let desktops: [String: [String]] = [
+            "debian-13": ["Debian-exim", "avahi", "colord", "crontab", "cups-pk-helper", "dnsmasq", "lpadmin", "netdev", "pulse",
+                          "pulse-access", "rtkit", "saned", "scanner", "speech-dispatcher", "ssl-cert", "usbmux"],
+            "ubuntu-26.04": ["avahi", "colord", "hplip", "pipewire", "rtkit"],
+            "fedora-45": ["geoclue", "openvpn", "pipewire", "polkitd", "wsdd"],
+        ]
         for distro in CloudImageInstaller.all {
             var o = options(distro)
-            for name in common + distro.groups {
+            for name in common + distro.groups + (desktops[distro.id] ?? []) {
                 o.username = name
                 XCTAssertThrowsError(try CloudImageInstaller.validateAccount(o), "\(distro.id) \(name)") {
                     XCTAssertTrue($0.localizedDescription.contains("\"\(name)\""), $0.localizedDescription)

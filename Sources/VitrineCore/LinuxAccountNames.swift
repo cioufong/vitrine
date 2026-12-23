@@ -40,7 +40,8 @@ public struct LinuxAccountNames: Sendable, Hashable {
             root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc _apt nobody systemd-network \
             systemd-timesync dhcpcd uuidd messagebus tcpdump systemd-resolve sshd polkitd adm tty disk kmem dialout fax voice \
             cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users nogroup systemd-journal \
-            input sgx clock kvm render _ssh lightdm
+            input sgx clock kvm render _ssh lightdm autologin crontab Debian-exim avahi colord cups-pk-helper dnsmasq lpadmin \
+            netdev pulse pulse-access rtkit saned scanner speech-dispatcher ssl-cert usbmux
             """)
 
     public static let ubuntu2604 = LinuxAccountNames(
@@ -50,7 +51,7 @@ public struct LinuxAccountNames: Sendable, Hashable {
             dhcpcd messagebus syslog systemd-resolve _chrony uuidd sshd tcpdump landscape fwupd-refresh polkitd adm tty disk \
             kmem dialout fax voice cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users \
             nogroup systemd-journal crontab input sgx clock kvm render lxd _ssh rdma admin netdev lightdm \
-            rtkit dnsmasq avahi usbmux saned scanner pipewire cups-browsed colord hplip ssl-cert bluetooth lpadmin
+            rtkit dnsmasq avahi usbmux saned scanner pipewire cups-browsed colord hplip ssl-cert bluetooth lpadmin autologin
             """)
 
     public static let fedora45 = LinuxAccountNames(
@@ -59,6 +60,6 @@ public struct LinuxAccountNames: Sendable, Hashable {
             root bin daemon adm lp sync shutdown halt mail operator games ftp nobody dbus tss systemd-oom systemd-coredump \
             systemd-timesync systemd-network systemd-resolve unbound sssd dhcpcd sshd chrony sys tty disk mem kmem wheel cdrom \
             man dialout floppy utmp tape kvm video lock audio users clock input render sgx empower systemd-journal printadmin polkitd rtkit \
-            openvpn nm-openvpn nm-openconnect pcscd wsdd geoclue pipewire usbmuxd rdma dip utempter lightdm
+            openvpn nm-openvpn nm-openconnect pcscd wsdd geoclue pipewire usbmuxd rdma dip utempter lightdm autologin
             """)
 }
