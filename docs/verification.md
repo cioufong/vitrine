@@ -69,7 +69,15 @@ Checked afterwards (18db71d and 8df3472, through `vitrinectl mcp`, two VMs at a 
 | `swift test --no-parallel` | 7beaaed | 1024 passed, 0 failed, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
 | `go test`, `go vet` (guest agents) | 7beaaed | 10 packages ok |
 
-**In the app's window** (assistant by clicking, seamless windows, display following a live resize): *to be filled in.*
+**In the app's window** (test build of 7beaaed, Fedora):
+
+- Assistant: all seven choices fit, the buttons stay visible at the smallest height (488 pt), the suggested name and the memory follow the
+  choice, and a name typed by hand is kept.
+- A VM created with the Create button had its desktop, automatic login and the agent after about 2.5 minutes; `stop` took 1.9 s.
+- The display followed the window from 896×388 to 784×388 and 1920×988. With windows open, Xfce's auto-hiding dock stayed at its old place
+  until they were closed.
+- Seamless windows: Terminal and Thunar each had their own window, with a Chinese title shown correctly. Thunar was still called
+  "Bulk Rename" in this build. Leaving seamless mode was not tried.
 
 **Not tested**:
 
