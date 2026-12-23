@@ -22,7 +22,8 @@ struct VMStatusBar: View {
         HStack(spacing: 14) {
             stateItem
             desktopItem
-            agentItem
+            // The agent is in already, but answers only once there is a desktop.
+            if desktop != .installing || agentConnected { agentItem }
             if let ip = guestIP, !controller.networkCableDisconnected {
                 Button { copy(ip) } label: { Label(ip, systemImage: "network") }
                     .help("IP address — click to copy")
