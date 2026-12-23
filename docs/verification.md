@@ -8,6 +8,24 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Reading the screen as text (2026-12-24)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/read-screen`, debug build of `vitrinectl`, throwaway
+Fedora 45 VMs with the Xfce desktop at 1920×1200, on Virtualization.framework (`f1`) and QEMU (`q1`).
+
+| Check | f1 | q1 |
+| --- | --- | --- |
+| `read_screen` over MCP: panel, desktop icons, menu entries, terminal text | PASS, 0.6 to 1.4 s a call | PASS, 0.7 to 0.9 s |
+| `find` "Applications", `click` there, `find` "Terminal Emulator", `click` there, type a command, `find` its output | PASS | PASS |
+| The points follow the last `screenshot` (`max_width` 800 after the default) | PASS | PASS |
+| Chinese in the terminal: 系統設定 網路連線 確定 取消 read exactly, `find` 網路連線 gives its middle | PASS | not run |
+| A screen without text (black or white while the desktop installs): says so | PASS | PASS |
+| Before any system runs: the UEFI messages and boot menu of an empty QEMU VM, in 8×19-pixel letters | — | PASS, every entry (`PXEv4` as `PXE04`) |
+
+Misread: window and menu icons come out as stray characters (`*`, `®`, `>_`), the clock as `2026:12-24`, `l` as `1` in `wc -l`, and
+`[` as `I`. Small text on a large screen: a unit test draws 13-pixel text on 2560×1600, with a line wider than one part. Not run: a
+Retina guest, Windows and macOS guests, and a text console: the Fedora and Ubuntu cloud images draw none on the display (no `/dev/fb0`).
+
 ## Linux agent without a desktop (2026-12-23)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/headless-linux-agent`, debug build of `vitrinectl`, throwaway

@@ -57,7 +57,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 功能 | Vitrine 支援情況與需求 |
 |---|---|
 | 價格／授權 | 免費，Apache-2.0 |
-| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、複製、啟動／停止、截圖、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
+| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、複製、啟動／停止、截圖、讀取畫面文字、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
 | 無縫客體系統視窗 | macOS、Linux/X11 與 Windows 客體系統 agent |
 | 一鍵安裝 macOS | macOS 27 自動佈建＋自動安裝 agent |
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13、Ubuntu 26.04 LTS 與 Fedora 45（Xfce）|
@@ -118,7 +118,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 - **語言**：App 提供英文、繁體中文、簡體中文和日文介面，並依照「系統設定」中設定的語言顯示；
   新增語言的方式請見 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 為英文。
 - **AI agent（MCP）**：`vitrinectl mcp` 讓 MCP 用戶端能以無人值守安裝 Debian、Ubuntu、Fedora、
-  Windows 11 或 macOS 的方式建立虛擬機器、複製它們、啟動與停止、看到它們的畫面、輸入文字
+  Windows 11 或 macOS 的方式建立虛擬機器、複製它們、啟動與停止、看到它們的畫面或讀取畫面上的文字（在 Mac 上辨識）、輸入文字
   與點按（以虛擬機器自己的鍵盤和指標裝置進行，所以在登入畫面與安裝程式中也能用）、執行指令與
   複製檔案（有使用者登入時透過客體系統 agent，否則透過 SSH），以及拍快照——請見 [docs/mcp.md](docs/mcp.md)。美式鍵盤打不出來的文字
   （重音符號、中日韓文字、emoji）會經由客體系統 agent 輸入。目前已完全透過 MCP 端對端建立過的有：
@@ -353,8 +353,8 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 加密的虛擬機器磁碟：直接加密虛擬磁碟，停止中的虛擬機器磁碟無法讀取，解鎖前也無法啟動。
   試過每台虛擬機器一個加密的 APFS 容器，但 Mac 磁碟寫滿時可能整個毀損，因此放棄（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客體系統：接收拖放到虛擬機器視窗的檔案（macOS 與 Windows 客體系統已支援）。
-- AI agent（MCP）：以文字讀取客體系統畫面，透過 OCR 或無障礙樹（Linux 的 AT-SPI、Windows 的
-  UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
+- AI agent（MCP）：透過無障礙樹（Linux 的 AT-SPI、Windows 的 UI Automation）
+  讀取客體系統畫面上的控制項；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。

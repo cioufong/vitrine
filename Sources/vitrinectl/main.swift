@@ -24,6 +24,8 @@ VMs
   create-windows <name> --iso PATH [--arch x64] [--user NAME --password PW|--password-stdin] [--locale zh-TW] [--cpus N] [--memory 8G] [--disk 80G]
                                          Windows 11 on QEMU (Arm64 via HVF; x64 emulated)
   screenshot <name> <out.png>            Save the display of a running VM (full resolution PNG)
+  read-screen <name> [--find TEXT]       Print the text on the display of a running VM and where it is ("x,y  text",
+                                         as click takes them; the first use can take a minute)
   create-linux <name> --distro debian-13|ubuntu-26.04|fedora-45 --user NAME --password PW|--password-stdin
                       [--full-name "Full Name"] [--desktop no]
                                          One-click Linux from an official cloud image + cloud-init. The first
@@ -1012,6 +1014,18 @@ do {
         let out = URL(fileURLWithPath: (args.arg(1, "out.png") as NSString).expandingTildeInPath).standardizedFileURL
         let size = try VMAutomation.screenshot(b, to: out)
         print("\(out.path) (\(size.width)×\(size.height))")
+
+    case "read-screen":
+        let b = try VMLibrary.find(args.arg(0, "name"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-read-\(UUID().uuidString).png")
+        let lines = try {
+            defer { try? FileManager.default.removeItem(at: file) }
+            _ = try VMAutomation.screenshot(b, to: file)
+            return try ScreenText.read(file).lines
+        }()
+        let places = args.options["find"].map { ScreenText.find($0, in: lines) } ?? ScreenText.places(lines)
+        guard !places.isEmpty else { die(args.options["find"] == nil ? "no text on the screen" : "not found on the screen") }
+        print(ScreenText.format(places))
 
     case "stop", "suspend":
         let b = try VMLibrary.find(args.arg(0, "name"))

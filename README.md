@@ -58,7 +58,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Feature | Vitrine support and requirements |
 |---|---|
 | Price / license | Free, Apache-2.0 |
-| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), snapshots — [docs/mcp.md](docs/mcp.md) |
+| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, the text on the screen, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), snapshots — [docs/mcp.md](docs/mcp.md) |
 | Seamless guest windows | macOS, Linux/X11 and Windows guest agents |
 | One-click macOS | macOS 27 provisioning + automatic agent installation |
 | One-click Linux desktop | Debian 13, Ubuntu 26.04 LTS and Fedora 45 with Xfce, from cloud image + cloud-init |
@@ -121,7 +121,7 @@ Verified end-to-end on an M1 Max running macOS 27:
   follows the language set in System Settings; adding one is described in
   [CONTRIBUTING.md](CONTRIBUTING.md#translations). The CLI is English.
 - **AI agents (MCP)**: `vitrinectl mcp` lets an MCP client create VMs with unattended Debian,
-  Ubuntu, Fedora, Windows 11 or macOS installs, clone them, start and stop them, see their screens, type
+  Ubuntu, Fedora, Windows 11 or macOS installs, clone them, start and stop them, see their screens or read the text on them (recognized on the Mac), type
   and click (as the VM's own keyboard and pointer, so also at login screens and in installers), run
   commands and copy files (through the guest agent when it is connected, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
   keyboard can't type (accents, CJK, emoji) goes through the guest agent. Created end to end through
@@ -372,7 +372,7 @@ and scripted agents; they never boot guests.
   can't start until you unlock it. An encrypted APFS container per VM was tried and dropped: a full Mac disk
   could destroy it ([#4](https://github.com/cioufong/vitrine/issues/4)).
 - Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
-- AI agents (MCP): read a guest screen as text, through OCR or accessibility trees (AT-SPI on Linux,
+- AI agents (MCP): read the controls on a guest screen from its accessibility tree (AT-SPI on Linux,
   UI Automation on Windows); command jobs that survive disconnects and agent restarts; throwaway
   sandbox VMs with offline or allow-listed networking.
 - Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
