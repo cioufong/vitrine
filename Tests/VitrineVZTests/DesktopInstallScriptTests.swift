@@ -17,7 +17,7 @@ final class DesktopInstallScriptTests: XCTestCase {
         try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
         try "".write(to: root.appendingPathComponent("etc/fstab"), atomically: true, encoding: .utf8)
 
-        let silent: [String] = ["flock", "dpkg", "dpkg-query", "netplan", "chown", "groupadd", "usermod", "mount", "sync", "sleep", "dnf", "rpm", "stat"]
+        let silent: [String] = ["flock", "dpkg", "dpkg-query", "netplan", "chown", "groupadd", "usermod", "mount", "sync", "sleep", "dnf", "rpm", "stat", "pkill"]
         for name in silent { try program(name, "") }
         try program("id", "echo 0")
         // JOB: cloud-final's place in the queue of the boot. LIGHTDM: its state before the install.
@@ -146,12 +146,62 @@ final class DesktopInstallScriptTests: XCTestCase {
         let reason = "E: Failed to fetch http://ports.ubuntu.com/InRelease  Temporary failure resolving"
         let (status, output) = try run(CloudImageInstaller.ubuntu2604, [], ["FAILURES": "1000", "REASON": reason])
         XCTAssertEqual(status, 1, output)
-        XCTAssertEqual(count("x", in: text("updates")), 1, "waiting doesn't help here")
+        XCTAssertEqual(count("x", in: text("updates")), 3)
         XCTAssertEqual(count(reason, in: text(log)), 1)
         XCTAssertFalse(text("calls").contains(" install "), text("calls"))
         // By itself apt takes a mirror it can't reach for a warning.
         XCTAssertTrue(text("calls").contains("update --error-on=any"), text("calls"))
         XCTAssertNotEqual(text(marker), "")
+    }
+
+    func testOneLostConnectionDoesNotStopTheInstall() throws {
+        let reason = "E: Failed to fetch http://ports.ubuntu.com/InRelease  Connection reset by peer"
+        for failures in ["1", "2"] {
+            try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(at: root.appendingPathComponent("updates"))
+            let (status, output) = try run(CloudImageInstaller.ubuntu2604, [], ["FAILURES": failures, "REASON": reason])
+            XCTAssertEqual(status, 0, output)
+            XCTAssertEqual(text(marker), "")
+        }
+    }
+
+    /// Bash's -e overlooks a command that fails in front of an &&, and all of a pipe but its end.
+    func testStopsWhereAnythingFails() throws {
+        let steps: [(CloudImageInstaller.Distro, String)] = [
+            (CloudImageInstaller.ubuntu2604, "mkdir"), (CloudImageInstaller.ubuntu2604, "groupadd"),
+            (CloudImageInstaller.ubuntu2604, "usermod"), (CloudImageInstaller.ubuntu2604, "chown"),
+            (CloudImageInstaller.ubuntu2604, "dpkg-query"), (CloudImageInstaller.fedora45, "rpm"),
+        ]
+        for (distro, name) in steps {
+            try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            try program(name, "exit 3")
+            let (status, output) = try run(distro)
+            XCTAssertNotEqual(status, 0, "\(name): \(output)")
+            XCTAssertNotEqual(text(marker), "", name)
+            XCTAssertFalse(text("calls").contains(" install "), name)
+            if name == "mkdir" {
+                try FileManager.default.removeItem(at: root.appendingPathComponent("bin/mkdir"))
+            } else {
+                try program(name, "")
+            }
+        }
+    }
+
+    /// xfconfd would write the settings it holds over the new ones. Killed, it writes nothing, and it starts
+    /// again when somebody asks for a setting.
+    func testARepairUnderARunningDesktopKeepsItsSettings() throws {
+        for distro in Self.distros {
+            try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(at: root.appendingPathComponent("calls"))
+            _ = try run(distro)
+            XCTAssertFalse(text("calls").contains("pkill"), "nobody is logged in to the desktop")
+            try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            _ = try run(distro, [], ["LIGHTDM": "active"])
+            let calls: [String] = text("calls").components(separatedBy: "\n")
+            let kill = try XCTUnwrap(calls.firstIndex(of: "pkill -KILL -u tester -x xfconfd"), distro.id)
+            let written = try XCTUnwrap(calls.lastIndex { $0.hasPrefix("chown -R tester:") }, distro.id)
+            XCTAssertGreaterThan(kill, written)
+        }
     }
 
     /// The running session is left alone, so what was repaired shows only after a restart.

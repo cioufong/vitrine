@@ -72,15 +72,22 @@ public enum CloudImageInstaller {
             // After an install that was cut short: a package that was just being unpacked can't be
             // configured, only installed again, and apt does that only when told which.
             "dpkg --configure -a || true",
-            // apt doesn't wait for the lock of the package lists, which the daily update may hold. Nothing else
-            // gets better by waiting. Every error counts: by itself apt takes a mirror it can't reach for a
-            // warning, and the install would fail later for lack of lists. What apt said is logged once.
+            // apt doesn't wait for the lock of the package lists, which the daily update may hold. That may
+            // take minutes; anything else gets three tries, for a lost connection. Every error counts: by itself
+            // apt takes a mirror it can't reach for a warning, and the install would fail later for lack of
+            // lists. What apt said last is logged once.
             "{ set +x; } 2>/dev/null",
-            "updated=no",
+            "updated=no waiting=no failures=0",
             "for try in {1..60}; do",
             "if said=$(apt update --error-on=any 2>&1); then updated=yes; break; fi",
-            "case $said in */var/lib/apt/lists/lock*) ;; *) break ;; esac",
-            "[ $try -gt 1 ] || echo 'Waiting for another program to finish with the package lists'",
+            "case $said in",
+            "*/var/lib/apt/lists/lock*)",
+            "[ $waiting = yes ] || echo 'Waiting for another program to finish with the package lists'",
+            "waiting=yes ;;",
+            "*)",
+            "failures=$((failures + 1))",
+            "[ $failures -lt 3 ] || break ;;",
+            "esac",
             "sleep 5",
             "done",
             "printf '%s\\n' \"$said\"",
@@ -234,7 +241,7 @@ public enum CloudImageInstaller {
             case .cloudInit:
                 packages += o.distro.desktopPackages
                 runcmd = o.distro.displayManagerSetup
-                runcmd += desktopSettings(o)
+                runcmd += desktopSettings(o).map { $0.joined(separator: " && ") }
                 runcmd += [restartUserCommand(o), "systemctl restart lightdm || true", mountShares]
             case .script:
                 files = desktopInstallFiles(o, quote: q)
@@ -267,6 +274,12 @@ public enum CloudImageInstaller {
 
     /// Shared folders: mount the "vitrine" virtiofs tag at boot (nofail so a VM without shares still boots).
     private static let mountShares = "mkdir -p /mnt/vitrine && grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab && mount -a || true"
+    /// The same for a script that stops at the first failure.
+    private static let mountSharesSteps = [
+        "mkdir -p /mnt/vitrine",
+        "grep -q virtiofs /etc/fstab || echo 'vitrine /mnt/vitrine virtiofs rw,nofail 0 0' >> /etc/fstab",
+        "mount -a || true",
+    ]
 
     /// The user's systemd instance started (first SSH login) before apt installed
     /// dbus-user-session, so it has no session bus; Xfce would come up without one.
@@ -274,25 +287,29 @@ public enum CloudImageInstaller {
         "systemctl try-restart user@$(id -u \(o.username)).service || true"
     }
 
-    /// Automatic login, the size of everything on a Retina display, and the power button.
-    private static func desktopSettings(_ o: Options) -> [String] {
+    /// Automatic login, the size of everything on a Retina display, and the power button: for each the
+    /// commands, every one of which needs those before it.
+    private static func desktopSettings(_ o: Options) -> [[String]] {
         // Autologin into an X11 session (the Linux agent needs X11).
-        var commands = [
-            "mkdir -p /etc/lightdm/lightdm.conf.d && printf '[Seat:*]\\nautologin-user=\(o.username)\\nautologin-session=\(o.distro.session)\\n' > /etc/lightdm/lightdm.conf.d/50-vitrine.conf",
-            "groupadd -f autologin && usermod -aG autologin \(o.username)",
+        var settings: [[String]] = [
+            ["mkdir -p /etc/lightdm/lightdm.conf.d",
+             "printf '[Seat:*]\\nautologin-user=\(o.username)\\nautologin-session=\(o.distro.session)\\n' > /etc/lightdm/lightdm.conf.d/50-vitrine.conf"],
+            ["groupadd -f autologin", "usermod -aG autologin \(o.username)"],
         ]
         if o.display.pixelsPerInch >= 200 {
             // Retina host: run Xfce at 2× so text is crisp (the Vitrine agent reports scale 2).
-            commands.append("mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml && printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"\(o.distro.retinaTextDPI)\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml && chown -R \(o.username): /home/\(o.username)/.config")
+            settings.append(["mkdir -p /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml",
+                             "printf '%s\\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<channel name=\"xsettings\" version=\"1.0\">' '  <property name=\"Gdk\" type=\"empty\"><property name=\"WindowScalingFactor\" type=\"int\" value=\"2\"/></property>' '  <property name=\"Xft\" type=\"empty\"><property name=\"DPI\" type=\"int\" value=\"\(o.distro.retinaTextDPI)\"/></property>' '</channel>' > /home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
+                             "chown -R \(o.username): /home/\(o.username)/.config"])
         }
-        if o.distro.powerButtonShutsDown { commands.append(shutDownOnPowerButton(o)) }
-        return commands
+        if o.distro.powerButtonShutsDown { settings.append(shutDownOnPowerButton(o)) }
+        return settings
     }
 
     /// Stopping a VM presses its power button. Xfce would ask what to do, where nobody may see it, and
     /// Vitrine would cut the power after half a minute. logind may act on the button too, which Xfce prevents
     /// by default: it does so in any state of the desktop, also while that is still starting.
-    private static func shutDownOnPowerButton(_ o: Options) -> String {
+    private static func shutDownOnPowerButton(_ o: Options) -> [String] {
         let folder = "/home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml"
         let lines = [
             #"<?xml version="1.0" encoding="UTF-8"?>"#,
@@ -304,7 +321,11 @@ public enum CloudImageInstaller {
             "</channel>",
         ]
         let quoted = lines.map { "'\($0)'" }.joined(separator: " ")
-        return "mkdir -p \(folder) && printf '%s\\n' \(quoted) > \(folder)/xfce4-power-manager.xml && chown -R \(o.username): /home/\(o.username)/.config"
+        return [
+            "mkdir -p \(folder)",
+            "printf '%s\\n' \(quoted) > \(folder)/xfce4-power-manager.xml",
+            "chown -R \(o.username): /home/\(o.username)/.config",
+        ]
     }
 
     static let desktopInstaller = "/usr/local/sbin/vitrine-install-desktop"
@@ -348,13 +369,19 @@ public enum CloudImageInstaller {
             "[ -e \(desktopMarker) ] || { echo 'The desktop is installed already.'; exit 0; }",
             "install_desktop() {",
             "exec > >(tee -a \(desktopLog)) 2>&1",
-            "set -ex",
+            "set -exo pipefail",
             // Then this may be running in a window of the desktop.
             "in_use=$(systemctl is-active lightdm || true)",
             "packages='\(packages)'",
         ]
-        script += desktopSettings(o)
-        script.append(mountShares)
+        // One command a line: bash's -e overlooks one that fails in front of an &&.
+        for setting in desktopSettings(o) { script += setting }
+        script += [
+            // In a running desktop xfconfd would write the settings it holds over the new ones. Killed, it writes
+            // nothing, and it starts again when somebody asks for a setting.
+            "[ \"$in_use\" != active ] || pkill -KILL -u \(o.username) -x xfconfd || true",
+        ]
+        script += mountSharesSteps
         script += commands
         script += distro.displayManagerSetup
         script += [

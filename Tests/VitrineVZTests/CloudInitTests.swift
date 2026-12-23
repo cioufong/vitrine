@@ -198,11 +198,13 @@ final class CloudInitTests: XCTestCase {
     /// Vitrine stops a VM with its power button; Xfce would only ask what to do.
     func testPowerButtonShutsTheDesktopDown() throws {
         for distro in Self.selfInstalling {
-            let command = try XCTUnwrap(script(distro).first { $0.contains("xfce4-power-manager.xml") }, distro.id)
+            let lines = try script(distro)
+            let index = try XCTUnwrap(lines.firstIndex { $0.contains("xfce4-power-manager.xml") }, distro.id)
+            let command: String = lines[index]
             XCTAssertTrue(command.contains(#"<property name="power-button-action" type="uint" value="4"/>"#), command)
             // Without this, Xfce keeps logind from acting on the button, also while the desktop isn't ready to.
             XCTAssertTrue(command.contains(#"<property name="logind-handle-power-key" type="bool" value="true"/>"#), command)
-            XCTAssertTrue(command.hasSuffix("chown -R tester: /home/tester/.config"), command)
+            XCTAssertEqual(lines[index + 1], "chown -R tester: /home/tester/.config")
         }
     }
 
