@@ -1,21 +1,17 @@
 import XCTest
 @testable import VitrineApp
-import VitrineCore
+@testable import VitrineCore
 
 @MainActor
 final class UpdateCheckerTests: XCTestCase {
-    private var saved: (Bool, Date?, String?)!
+    private var saved: UserDefaults!
 
     override func setUp() async throws {
-        saved = (VitrinePreferences.checkForUpdates, VitrinePreferences.lastUpdateCheck, VitrinePreferences.skippedVersion)
-        VitrinePreferences.checkForUpdates = true
-        VitrinePreferences.lastUpdateCheck = nil
-        VitrinePreferences.skippedVersion = nil
+        saved = VitrinePreferences.defaults
+        VitrinePreferences.defaults = MemoryDefaults()
     }
 
-    override func tearDown() async throws {
-        (VitrinePreferences.checkForUpdates, VitrinePreferences.lastUpdateCheck, VitrinePreferences.skippedVersion) = saved
-    }
+    override func tearDown() async throws { VitrinePreferences.defaults = saved }
 
     private final class Server { var tag = "v0.5.0"; var error: Error?; var requests = 0 }
 

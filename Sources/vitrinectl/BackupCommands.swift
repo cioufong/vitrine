@@ -40,7 +40,7 @@ func importBackup(_ url: URL, _ args: Args) throws {
 
     var password = args.password()
     if password == nil, try BackupArchive.isEncrypted(url) {
-        guard isatty(STDIN_FILENO) != 0 else { die("\(BackupError.needsPassword.localizedDescription) Give it with --password-stdin.") }
+        guard isatty(STDIN_FILENO) != 0 else { die("\(explained(BackupError.needsPassword, for: url).localizedDescription) Give the password with --password-stdin.") }
         password = askPassword("Password of the backup: ")
     }
     let restored = stoppable(leaves: "no VM was created") { cancellation in
@@ -73,7 +73,7 @@ func isBackup(_ url: URL) -> Bool {
 func explained(_ error: Error, for url: URL) -> Error {
     guard url.pathExtension.lowercased() != VMBackup.pathExtension else { return error }
     switch error as? BackupError {
-    case .wrongPasswordOrDamaged, .notABackup, .damaged:
+    case .wrongPasswordOrDamaged, .notABackup, .damaged, .needsPassword:
         return TakenForBackup(message: "\(error.localizedDescription) Vitrine took \(url.lastPathComponent) for a backup because it is an Apple Archive, as backups are.")
     default: return error
     }
@@ -104,6 +104,13 @@ func backupOptionRefusal(_ args: Args, import isImport: Bool) -> String? {
     case "os", "arch", "cpus", "memory", "user": return "--\(other) can't be used for a backup: the VM keeps the settings it had (change them afterwards)"
     default: return "import has no option --\(other)"
     }
+}
+
+/// For an `import` without a file: the refusal when an option took the backup for its value, as in
+/// `import --password=secret file.vitrinebackup`.
+func refusalOfTakenBackup(_ args: Args) -> String? {
+    guard args.options.values.contains(where: { isBackup(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }) else { return nil }
+    return backupOptionRefusal(args, import: true)
 }
 
 /// The file to write; the extension is added when it is missing.

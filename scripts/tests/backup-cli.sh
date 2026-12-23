@@ -84,7 +84,8 @@ mkdir "$WORK/folder"
 ctl "" export work folder
 check "a folder is no file name" '[ $rc -eq 1 ] && says "is a folder" && [ ! -e "$WORK/folder.vitrinebackup" ]'
 for words in "export work x --password $PW" "export work x --password" "export work x --password=$PW" "export work x --password=$PW y" \
-             "import open.vitrinebackup --password $PW" "import open.vitrinebackup --password" "import open.vitrinebackup --password=$PW" "import open.vitrinebackup --password=$PW y"; do
+             "import open.vitrinebackup --password $PW" "import open.vitrinebackup --password" "import open.vitrinebackup --password=$PW" "import open.vitrinebackup --password=$PW y" \
+             "import --password=$PW open.vitrinebackup" "import --password open.vitrinebackup"; do
     ctl "" $words
     check "refused: ${words//$PW/…}" '[ $rc -eq 1 ] && says "--password" && [ "$(vms)" = work.vitrinevm ] && [ ! -e "$WORK/x.vitrinebackup" ]'
     check "  with the reason" 'says "the shell keeps it in its history" && ! says "$PW"'
@@ -104,6 +105,8 @@ check "a backup is known by its contents" '[ $rc -eq 0 ] && [ -d "$(vm renamed)"
 cp "$WORK/locked.vitrinebackup" "$WORK/locked.bak"
 ctl $'wrong-password\n' import locked.bak --password-stdin
 check "says why an archive was taken for a backup" '[ $rc -eq 1 ] && says "password is wrong" && says "took locked.bak for a backup"'
+ctl "" import locked.bak
+check "also without a password" '[ $rc -eq 1 ] && says "took locked.bak for a backup" && says "--password-stdin"'
 echo hello >"$WORK/text.vitrinebackup"
 ctl "" import text.vitrinebackup
 check "another file with the extension is refused" '[ $rc -eq 1 ] && says "not a Vitrine backup"'

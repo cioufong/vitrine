@@ -54,6 +54,19 @@ final class BackupCommandsTests: XCTestCase {
         XCTAssertEqual(backupOptionRefusal(Args(["f", "--cpus"], keepsTrailing: true), import: true)?.contains("--cpus"), true)
     }
 
+    func testOptionThatTookTheBackup() throws {
+        let renamed = try backup("renamed.bak", password: nil).path
+        for file in ["f.vitrinebackup", renamed] {
+            for option in ["--password", "--password=secret"] {
+                let text = refusalOfTakenBackup(Args([option, file]))
+                XCTAssertTrue(text?.contains("the shell keeps it in its history") == true, "\(option) \(file): \(text ?? "nil")")
+                XCTAssertFalse(text?.contains("secret") == true)
+            }
+        }
+        XCTAssertNil(refusalOfTakenBackup(Args(["--password", "secret"])))
+        XCTAssertNil(refusalOfTakenBackup(Args(["--name", "f.vitrinebackup"])))
+    }
+
     func testRefusalsFitTheOption() {
         func refusal(_ words: String...) -> String? { backupOptionRefusal(Args(words[...]), import: true) }
         XCTAssertTrue(refusal("f", "--memory", "4G")?.contains("keeps the settings") == true)

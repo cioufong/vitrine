@@ -605,7 +605,10 @@ do {
         try exportBackup(args)
 
     case "import":
-        if args.positional.isEmpty { args.requireValues() }
+        if args.positional.isEmpty {
+            args.requireValues()
+            if let refusal = refusalOfTakenBackup(args) { die(refusal) }
+        }
         let src = URL(fileURLWithPath: (args.arg(0, "path") as NSString).expandingTildeInPath).standardizedFileURL
         if isBackup(src) {
             try importBackup(src, args)

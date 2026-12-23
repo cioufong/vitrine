@@ -2,8 +2,15 @@ import XCTest
 @testable import VitrineCore
 
 final class SleepGuardTests: XCTestCase {
+    private let saved = VitrinePreferences.defaults
+
+    override func setUp() {
+        super.setUp()
+        VitrinePreferences.defaults = MemoryDefaults()
+    }
+
     override func tearDown() {
-        VitrinePreferences.keepAwakeWhileRunning = true
+        VitrinePreferences.defaults = saved
         super.tearDown()
     }
 

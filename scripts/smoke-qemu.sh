@@ -3,7 +3,7 @@
 # ISO, waits for the login prompt via QMP screendump, then suspends to disk and resumes.
 # Requires: brew install qemu
 set -euo pipefail
-cd "$(dirname "$0")/.."
+source "$(dirname "$0")/tests/lib/e2e.sh" # moves to the repository root
 ARCH="${ARCH:-aarch64}"
 CACHE="${VITRINE_CACHE:-$HOME/Library/Caches/Vitrine}/linux/alpine"
 mkdir -p "$CACHE"
@@ -12,6 +12,7 @@ ISO=$(curl -fsSL "$BASE/latest-releases.yaml" | grep -E "file: alpine-virt-.*\.i
 [ -s "$CACHE/$ISO" ] || curl -fsSL -o "$CACHE/$ISO" "$BASE/$ISO"
 BIN=$(./scripts/build-cli.sh debug | tail -1)
 export VITRINE_HOME=$(mktemp -d)
+e2e_check_folder "$VITRINE_HOME"
 trap '"$BIN" stop smoke --force >/dev/null 2>&1 || true; rm -rf "$VITRINE_HOME"' EXIT
 "$BIN" create-linux smoke --iso "$CACHE/$ISO" --backend qemu --arch "$ARCH" --cpus 2 --memory 2G --disk 1G >/dev/null
 
