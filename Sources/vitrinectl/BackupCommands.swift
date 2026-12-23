@@ -84,7 +84,7 @@ private struct TakenForBackup: LocalizedError {
 
 /// Why the options can't be used, or nil. Never shows a value: it may be a password.
 func backupOptionRefusal(_ args: Args, import isImport: Bool) -> String? {
-    let given = (Array(args.options.keys) + args.flags + [args.withoutValue].compactMap { $0 }).sorted()
+    let given: [String] = (Array(args.options.keys) + Array(args.flags) + [args.withoutValue].compactMap { $0 }).sorted()
     // `--password=secret` is an option of that whole name.
     func name(_ option: String) -> String { String(option.prefix { $0 != "=" }) }
     if given.contains(where: { name($0) == "password" }) {
