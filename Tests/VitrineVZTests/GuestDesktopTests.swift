@@ -135,43 +135,62 @@ final class GuestDesktopTests: XCTestCase {
 
     // MARK: Following it in the window
 
-    /// What the window shows for these answers of the guest, one after the other; `done` in the end stops the questions.
-    @MainActor private func shown(_ distro: CloudImageInstaller.Distro, _ answers: [GuestDesktop.State?]) async throws -> [GuestDesktop.State?] {
-        var left = answers, shown: [GuestDesktop.State?] = []
-        await (try desktop(distro)).watch(ask: { left.isEmpty ? .done : left.removeFirst() }, pause: { _ in }, report: { shown.append($0) })
-        XCTAssertTrue(left.isEmpty, "stopped asking too early")
-        return shown
+    /// What the window shows after each of the guest's answers, and the pauses between them. `done` follows the last one.
+    @MainActor private func follow(_ distro: CloudImageInstaller.Distro, _ answers: [GuestDesktop.State?],
+                                   with watch: GuestDesktopWatch? = nil) async throws -> (shown: [GuestDesktop.State?], pauses: [TimeInterval]) {
+        let watch = watch ?? GuestDesktopWatch()
+        var left = answers, shown: [GuestDesktop.State?] = [], pauses: [TimeInterval] = [], clock: TimeInterval = 0
+        await watch.run(try desktop(distro), ask: { left.isEmpty ? .done : left.removeFirst() },
+                        pause: { pauses.append($0); clock += $0; shown.append(watch.shown) }, now: { clock })
+        shown.append(watch.shown)
+        return (shown, pauses)
     }
 
     @MainActor func testShowsTheInstallUntilItIsDone() async throws {
-        let states = try await shown(CloudImageInstaller.ubuntu2604, [nil, .installing, nil, .installing])
-        XCTAssertEqual(states, [.installing, nil])
+        let result = try await follow(CloudImageInstaller.ubuntu2604, [nil, .installing, nil, .installing])
+        XCTAssertEqual(result.shown, [nil, .installing, .installing, .installing, nil])
     }
 
-    @MainActor func testShowsNothingForAFinishedDesktop() async throws {
-        let states = try await shown(CloudImageInstaller.fedora45, [nil, nil])
-        XCTAssertEqual(states, [])
+    /// The agent connects between two questions, which starts the next run.
+    @MainActor func testTheNextRunClearsWhatTheLastOneShowed() async throws {
+        let watch = GuestDesktopWatch(), ubuntu = try desktop(CloudImageInstaller.ubuntu2604)
+        let first = Task { @MainActor in
+            await watch.run(ubuntu, ask: { .installing }, pause: { _ in withUnsafeCurrentTask { $0?.cancel() } }, now: { 0 })
+        }
+        await first.value
+        XCTAssertEqual(watch.shown, .installing)
+        let result = try await follow(CloudImageInstaller.ubuntu2604, [], with: watch)
+        XCTAssertEqual(result.shown, [nil])
     }
 
-    @MainActor func testShowsAStoppedInstallAndItsRepair() async throws {
-        let states = try await shown(CloudImageInstaller.fedora45, [.stopped, .stopped, .installing])
-        XCTAssertEqual(states, [.stopped, .installing, nil])
+    @MainActor func testShowsAStoppedInstallAndItsRepairAskingLessAndLess() async throws {
+        let stopped = [GuestDesktop.State?](repeating: .stopped, count: 7)
+        let result = try await follow(CloudImageInstaller.fedora45, stopped + [.installing])
+        XCTAssertEqual(result.shown, stopped + [.installing, nil])
+        XCTAssertEqual(result.pauses, [15, 30, 60, 120, 240, 300, 300, 5])
     }
 
     /// Debian reads "stopped" too when the user removed the desktop, and "installing" for some seconds of every start.
     @MainActor func testDebianShowsAStopOnlyAfterItWasSeenInstalling() async throws {
-        let removed = try await shown(CloudImageInstaller.debian13, [.installing, .stopped])
-        XCTAssertEqual(removed, [.installing, nil])
-        let cut = try await shown(CloudImageInstaller.debian13, Array(repeating: .installing, count: 6) + [.stopped])
-        XCTAssertEqual(cut, [.installing, .stopped, nil])
+        let watch = GuestDesktopWatch()
+        for _ in 0..<4 { // starts of the guest while its window stays open
+            let removed = try await follow(CloudImageInstaller.debian13, [.installing, .installing, .stopped, .stopped], with: watch)
+            XCTAssertEqual(removed.shown, [.installing, .installing, nil, nil])
+        }
+        let installing = [GuestDesktop.State?](repeating: .installing, count: 6)
+        let cut = try await follow(CloudImageInstaller.debian13, installing + [.stopped, .stopped], with: watch)
+        XCTAssertEqual(cut.shown, installing + [.stopped, .stopped], "it can't change any more, so nobody asks again")
+        let resumed = try await follow(CloudImageInstaller.debian13, [.stopped, .stopped], with: watch)
+        XCTAssertEqual(resumed.shown, [.stopped, .stopped])
     }
 
     /// SSH may be off, or the password changed in the guest.
-    @MainActor func testStopsAskingAGuestThatNeverAnswers() async throws {
-        var asked = 0, shown: [GuestDesktop.State?] = []
-        await (try desktop(CloudImageInstaller.ubuntu2604)).watch(ask: { asked += 1; return asked == 1 ? .installing : nil }, pause: { _ in },
-                                              report: { shown.append($0) })
-        XCTAssertEqual(asked, 31)
-        XCTAssertEqual(shown, [.installing, nil])
+    @MainActor func testStopsAskingASilentGuest() async throws {
+        let silence = [GuestDesktop.State?](repeating: nil, count: 61)
+        let installing = try await follow(CloudImageInstaller.ubuntu2604, [.installing] + silence)
+        XCTAssertEqual(installing.pauses.reduce(0, +), 605)
+        XCTAssertEqual(installing.shown.last, .some(nil))
+        let stopped = try await follow(CloudImageInstaller.ubuntu2604, [.stopped] + silence)
+        XCTAssertEqual(stopped.shown.last, .stopped)
     }
 }

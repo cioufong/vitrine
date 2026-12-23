@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import VitrineCore
 
@@ -104,42 +105,66 @@ public struct GuestDesktop: Equatable, Sendable {
         }
     }
 
-    // MARK: Following it in the window
-
     /// Whether the guest has a script of ours that finishes a stopped install.
     public var canBeRepaired: Bool { install == .script }
+}
 
-    /// Asks until the desktop is done, or the guest hasn't answered for minutes. `report` gets every change of what
-    /// the user should see: installing, stopped, or nil for nothing.
-    @MainActor
-    public func watch(ask: () async -> State?,
-                      pause: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
-                      report: (State?) -> Void) async {
-        var shown: State?
-        var installing = 0, unanswered = 0
-        func show(_ state: State?) {
-            if state != shown { report(state) }
-            shown = state
-        }
+/// Follows the desktop's installation for the VM's window. It outlives the single `run`s, which end and start again
+/// when the VM is paused, its cable is pulled or its agent connects.
+@MainActor
+public final class GuestDesktopWatch: ObservableObject {
+    /// What the user should see: installing, stopped, or nil for nothing.
+    @Published public private(set) var shown: GuestDesktop.State?
+    public private(set) var canBeRepaired = false
+    /// "installing" answers in a row.
+    private var installing = 0
+
+    public init() {}
+
+    public func run(in bundle: VMBundle, _ config: VMConfig) async {
+        guard let desktop = await Task.detached(operation: { GuestDesktop(of: bundle, config) }).value, !Task.isCancelled else { return }
+        await run(desktop, ask: { await Task.detached { await desktop.state(in: bundle) }.value })
+    }
+
+    /// Asks until the desktop is done, nothing can change any more, or the guest has been silent for ten minutes.
+    func run(_ desktop: GuestDesktop, ask: () async -> GuestDesktop.State?,
+             pause: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+             now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) async {
+        canBeRepaired = desktop.canBeRepaired
+        var stopped = 0
+        var lastAnswer = now()
         while !Task.isCancelled {
             let state = await ask()
             if Task.isCancelled { return }
-            unanswered = state == nil ? unanswered + 1 : 0
+            if state != nil { lastAnswer = now() }
             switch state {
             case .done:
                 return show(nil)
             case .installing:
                 installing += 1
+                stopped = 0
                 show(.installing)
                 await pause(5)
             case .stopped:
+                stopped += 1
                 // Debian without a desktop: stopped, or removed by the user, when cloud-init is busy only for a moment.
-                show(canBeRepaired || installing > 5 ? .stopped : nil)
-                await pause(15)
+                if stopped == 1 { show(canBeRepaired || installing > 5 || shown == .stopped ? .stopped : nil) }
+                installing = 0
+                // It doesn't try again by itself. The user can run our script at any time, though.
+                if !canBeRepaired, stopped == 2 { return }
+                await pause(min(15 * pow(2, Double(stopped - 1)), 300))
             case nil:
-                if unanswered == 30 { return show(nil) }
+                if now() - lastAnswer >= 600 {
+                    // A stop stays true; an install may have ended since.
+                    if shown == .installing { show(nil) }
+                    return
+                }
                 await pause(10)
             }
         }
+    }
+
+    private func show(_ state: GuestDesktop.State?) {
+        if state != shown { shown = state }
     }
 }

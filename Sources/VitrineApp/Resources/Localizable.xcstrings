@@ -591,13 +591,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安装已中断。请检查虚拟机的网络，登录后运行：sudo vitrine-install-desktop"
+            "value": "安装已中断。请检查客户机的网络，登录后运行：sudo vitrine-install-desktop"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "安裝已中斷。請檢查虛擬機器的網路，登入後執行：sudo vitrine-install-desktop"
+            "value": "安裝已中斷。請檢查客體系統的網路，登入後執行：sudo vitrine-install-desktop"
           }
         }
       }
@@ -613,13 +613,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安装已中断。Debian 不会自动重试；如果需要桌面，请新建一台虚拟机。"
+            "value": "安装已中断。Debian 不会自动重试；如果需要桌面，请创建新虚拟机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "安裝已中斷。Debian 不會自動重試；如果需要桌面，請新建一台虛擬機器。"
+            "value": "安裝已中斷。Debian 不會自動重試；如果需要桌面，請建立新的虛擬機器。"
           }
         }
       }
