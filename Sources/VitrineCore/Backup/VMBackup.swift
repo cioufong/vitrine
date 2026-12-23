@@ -434,8 +434,8 @@ public enum VMBackup {
         private static func failure(_ code: Int32, _ folder: URL) -> Error {
             switch code {
             case ENOENT, ENOTDIR: return VitrineError.fileNotFound(folder.path)
-            case EACCES, EPERM: return VitrineError.io("you have no permission to save files in \(folder.path)")
-            case EROFS: return VitrineError.io("\(folder.path) is on a disk that can only be read")
+            case EACCES, EPERM: return BackupError.noPermission(folder.path)
+            case EROFS: return BackupError.readOnlyDisk(folder.path)
             case ENAMETOOLONG: return VitrineError.io("the name of the backup is too long")
             default: return VitrineError.io("cannot save files in \(folder.path): \(String(cString: strerror(code)))")
             }

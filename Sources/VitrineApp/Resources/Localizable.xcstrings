@@ -558,6 +558,28 @@
         }
       }
     },
+    "“%@” is on a disk that can only be read. Choose another folder.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」は読み出し専用のディスク上にあります。別のフォルダを選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”位于只读磁盘上。请选择其他文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」位於唯讀磁碟上。請選擇其他資料夾。"
+          }
+        }
+      }
+    },
     "“%@” is protected with a password": {
       "localizations": {
         "ja": {
@@ -855,7 +877,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选取"
+            "value": "选择"
           }
         },
         "zh-Hant": {
@@ -877,7 +899,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选取备份的存储位置"
+            "value": "选择备份的存储位置"
           }
         },
         "zh-Hant": {
@@ -899,7 +921,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选取…"
+            "value": "选择…"
           }
         },
         "zh-Hant": {
@@ -965,7 +987,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "位于虚拟机包以外的磁盘和光盘不在备份中，因此未恢复：%@。如果你有这样的文件，请启动虚拟机并选取“设备”▸“将磁盘映像挂载为 USB 驱动器…”。"
+            "value": "位于虚拟机包以外的磁盘和光盘不在备份中，因此未恢复：%@。如果你有这样的文件，请启动虚拟机并选择“设备”▸“将磁盘映像挂载为 USB 驱动器…”。"
           }
         },
         "zh-Hant": {
@@ -1152,24 +1174,24 @@
         }
       }
     },
-    "New USB devices no longer go to the VM by themselves: Vitrine asks first. You can change that under Configuration ▸ USB & Bluetooth.": {
+    "New USB devices no longer go to the VM by themselves: Vitrine asks first. You can change that under Configuration ▸ Hardware ▸ USB & Bluetooth.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "新しい USB デバイスは仮想マシンに自動接続されず、Vitrine が先に確認します。「構成」▸「USB と Bluetooth」で変更できます。"
+            "value": "新しい USB デバイスは仮想マシンに自動接続されず、Vitrine が先に確認します。「構成」▸「ハードウェア」▸「USB と Bluetooth」で変更できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新的 USB 设备不再自动连接到虚拟机：Vitrine 会先询问。可以在“配置”▸“USB 与蓝牙”中更改。"
+            "value": "新的 USB 设备不再自动连接到虚拟机：Vitrine 会先询问。可以在“配置”▸“硬件”▸“USB 与蓝牙”中更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "新的 USB 裝置不再自動連接到虛擬機器：Vitrine 會先詢問。可以在「組態」▸「USB 與藍牙」中更改。"
+            "value": "新的 USB 裝置不再自動連接到虛擬機器：Vitrine 會先詢問。可以在「組態」▸「硬體」▸「USB 與藍牙」中更改。"
           }
         }
       }
@@ -1185,7 +1207,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未选取文件"
+            "value": "未选择文件"
           }
         },
         "zh-Hant": {
@@ -1214,6 +1236,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "磁碟可用空間不足：需要 %@。"
+          }
+        }
+      }
+    },
+    "Nothing was imported. Open the files one after another.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も読み込まれませんでした。ファイルを 1 つずつ開いてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未导入任何内容。请逐个打开这些文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未輸入任何內容。請逐一打開這些檔案。"
           }
         }
       }
@@ -1262,46 +1306,46 @@
         }
       }
     },
-    "Port forwards were left out because they were open to more than this Mac, or need a network the VM no longer has: %@. Add the ones you want under Configuration ▸ Network.": {
+    "Port forwards were left out because they were open to more than this Mac, or need a network the VM no longer has: %@. Add the ones you want under Configuration ▸ Hardware ▸ Network.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この Mac 以外からも接続できる設定だったか、仮想マシンが現在使用していないネットワークを必要とするため、次のポートフォワーディングは除外されました：%@。必要なものは「構成」▸「ネットワーク」で追加してください。"
+            "value": "この Mac 以外からも接続できる設定だったか、仮想マシンが現在使用していないネットワークを必要とするため、次のポートフォワーディングは除外されました：%@。必要なものは「構成」▸「ハードウェア」▸「ネットワーク」で追加してください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "以下端口转发未恢复，因为它们不只对这台 Mac 开放，或需要虚拟机已不再使用的网络：%@。请在“配置”▸“网络”中添加需要的项目。"
+            "value": "以下端口转发未恢复，因为它们不只对这台 Mac 开放，或需要虚拟机已不再使用的网络：%@。请在“配置”▸“硬件”▸“网络”中添加需要的项目。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "以下連接埠轉送未還原，因為它們不只對這台 Mac 開放，或需要虛擬機器已不再使用的網路：%@。請在「組態」▸「網路」中加入需要的項目。"
+            "value": "以下連接埠轉送未還原，因為它們不只對這台 Mac 開放，或需要虛擬機器已不再使用的網路：%@。請在「組態」▸「硬體」▸「網路」中加入需要的項目。"
           }
         }
       }
     },
-    "Programs on this Mac reach the guest through port forwards: %@. Remove the ones you don't want under Configuration ▸ Network.": {
+    "Programs on this Mac reach the guest through port forwards: %@. Remove the ones you don't want under Configuration ▸ Hardware ▸ Network.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この Mac 上のプログラムは、ポートフォワーディングを通じてゲストに接続できます：%@。不要なものは「構成」▸「ネットワーク」で削除してください。"
+            "value": "この Mac 上のプログラムは、ポートフォワーディングを通じてゲストに接続できます：%@。不要なものは「構成」▸「ハードウェア」▸「ネットワーク」で削除してください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台 Mac 上的程序可以通过端口转发访问客户机：%@。请在“配置”▸“网络”中移除不需要的项目。"
+            "value": "这台 Mac 上的程序可以通过端口转发访问客户机：%@。请在“配置”▸“硬件”▸“网络”中移除不需要的项目。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這台 Mac 上的程式可以透過連接埠轉送連接客體系統：%@。請在「組態」▸「網路」中移除不需要的項目。"
+            "value": "這台 Mac 上的程式可以透過連接埠轉送連接客體系統：%@。請在「組態」▸「硬體」▸「網路」中移除不需要的項目。"
           }
         }
       }
@@ -1350,58 +1394,58 @@
         }
       }
     },
-    "Reduced the memory from %@ to %@, the amount this Mac has. Give the VM less under Configuration ▸ CPU & Memory, so that some is left for macOS.": {
+    "Reduced the memory from %@ to %@, the amount this Mac has. Give the VM less under Configuration ▸ Hardware ▸ CPU & Memory, so that some is left for macOS.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Reduced the memory from %1$@ to %2$@, the amount this Mac has. Give the VM less under Configuration ▸ CPU & Memory, so that some is left for macOS."
+            "value": "Reduced the memory from %1$@ to %2$@, the amount this Mac has. Give the VM less under Configuration ▸ Hardware ▸ CPU & Memory, so that some is left for macOS."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メモリを %@ から、この Mac の搭載量である %@ に減らしました。macOS の分が残るように、「構成」▸「CPU とメモリ」でさらに減らしてください。"
+            "value": "メモリを %@ から、この Mac の搭載量である %@ に減らしました。macOS の分が残るように、「構成」▸「ハードウェア」▸「CPU とメモリ」でさらに減らしてください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已将内存从 %@ 减少到 %@，即这台 Mac 的容量。请在“配置”▸“CPU 与内存”中继续调低，为 macOS 留出一些内存。"
+            "value": "已将内存从 %@ 减少到 %@，即这台 Mac 的容量。请在“配置”▸“硬件”▸“CPU 与内存”中继续调低，为 macOS 留出一些内存。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已將記憶體從 %@ 減少到 %@，即這台 Mac 的容量。請在「組態」▸「CPU 與記憶體」中再調低，為 macOS 保留一些記憶體。"
+            "value": "已將記憶體從 %@ 減少到 %@，即這台 Mac 的容量。請在「組態」▸「硬體」▸「CPU 與記憶體」中再調低，為 macOS 保留一些記憶體。"
           }
         }
       }
     },
-    "Reduced the processors from %lld to %lld, the number this Mac has. You can change it under Configuration ▸ CPU & Memory.": {
+    "Reduced the processors from %lld to %lld, the number this Mac has. You can change it under Configuration ▸ Hardware ▸ CPU & Memory.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Reduced the processors from %1$lld to %2$lld, the number this Mac has. You can change it under Configuration ▸ CPU & Memory."
+            "value": "Reduced the processors from %1$lld to %2$lld, the number this Mac has. You can change it under Configuration ▸ Hardware ▸ CPU & Memory."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロセッサの数を %lld から、この Mac の搭載数である %lld に減らしました。「構成」▸「CPU とメモリ」で変更できます。"
+            "value": "プロセッサの数を %lld から、この Mac の搭載数である %lld に減らしました。「構成」▸「ハードウェア」▸「CPU とメモリ」で変更できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已将处理器数量从 %lld 减少到 %lld，即这台 Mac 的数量。可以在“配置”▸“CPU 与内存”中更改。"
+            "value": "已将处理器数量从 %lld 减少到 %lld，即这台 Mac 的数量。可以在“配置”▸“硬件”▸“CPU 与内存”中更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已將處理器數量從 %lld 減少到 %lld，即這台 Mac 的數量。可以在「組態」▸「CPU 與記憶體」中更改。"
+            "value": "已將處理器數量從 %lld 減少到 %lld，即這台 Mac 的數量。可以在「組態」▸「硬體」▸「CPU 與記憶體」中更改。"
           }
         }
       }
@@ -1593,7 +1637,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此磁盘的格式无法存储超过 4 GB 的文件。请选取格式为 APFS 或 ExFAT 的磁盘。"
+            "value": "此磁盘的格式无法存储超过 4 GB 的文件。请选择格式为 APFS 或 ExFAT 的磁盘。"
           }
         },
         "zh-Hant": {
@@ -1626,24 +1670,24 @@
         }
       }
     },
-    "The microphone was turned off. You can turn it on again under Configuration ▸ Sound & Camera.": {
+    "The microphone was turned off. You can turn it on again under Configuration ▸ Hardware ▸ Sound & Camera.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "マイクはオフになりました。「構成」▸「サウンドとカメラ」で再びオンにできます。"
+            "value": "マイクはオフになりました。「構成」▸「ハードウェア」▸「サウンドとカメラ」で再びオンにできます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "麦克风已关闭。可以在“配置”▸“声音与摄像头”中重新打开。"
+            "value": "麦克风已关闭。可以在“配置”▸“硬件”▸“声音与摄像头”中重新打开。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "麥克風已關閉。可以在「組態」▸「聲音與相機」中重新開啟。"
+            "value": "麥克風已關閉。可以在「組態」▸「硬體」▸「聲音與相機」中重新開啟。"
           }
         }
       }
@@ -1846,24 +1890,24 @@
         }
       }
     },
-    "The VM has another network now. You can change it under Configuration ▸ Network.": {
+    "The VM has another network now. You can change it under Configuration ▸ Hardware ▸ Network.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "仮想マシンのネットワークが変更されました。「構成」▸「ネットワーク」で変更できます。"
+            "value": "仮想マシンのネットワークが変更されました。「構成」▸「ハードウェア」▸「ネットワーク」で変更できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机现在使用另一个网络。可以在“配置”▸“网络”中更改。"
+            "value": "虚拟机现在使用另一个网络。可以在“配置”▸“硬件”▸“网络”中更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛擬機器現在使用另一個網路。可以在「組態」▸「網路」中更改。"
+            "value": "虛擬機器現在使用另一個網路。可以在「組態」▸「硬體」▸「網路」中更改。"
           }
         }
       }
@@ -1890,68 +1934,68 @@
         }
       }
     },
-    "The VM was bridged to “%@” and now uses the shared network (NAT). You can change it under Configuration ▸ Network.": {
+    "The VM was bridged to “%@” and now uses the shared network (NAT). You can change it under Configuration ▸ Hardware ▸ Network.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "仮想マシンは「%@」にブリッジ接続していましたが、共有ネットワーク（NAT）を使用するように変更されました。「構成」▸「ネットワーク」で変更できます。"
+            "value": "仮想マシンは「%@」にブリッジ接続していましたが、共有ネットワーク（NAT）を使用するように変更されました。「構成」▸「ハードウェア」▸「ネットワーク」で変更できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机原本桥接到“%@”，现在使用共享网络（NAT）。可以在“配置”▸“网络”中更改。"
+            "value": "虚拟机原本桥接到“%@”，现在使用共享网络（NAT）。可以在“配置”▸“硬件”▸“网络”中更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛擬機器原本橋接到「%@」，現在使用共享網路（NAT）。可以在「組態」▸「網路」中更改。"
+            "value": "虛擬機器原本橋接到「%@」，現在使用共享網路（NAT）。可以在「組態」▸「硬體」▸「網路」中更改。"
           }
         }
       }
     },
-    "The VM was on the network “%@” and now has no network, because the old one had no internet access or that isn't known. Choose a network under Configuration ▸ Network.": {
+    "The VM was on the network “%@” and now has no network, because the old one had no internet access or that isn't known. Choose a network under Configuration ▸ Hardware ▸ Network.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "仮想マシンはネットワーク「%@」に接続していましたが、現在はネットワークがありません。元のネットワークがインターネットに接続できなかったか、接続できたかどうか不明なためです。「構成」▸「ネットワーク」でネットワークを選択してください。"
+            "value": "仮想マシンはネットワーク「%@」に接続していましたが、現在はネットワークがありません。元のネットワークがインターネットに接続できなかったか、接続できたかどうか不明なためです。「構成」▸「ハードウェア」▸「ネットワーク」でネットワークを選択してください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机原本位于网络“%@”，现在没有网络，因为原网络无法访问互联网，或无法确定是否可以访问。请在“配置”▸“网络”中选取网络。"
+            "value": "虚拟机原本位于网络“%@”，现在没有网络，因为原网络无法访问互联网，或无法确定是否可以访问。请在“配置”▸“硬件”▸“网络”中选择网络。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛擬機器原本位於網路「%@」，現在沒有網路，因為原網路無法連上網際網路，或無法確定是否可以連上。請在「組態」▸「網路」中選擇網路。"
+            "value": "虛擬機器原本位於網路「%@」，現在沒有網路，因為原網路無法連上網際網路，或無法確定是否可以連上。請在「組態」▸「硬體」▸「網路」中選擇網路。"
           }
         }
       }
     },
-    "The VM was on the network “%@” and now uses the shared network (NAT). You can change it under Configuration ▸ Network.": {
+    "The VM was on the network “%@” and now uses the shared network (NAT). You can change it under Configuration ▸ Hardware ▸ Network.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "仮想マシンはネットワーク「%@」に接続していましたが、共有ネットワーク（NAT）を使用するように変更されました。「構成」▸「ネットワーク」で変更できます。"
+            "value": "仮想マシンはネットワーク「%@」に接続していましたが、共有ネットワーク（NAT）を使用するように変更されました。「構成」▸「ハードウェア」▸「ネットワーク」で変更できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机原本位于网络“%@”，现在使用共享网络（NAT）。可以在“配置”▸“网络”中更改。"
+            "value": "虚拟机原本位于网络“%@”，现在使用共享网络（NAT）。可以在“配置”▸“硬件”▸“网络”中更改。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛擬機器原本位於網路「%@」，現在使用共享網路（NAT）。可以在「組態」▸「網路」中更改。"
+            "value": "虛擬機器原本位於網路「%@」，現在使用共享網路（NAT）。可以在「組態」▸「硬體」▸「網路」中更改。"
           }
         }
       }
@@ -2110,6 +2154,50 @@
         }
       }
     },
+    "Vitrine can't export “%@” now": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine は現在「%@」を書き出せません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 目前无法导出“%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 目前無法輸出「%@」"
+          }
+        }
+      }
+    },
+    "Vitrine can't import anything now": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine は現在読み込みを開始できません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 目前无法导入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 目前無法輸入"
+          }
+        }
+      }
+    },
     "Vitrine can't import “%@” now": {
       "localizations": {
         "ja": {
@@ -2128,6 +2216,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vitrine 目前無法輸入「%@」"
+          }
+        }
+      }
+    },
+    "Vitrine imports one file at a time": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine が一度に読み込めるファイルは 1 つです"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 每次只能导入一个文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 一次只能輸入一個檔案"
           }
         }
       }
@@ -13422,6 +13532,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "你輸入了密碼，但此備份並未受密碼保護：任何人都可能讀取或更改過它。只有在信任檔案來源時才啟動虛擬機器。"
+          }
+        }
+      }
+    },
+    "You have no permission to save files in “%@”. Choose another folder.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」にファイルを保存する権限がありません。別のフォルダを選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有在“%@”中存储文件的权限。请选择其他文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你沒有在「%@」中儲存檔案的權限。請選擇其他資料夾。"
           }
         }
       }

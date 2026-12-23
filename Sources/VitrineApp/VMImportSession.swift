@@ -36,6 +36,7 @@ final class VMImportSession: ObservableObject {
         case failed(message: String, review: Review?)
     }
 
+    typealias ReadManifest = (URL, String?) throws -> BackupManifest
     typealias Restore = (URL, String, String?, BackupCancellation, @escaping (VMBackup.Progress) -> Void) throws -> VMBackup.Restored
 
     /// nil: no import (the sheet is closed). Then the password is gone too.
@@ -66,15 +67,21 @@ final class VMImportSession: ObservableObject {
     /// Called on the main actor with the new VM once an import has finished.
     var onImported: ((VMBundle) -> Void)?
 
+    private let readManifest: ReadManifest
     private let restore: Restore
+    private let keepAwake: KeepAwake
     private var cancellation: DiskImport.Cancellation?
     private var backupCancellation: BackupCancellation?
     private var work: Task<Void, Never>?
     /// The name filled in when the review started (UTM: kept from the bundle unless changed).
     private var initialName = ""
 
-    init(restore: @escaping Restore = { try VMBackup.restore($0, name: $1, password: $2, cancellation: $3, progress: $4) }) {
+    init(readManifest: @escaping ReadManifest = { try BackupArchive.readManifest($0, password: $1) },
+         restore: @escaping Restore = { try VMBackup.restore($0, name: $1, password: $2, cancellation: $3, progress: $4) },
+         keepAwake: @escaping KeepAwake = BackupProgress.keepAwake) {
+        self.readManifest = readManifest
         self.restore = restore
+        self.keepAwake = keepAwake
     }
 
     var isActive: Bool { step != nil }
@@ -129,12 +136,12 @@ final class VMImportSession: ObservableObject {
         let token = BackupCancellation()
         backupCancellation = token
         step = .inspecting(url)
-        let given = password.isEmpty ? nil : password
+        let given = password.isEmpty ? nil : password, readManifest = readManifest
         work = Task {
             do {
                 let backup = try await Self.offMain {
                     let isProtected = try BackupArchive.isEncrypted(url)
-                    return (manifest: try BackupArchive.readManifest(url, password: given), isProtected: isProtected)
+                    return (manifest: try readManifest(url, given), isProtected: isProtected)
                 }
                 guard !token.isCancelled else { step = nil; return }
                 startReview(Review(source: url, kind: .backup, backup: backup), name: VMImportName.unused(like: backup.manifest.name))
@@ -145,6 +152,8 @@ final class VMImportSession: ObservableObject {
                 case .wrongPasswordOrDamaged where given != nil:
                     password = ""
                     step = .password(url, isWrong: true)
+                // Without a password there is none that could be wrong.
+                case .wrongPasswordOrDamaged: step = .failed(message: BackupText.message(for: BackupError.damaged("")), review: nil)
                 default: step = .failed(message: BackupText.message(for: error), review: nil)
                 }
             }
@@ -347,7 +356,9 @@ final class VMImportSession: ObservableObject {
         progress = nil
         step = .importing(review)
         let name = name, password = password.isEmpty ? nil : password, restore = restore
+        let allowSleep = keepAwake("Restoring a virtual machine")
         work = Task {
+            defer { allowSleep() }
             do {
                 let restored = try await Self.offMain {
                     try restore(review.source, name, password, token, BackupProgress.steps { progress in
@@ -366,6 +377,7 @@ final class VMImportSession: ObservableObject {
                 let error = error as? BackupError == .wrongPasswordOrDamaged ? BackupError.damaged("") : error
                 step = token.isCancelled ? nil : .failed(message: BackupText.message(for: error), review: review)
             }
+            backupCancellation = nil
         }
     }
 
@@ -435,7 +447,10 @@ extension VMImportSession.Step {
 extension AppModel {
     /// File ▸ Import…: asks for a VM or disk image and starts importing it.
     func chooseImportSource() {
-        guard !importSession.isActive, !exportSession.isActive else { return } // a sheet is already up
+        if isSheetUp {
+            alert = Self.busyAlert(String(localized: "Vitrine can't import anything now"))
+            return
+        }
         let panel = NSOpenPanel()
         panel.title = String(localized: "Import a Virtual Machine")
         panel.message = String(localized: "Choose an OVA or OVF package, a VMware, Parallels Desktop, VirtualBox or UTM virtual machine, or a disk image.")
@@ -460,13 +475,21 @@ extension AppModel {
 
     /// The reason when no import was started.
     func startImport(_ url: URL) -> AlertItem? {
-        guard !importSession.isActive, !exportSession.isActive else {
-            return AlertItem(title: String(localized: "Vitrine can't import “\(url.lastPathComponent)” now"),
-                             message: String(localized: "Another import or export isn't finished yet. Finish or cancel it, then try again."))
-        }
+        if isSheetUp { return Self.importRefusal(url) }
         var problem: String?
         guard !importSession.begin(url, problem: &problem), let problem else { return nil }
         return AlertItem(title: String(localized: "Vitrine can't import “\(url.lastPathComponent)”"), message: problem)
+    }
+
+    /// The Control Center shows one import or export at a time.
+    var isSheetUp: Bool { importSession.isActive || exportSession.isActive }
+
+    static func importRefusal(_ url: URL) -> AlertItem {
+        busyAlert(String(localized: "Vitrine can't import “\(url.lastPathComponent)” now"))
+    }
+
+    static func busyAlert(_ title: String) -> AlertItem {
+        AlertItem(title: title, message: String(localized: "Another import or export isn't finished yet. Finish or cancel it, then try again."))
     }
 }
 

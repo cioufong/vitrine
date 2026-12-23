@@ -6,12 +6,12 @@ import VitrineVZ
 enum ConfigTab: String, CaseIterable, Identifiable {
     case general = "General", options = "Options", hardware = "Hardware", snapshots = "Snapshots"
     var id: String { rawValue }
-    var title: LocalizedStringKey {
+    func title(bundle: Bundle = .main) -> String {
         switch self {
-        case .general: return "General"
-        case .options: return "Options"
-        case .hardware: return "Hardware"
-        case .snapshots: return "Snapshots"
+        case .general: return String(localized: "General", bundle: bundle)
+        case .options: return String(localized: "Options", bundle: bundle)
+        case .hardware: return String(localized: "Hardware", bundle: bundle)
+        case .snapshots: return String(localized: "Snapshots", bundle: bundle)
         }
     }
     var icon: String {
@@ -51,7 +51,7 @@ private struct ConfigurationContent: View {
                     Button { model.configTab = tab } label: {
                         VStack(spacing: 3) {
                             Image(systemName: tab.icon).font(.system(size: 20))
-                            Text(tab.title).font(.caption)
+                            Text(tab.title()).font(.caption)
                         }
                         .frame(width: 78, height: 50)
                         .background(RoundedRectangle(cornerRadius: 7)
@@ -131,7 +131,7 @@ private struct OptionsPane: View {
     var body: some View {
         Form {
             Section("Startup and Shutdown") {
-                Toggle("Start when Vitrine opens", isOn: binding(\.features.startWithVitrine))
+                Toggle(UIName.startWithVitrine.text(), isOn: binding(\.features.startWithVitrine))
                 Picker("When window is closed", selection: binding(\.features.closeAction)) {
                     Text("Suspend").tag(VMConfig.CloseAction.suspend)
                     Text("Shut down").tag(VMConfig.CloseAction.shutDown)
@@ -148,7 +148,7 @@ private struct OptionsPane: View {
                 }
             }
             Section("Sharing") {
-                Toggle("Share clipboard", isOn: binding(\.features.clipboard))
+                Toggle(UIName.shareClipboard.text(), isOn: binding(\.features.clipboard))
                 SharedFoldersEditor(controller: controller)
             }
             Section("Applications") {
@@ -250,41 +250,42 @@ struct SharedFoldersEditor: View {
     }
 }
 
-private struct HardwarePane: View {
-    enum Item: String, CaseIterable, Identifiable {
-        case cpu = "CPU & Memory", graphics = "Graphics", input = "Mouse & Keyboard", sound = "Sound & Camera",
-             usb = "USB & Bluetooth", network = "Network", disk = "Hard Disk"
-        var id: String { rawValue }
-        var title: LocalizedStringKey {
-            switch self {
-            case .cpu: return "CPU & Memory"
-            case .graphics: return "Graphics"
-            case .input: return "Mouse & Keyboard"
-            case .sound: return "Sound & Camera"
-            case .usb: return "USB & Bluetooth"
-            case .network: return "Network"
-            case .disk: return "Hard Disk"
-            }
+/// The panes of the Hardware tab.
+enum HardwareItem: String, CaseIterable, Identifiable {
+    case cpu = "CPU & Memory", graphics = "Graphics", input = "Mouse & Keyboard", sound = "Sound & Camera",
+         usb = "USB & Bluetooth", network = "Network", disk = "Hard Disk"
+    var id: String { rawValue }
+    func title(bundle: Bundle = .main) -> String {
+        switch self {
+        case .cpu: return String(localized: "CPU & Memory", bundle: bundle)
+        case .graphics: return String(localized: "Graphics", bundle: bundle)
+        case .input: return String(localized: "Mouse & Keyboard", bundle: bundle)
+        case .sound: return String(localized: "Sound & Camera", bundle: bundle)
+        case .usb: return String(localized: "USB & Bluetooth", bundle: bundle)
+        case .network: return String(localized: "Network", bundle: bundle)
+        case .disk: return String(localized: "Hard Disk", bundle: bundle)
         }
-        var icon: String {
-            switch self {
-            case .cpu: return "cpu"
-            case .graphics: return "display"
-            case .input: return "keyboard"
-            case .sound: return "speaker.wave.2"
-            case .usb: return "cable.connector"
-            case .network: return "network"
-            case .disk: return "internaldrive"
-            }
-        }
-        /// Settings of these items apply to the running VM too.
-        var isLive: Bool { self == .usb }
     }
+    var icon: String {
+        switch self {
+        case .cpu: return "cpu"
+        case .graphics: return "display"
+        case .input: return "keyboard"
+        case .sound: return "speaker.wave.2"
+        case .usb: return "cable.connector"
+        case .network: return "network"
+        case .disk: return "internaldrive"
+        }
+    }
+    /// Settings of these items apply to the running VM too.
+    var isLive: Bool { self == .usb }
+}
 
+private struct HardwarePane: View {
     @EnvironmentObject var model: AppModel
     let bundle: VMBundle
     @ObservedObject var controller: VirtualMachineController
-    @State private var item: Item = .cpu
+    @State private var item: HardwareItem = .cpu
     /// Another process (vitrinectl) runs the VM: its settings are as locked as if it ran here.
     @State private var runsElsewhere = false
     @StateObject private var accel3D = Acceleration3DSwitch()
@@ -294,8 +295,8 @@ private struct HardwarePane: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            List(Item.allCases, selection: $item) { i in
-                Label(i.title, systemImage: i.icon).tag(i)
+            List(HardwareItem.allCases, selection: $item) { i in
+                Label(i.title(), systemImage: i.icon).tag(i)
             }
             .listStyle(.sidebar)
             .frame(width: 190)

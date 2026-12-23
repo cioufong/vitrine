@@ -268,7 +268,7 @@ private struct ImportReviewForm: View {
             LabeledContent("Protection", value: isProtected ? String(localized: "With a password") : String(localized: "Without a password"))
         }
         Section {
-            Text("A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. If it had clipboard sharing on, that stays on: its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options.")
+            Text(BackupText.reviewWarning())
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

@@ -29,7 +29,7 @@ struct USBMenuItems: View {
             ForEach(attached.filter { if case .image = $0.attachment { return true } else { return false } }) { a in
                 Button("Eject \(a.attachment.localizedLabel)") { model.detachUSB(bundle, id: a.id) }
             }
-            Button("Attach Disk Image as USB Drive…") { model.attachUSBImage(bundle) }
+            Button(UIName.attachUSBImage.text()) { model.attachUSBImage(bundle) }
                 .disabled(!running)
         }
     }

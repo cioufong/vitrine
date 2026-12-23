@@ -16,8 +16,12 @@ final class AppModel: ObservableObject {
     /// Setting it shows the alert at once, on whichever window is in front (not only the Control
     /// Center, which may be closed while the user works in a VM window).
     var alert: AlertItem? {
-        didSet { if let alert { present(alert) } }
+        didSet { if let alert { showAlert(alert) } }
     }
+    /// Tests look at the alert, the question before quitting and the end here instead.
+    lazy var showAlert: (AlertItem) -> Void = { [weak self] in self?.present($0) }
+    lazy var askBeforeStopping: () -> Bool = { [weak self] in self?.confirmStoppingTransfer() ?? true }
+    var terminate: () -> Void = { NSApp.terminate(nil) }
     @Published var configTab: ConfigTab = .general
     /// Bundle paths currently in Coherence mode.
     @Published var coherenceActive: Set<String> = []
@@ -38,20 +42,38 @@ final class AppModel: ObservableObject {
     /// code outside views, such as vitrine://show.
     var openVMWindow: ((String) -> Void)?
     /// The same for the Control Center, for a backup opened in the Finder.
-    var openControlCenter: (() -> Void)?
+    var openControlCenter: (() -> Void)? {
+        didSet {
+            guard openControlCenter != nil, let url = fileToImport else { return }
+            fileToImport = nil
+            handle(url: url)
+        }
+    }
+    /// Opened in the Finder before `openControlCenter` was there.
+    var fileToImport: URL?
     private var subscriptions: [String: AnyCancellable] = [:]
     /// Pending app-catalog requests by bundle path (see createLaunchers).
     var catalogWaiters: [String: (AppCatalog) -> Void] = [:]
     /// The import under way (File ▸ Import…, or a drop on the Control Center), if any.
-    let importSession = VMImportSession()
+    let importSession: VMImportSession
     /// The export under way (Export… in a VM's menu), if any. Never together with an import.
-    let exportSession = VMExportSession()
+    let exportSession: VMExportSession
+
+    /// VMs that another process (vitrinectl) runs, by path, as far as the Control Center's cards have seen.
+    @Published private(set) var runningElsewhere: Set<String> = []
+
+    func runsElsewhere(_ bundle: VMBundle) -> Bool { runningElsewhere.contains(bundle.url.path) }
+
+    func setRunsElsewhere(_ bundle: VMBundle, _ runs: Bool) {
+        guard runs != runsElsewhere(bundle) else { return }
+        if runs { runningElsewhere.insert(bundle.url.path) } else { runningElsewhere.remove(bundle.url.path) }
+    }
 
     /// An import or an export runs that quitting would stop.
     var isTransferring: Bool { importSession.isBusy || exportSession.isBusy }
 
     /// Asks before an import or export under way is thrown away by quitting. True to go ahead.
-    func confirmStoppingTransfer() -> Bool {
+    private func confirmStoppingTransfer() -> Bool {
         guard exportSession.isBusy else { return Self.confirmStoppingImport() }
         let alert = NSAlert()
         alert.messageText = String(localized: "“\(exportSession.bundle?.name ?? "")” is being exported")
@@ -84,20 +106,20 @@ final class AppModel: ObservableObject {
     /// delegate is asked, so with the import sheet up Quit did nothing at all. Here the import or export is
     /// settled first (asking if one is running) and its sheet closed; then the app quits as usual.
     func requestQuit() {
-        guard importSession.isActive || exportSession.isActive else { NSApp.terminate(nil); return }
-        if isTransferring, !confirmStoppingTransfer() { return }
+        guard importSession.isActive || exportSession.isActive else { terminate(); return }
+        if isTransferring, !askBeforeStopping() { return }
         Task { @MainActor in
             await stopTransfers()
             for _ in 0..<100 where isTransferring { try? await Task.sleep(nanoseconds: 50_000_000) }
             importSession.close()
             exportSession.close()
             // The sheet takes a moment to leave its window; quitting before that is refused again.
-            for _ in 0..<60 where NSApp.windows.contains(where: { $0.attachedSheet != nil }) {
+            for _ in 0..<60 where NSApp?.windows.contains(where: { $0.attachedSheet != nil }) == true {
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
             // Not from inside this task: quitting with VMs running waits in a nested run loop for
             // work that runs on the main actor, which this task would still be holding.
-            RunLoop.main.perform { NSApp.terminate(nil) }
+            RunLoop.main.perform { MainActor.assumeIsolated { self.terminate() } }
         }
     }
 
@@ -142,7 +164,9 @@ final class AppModel: ObservableObject {
     @Published var thumbnailGeneration = 0
     private var thumbnailTimer: Timer?
 
-    init() {
+    init(importSession: VMImportSession? = nil, exportSession: VMExportSession? = nil) {
+        self.importSession = importSession ?? VMImportSession()
+        self.exportSession = exportSession ?? VMExportSession()
         Self.recoverLibraryAtLaunch()
         let library = VMLibrary.root
         Task.detached(priority: .utility) { VMBackup.removeLeftovers(in: library) }
@@ -153,7 +177,7 @@ final class AppModel: ObservableObject {
         }
         watchLibrary()
         watchClipboardFocus()
-        importSession.onImported = { [weak self] bundle in
+        self.importSession.onImported = { [weak self] bundle in
             self?.refresh()
             self?.selection = bundle
         }
@@ -193,7 +217,7 @@ final class AppModel: ObservableObject {
     }
 
     func updateClipboardFocus() {
-        let key = NSApp.isActive ? NSApp.keyWindow : nil
+        let key = NSApp?.isActive == true ? NSApp.keyWindow : nil
         for (path, c) in controllers {
             let focused = key.map { $0 === displayWindows[path] || coherence[path]?.owns($0) == true } ?? false
             c.setClipboardFocus(focused)

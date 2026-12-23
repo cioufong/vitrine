@@ -41,12 +41,29 @@ extension AppModel {
         }
     }
 
+    /// Links, and backups opened in the Finder.
+    func handle(urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        if files.count > 1 {
+            alert = AlertItem(title: String(localized: "Vitrine imports one file at a time"),
+                              message: String(localized: "Nothing was imported. Open the files one after another."))
+        } else {
+            files.forEach(handle(url:))
+        }
+        for url in urls where !url.isFileURL { handle(url: url) }
+    }
+
     /// vitrine://launch?vm=…&id=… (a launcher found Vitrine not running), and VM actions for
     /// Shortcuts and scripts: vitrine://start|show|suspend|stop?vm=<VM name>.
     func handle(url: URL) {
         if url.isFileURL {
-            openControlCenter?()
-            NSApp.activate()
+            // The sheet is on the Control Center: without it nobody would see the import.
+            guard let openControlCenter else {
+                if fileToImport == nil { fileToImport = url } else { alert = Self.importRefusal(url) }
+                return
+            }
+            openControlCenter()
+            NSApp?.activate()
             beginImport(url)
             return
         }

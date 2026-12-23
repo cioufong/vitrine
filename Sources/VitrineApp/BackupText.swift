@@ -38,6 +38,10 @@ enum BackupText {
             return String(localized: "The virtual machine is suspended. Resume it and shut it down, or discard its suspended state, before exporting it.", bundle: bundle)
         case .tooBigForDisk:
             return String(localized: "The format of this disk can't hold files over 4 GB. Choose a disk formatted as APFS or ExFAT.", bundle: bundle)
+        case .noPermission(let folder):
+            return String(localized: "You have no permission to save files in “\((folder as NSString).lastPathComponent)”. Choose another folder.", bundle: bundle)
+        case .readOnlyDisk(let folder):
+            return String(localized: "“\((folder as NSString).lastPathComponent)” is on a disk that can only be read. Choose another folder.", bundle: bundle)
         }
     }
 
@@ -53,15 +57,22 @@ enum BackupText {
         }
     }
 
+    /// Before a restore. The backup's description doesn't say whether the clipboard is shared.
+    static func reviewWarning(bundle: Bundle = .main) -> String {
+        String(localized: "A restored virtual machine runs whatever is in the backup, so be careful with one from someone else. If it had clipboard sharing on, that stays on: its guest can read what you copy on this Mac until you turn off “Share clipboard” under Configuration ▸ Options.", bundle: bundle)
+    }
+
     // MARK: After a restore
 
     /// Everything the user should know about a restored VM, and what to do about it.
     static func notes(for restored: VMBackup.Restored, bundle: Bundle = .main) -> [String] {
         var out = restored.notes.flatMap { lines(for: $0, vm: restored.bundle.name, bundle: bundle) }
-        if (try? restored.bundle.loadConfig())?.features.clipboard == true {
-            out.append(String(localized: "Clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off “Share clipboard” under Configuration ▸ Options.", bundle: bundle))
-        }
+        if (try? restored.bundle.loadConfig())?.features.clipboard == true { out.append(clipboardNote(bundle: bundle)) }
         return out
+    }
+
+    static func clipboardNote(bundle: Bundle = .main) -> String {
+        String(localized: "Clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off “Share clipboard” under Configuration ▸ Options.", bundle: bundle)
     }
 
     static func lines(for note: VMBackup.Note, vm: String, bundle: Bundle = .main) -> [String] {
@@ -75,15 +86,15 @@ enum BackupText {
         case .networkReplaced(let old, let name, let new):
             return [networkReplaced(old, name, new, bundle)]
         case .portForwardsKept(let forwards):
-            return [String(localized: "Programs on this Mac reach the guest through port forwards: \(list(forwards)). Remove the ones you don't want under Configuration ▸ Network.", bundle: bundle)]
+            return [String(localized: "Programs on this Mac reach the guest through port forwards: \(list(forwards)). Remove the ones you don't want under Configuration ▸ Hardware ▸ Network.", bundle: bundle)]
         case .portForwardsLeftOut(let forwards):
-            return [String(localized: "Port forwards were left out because they were open to more than this Mac, or need a network the VM no longer has: \(list(forwards)). Add the ones you want under Configuration ▸ Network.", bundle: bundle)]
+            return [String(localized: "Port forwards were left out because they were open to more than this Mac, or need a network the VM no longer has: \(list(forwards)). Add the ones you want under Configuration ▸ Hardware ▸ Network.", bundle: bundle)]
         case .turnedOff(let features):
             return features.map { turnedOff($0, vm: vm, bundle) }
         case .cpusReduced(let from, let to):
-            return [String(localized: "Reduced the processors from \(from) to \(to), the number this Mac has. You can change it under Configuration ▸ CPU & Memory.", bundle: bundle)]
+            return [String(localized: "Reduced the processors from \(from) to \(to), the number this Mac has. You can change it under Configuration ▸ Hardware ▸ CPU & Memory.", bundle: bundle)]
         case .memoryReduced(let from, let to):
-            return [String(localized: "Reduced the memory from \(ImportIssueText.memoryLabel(from, bundle: bundle)) to \(ImportIssueText.memoryLabel(to, bundle: bundle)), the amount this Mac has. Give the VM less under Configuration ▸ CPU & Memory, so that some is left for macOS.", bundle: bundle)]
+            return [String(localized: "Reduced the memory from \(ImportIssueText.memoryLabel(from, bundle: bundle)) to \(ImportIssueText.memoryLabel(to, bundle: bundle)), the amount this Mac has. Give the VM less under Configuration ▸ Hardware ▸ CPU & Memory, so that some is left for macOS.", bundle: bundle)]
         case .notProtected:
             return [String(localized: "You gave a password, but the backup isn't protected with one: anyone could have read or changed it. Only start the VM if you trust where the file comes from.", bundle: bundle)]
         }
@@ -92,25 +103,25 @@ enum BackupText {
     private static func networkReplaced(_ old: VMBackup.Note.NetworkMode, _ name: String, _ new: VMBackup.Note.NetworkMode, _ bundle: Bundle) -> String {
         switch (old, new) {
         case (.network, .nat):
-            return String(localized: "The VM was on the network “\(name)” and now uses the shared network (NAT). You can change it under Configuration ▸ Network.", bundle: bundle)
+            return String(localized: "The VM was on the network “\(name)” and now uses the shared network (NAT). You can change it under Configuration ▸ Hardware ▸ Network.", bundle: bundle)
         case (.network, .none):
-            return String(localized: "The VM was on the network “\(name)” and now has no network, because the old one had no internet access or that isn't known. Choose a network under Configuration ▸ Network.", bundle: bundle)
+            return String(localized: "The VM was on the network “\(name)” and now has no network, because the old one had no internet access or that isn't known. Choose a network under Configuration ▸ Hardware ▸ Network.", bundle: bundle)
         case (.bridged, .nat):
-            return String(localized: "The VM was bridged to “\(name)” and now uses the shared network (NAT). You can change it under Configuration ▸ Network.", bundle: bundle)
+            return String(localized: "The VM was bridged to “\(name)” and now uses the shared network (NAT). You can change it under Configuration ▸ Hardware ▸ Network.", bundle: bundle)
         // A restore makes none of these.
         case (.nat, _), (.hostOnly, _), (.none, _), (.bridged, .none), (_, .hostOnly), (_, .network), (_, .bridged):
-            return String(localized: "The VM has another network now. You can change it under Configuration ▸ Network.", bundle: bundle)
+            return String(localized: "The VM has another network now. You can change it under Configuration ▸ Hardware ▸ Network.", bundle: bundle)
         }
     }
 
     private static func turnedOff(_ feature: VMBackup.Note.Feature, vm: String, _ bundle: Bundle) -> String {
         switch feature {
         case .microphone:
-            return String(localized: "The microphone was turned off. You can turn it on again under Configuration ▸ Sound & Camera.", bundle: bundle)
+            return String(localized: "The microphone was turned off. You can turn it on again under Configuration ▸ Hardware ▸ Sound & Camera.", bundle: bundle)
         case .startWithVitrine:
             return String(localized: "The VM no longer starts by itself. You can turn on “Start when Vitrine opens” again under Configuration ▸ Options.", bundle: bundle)
         case .connectNewUSBDevices:
-            return String(localized: "New USB devices no longer go to the VM by themselves: Vitrine asks first. You can change that under Configuration ▸ USB & Bluetooth.", bundle: bundle)
+            return String(localized: "New USB devices no longer go to the VM by themselves: Vitrine asks first. You can change that under Configuration ▸ Hardware ▸ USB & Bluetooth.", bundle: bundle)
         case .gdbPort:
             return String(localized: "The GDB port was turned off. You can turn it on again in Terminal: vitrinectl set \(vm) --gdb <PORT>", bundle: bundle)
         }

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 @testable import VitrineApp
@@ -249,22 +250,210 @@ final class VMExportSessionTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: file.path))
     }
 
+    func testHintGoesWhenTheVMIsStarted() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        defer { for _ in 0..<9 { gate.signal() } }
+        let isStopped = CurrentValueSubject<Bool, Never>(true)
+        let session = VMExportSession { _, _, _, _, progress in
+            progress(.init(stage: .writing, fraction: 0.1))
+            gate.wait()
+            progress(.init(stage: .writing, fraction: 0.2))
+            gate.wait()
+        }
+        session.begin(try makeVM(in: root), isStopped: isStopped.eraseToAnyPublisher())
+        session.choose(file)
+        session.usesPassword = false
+        session.start()
+        await waitUntil { session.canStartVM }
+        isStopped.send(false)
+        XCTAssertFalse(session.canStartVM)
+        // Not back with the next step.
+        gate.signal()
+        await waitUntil { session.progress?.fraction == 0.2 }
+        XCTAssertFalse(session.canStartVM)
+        isStopped.send(true)
+        XCTAssertTrue(session.canStartVM)
+        gate.signal()
+        await waitUntil { !session.isBusy }
+    }
+
+    func testProgressAfterTheEndIsIgnored() async throws {
+        let late = Box<((VMBackup.Progress) -> Void)?>(nil)
+        let session = ready(try makeVM(in: root)) { _, _, _, _, progress in
+            progress(.init(stage: .writing, fraction: 0.1))
+            late.value = progress
+            throw BackupError.damaged("")
+        }
+        session.start()
+        await waitUntil { !session.isBusy }
+        let shown = session.progress
+        late.value?(.init(stage: .checking, fraction: 0.9))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(session.progress?.stage, shown?.stage)
+        XCTAssertNotEqual(session.progress?.stage, .checking)
+    }
+
+    func testMacStaysAwakeWhileExporting() async throws {
+        let awake = Awake()
+        let ends: [(Error?, VMExportSession.Step?)] = [(nil, .finished(file, size: 0)), (VitrineError.cancelled, nil), (BackupError.damaged(""), .failed("The backup is damaged."))]
+        for (error, step) in ends {
+            let gate = DispatchSemaphore(value: 0)
+            let session = VMExportSession(engine: { _, _, _, _, _ in gate.wait(); if let error { throw error } }, keepAwake: awake.hook)
+            session.begin(try makeVM(in: root, name: "vm\(awake.begun)"))
+            session.choose(file)
+            session.usesPassword = false
+            XCTAssertEqual(awake.held, 0)
+            session.start()
+            XCTAssertEqual(awake.held, 1)
+            gate.signal()
+            await waitUntil { !session.isBusy && awake.held == 0 }
+            XCTAssertEqual(session.step, step)
+        }
+        XCTAssertEqual(awake.begun, 3)
+    }
+
+    // MARK: In the app
+
+    /// Alerts and quitting are only recorded.
+    private func makeModel(importSession: VMImportSession? = nil, exportSession: VMExportSession? = nil) -> (AppModel, Box<[AppModel.AlertItem]>) {
+        let model = AppModel(importSession: importSession, exportSession: exportSession)
+        let alerts = Box<[AppModel.AlertItem]>([])
+        model.showAlert = { alerts.value.append($0) }
+        model.terminate = { XCTFail("quit") }
+        model.openControlCenter = {}
+        return (model, alerts)
+    }
+
+    private func makeBackup(of vm: VMBundle) throws {
+        try VMBackup.export(vm, to: file, password: nil, vitrineVersion: "1", cancellation: BackupCancellation()) { _ in }
+    }
+
     /// The Control Center shows one sheet at a time.
     func testNotTogetherWithAnImport() async throws {
-        let model = AppModel()
+        let (model, alerts) = makeModel()
         let vm = try makeVM(in: root)
-        try VMBackup.export(vm, to: file, password: nil, vitrineVersion: "1", cancellation: BackupCancellation()) { _ in }
+        try makeBackup(of: vm)
         model.beginExport(vm)
         XCTAssertTrue(model.exportSession.isActive)
-        XCTAssertNotNil(model.startImport(file))
+        model.beginImport(file)
+        XCTAssertEqual(alerts.value.count, 1)
+        model.chooseImportSource()
+        XCTAssertEqual(alerts.value.count, 2)
         XCTAssertFalse(model.importSession.isActive)
         model.exportSession.close()
-        XCTAssertNil(model.startImport(file))
+        model.beginImport(file)
         XCTAssertTrue(model.importSession.isActive)
+        XCTAssertEqual(alerts.value.count, 2)
         model.beginExport(vm)
         XCTAssertFalse(model.exportSession.isActive)
+        XCTAssertEqual(alerts.value.count, 3)
+        XCTAssertTrue(alerts.value.last?.title.contains("box") == true)
         await waitUntil { !model.importSession.isBusy }
         model.importSession.close()
+    }
+
+    /// Opened in the Finder before any window could hand over how the Control Center is opened.
+    func testOpenedBackupWaitsForTheWindow() async throws {
+        let (model, alerts) = makeModel()
+        try makeBackup(of: try makeVM(in: root))
+        model.openControlCenter = nil
+        model.handle(url: file)
+        XCTAssertFalse(model.importSession.isActive)
+        var opened = 0
+        model.openControlCenter = { opened += 1 }
+        XCTAssertEqual(opened, 1)
+        XCTAssertTrue(model.importSession.isActive)
+        await waitUntil { !model.importSession.isBusy }
+        model.importSession.close()
+        // Only once.
+        model.openControlCenter = { opened += 1 }
+        XCTAssertEqual(opened, 1)
+        XCTAssertFalse(model.importSession.isActive)
+        model.handle(urls: [file])
+        XCTAssertEqual(opened, 2)
+        XCTAssertTrue(model.importSession.isActive)
+        XCTAssertEqual(alerts.value.count, 0)
+        await waitUntil { !model.importSession.isBusy }
+        model.importSession.close()
+    }
+
+    func testSeveralOpenedFilesAreRefused() throws {
+        let (model, alerts) = makeModel()
+        model.handle(urls: [file, root.appendingPathComponent("b.vitrinebackup")])
+        XCTAssertFalse(model.importSession.isActive)
+        XCTAssertEqual(alerts.value.count, 1)
+    }
+
+    /// Set by the Control Center's cards, for the menu bar icon's menu.
+    func testVMsThatRunElsewhere() throws {
+        let (model, _) = makeModel()
+        let vm = try makeVM(in: root)
+        XCTAssertFalse(model.runsElsewhere(vm))
+        model.setRunsElsewhere(vm, true)
+        XCTAssertTrue(model.runsElsewhere(vm))
+        model.setRunsElsewhere(vm, false)
+        XCTAssertFalse(model.runsElsewhere(vm))
+    }
+
+    /// An export that ends only when it is cancelled, and then takes a moment to clean up.
+    private func exporting(_ cleanedUp: Box<Bool>) throws -> VMExportSession {
+        let session = ready(try makeVM(in: root)) { _, _, _, cancellation, _ in
+            while !cancellation.isCancelled { usleep(1000) }
+            usleep(50_000)
+            cleanedUp.value = true
+            throw VitrineError.cancelled
+        }
+        session.start()
+        return session
+    }
+
+    func testQuitFromTheMenu() async throws {
+        let cleanedUp = Box(false), quit = Box(false)
+        let (model, _) = makeModel(exportSession: try exporting(cleanedUp))
+        var asked = 0
+        model.askBeforeStopping = { asked += 1; return false }
+        model.requestQuit()
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(model.exportSession.isBusy)
+        XCTAssertFalse(model.exportSession.cancelling)
+
+        model.askBeforeStopping = { true }
+        model.terminate = { XCTAssertTrue(cleanedUp.value); XCTAssertFalse(model.exportSession.isActive); quit.value = true }
+        model.requestQuit()
+        await waitUntil { quit.value }
+        model.terminate = {}
+    }
+
+    /// The Dock's Quit, logging out: AppKit asks the delegate.
+    func testTerminate() async throws {
+        let cleanedUp = Box(false), reply = Box<Bool?>(nil)
+        let (model, _) = makeModel(exportSession: try exporting(cleanedUp))
+        let delegate = AppDelegate()
+        delegate.replyToTerminate = { XCTAssertTrue(cleanedUp.value); reply.value = $0 }
+        model.askBeforeStopping = { false }
+        XCTAssertEqual(delegate.applicationShouldTerminate(.shared), .terminateCancel)
+        XCTAssertTrue(model.exportSession.isBusy)
+        model.askBeforeStopping = { true }
+        XCTAssertEqual(delegate.applicationShouldTerminate(.shared), .terminateLater)
+        await waitUntil { reply.value != nil }
+        XCTAssertEqual(reply.value, true)
+        XCTAssertFalse(model.exportSession.isActive)
+        XCTAssertEqual(delegate.applicationShouldTerminate(.shared), .terminateNow)
+    }
+}
+
+final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
+}
+
+/// Counts what holds the Mac awake.
+final class Awake {
+    private(set) var begun = 0, held = 0
+    lazy var hook: KeepAwake = { [unowned self] _ in
+        begun += 1; held += 1
+        return { self.held -= 1 }
     }
 }
 

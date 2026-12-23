@@ -147,10 +147,12 @@ extension VMBackup {
         return Restored(bundle: bundle, notes: notes)
     }
 
-    /// What the restored VM takes of the disk with `library`, which exists.
+    /// What the restored VM takes of the disk with `library`, which may not exist yet.
     public static func sizeOnDisk(of manifest: BackupManifest, in library: URL = VMLibrary.root) -> UInt64 {
         // Without holes in files (a disk formatted as ExFAT) the disks take their full size.
-        let hasHoles = pathconf(library.path, _PC_MIN_HOLE_SIZE) > 0
+        var folder = library.standardizedFileURL
+        while access(folder.path, F_OK) != 0, folder.path != "/" { folder.deleteLastPathComponent() }
+        let hasHoles = pathconf(folder.path, _PC_MIN_HOLE_SIZE) > 0
         return manifest.files.reduce(0) { $0 + (hasHoles ? $1.dataBytes : $1.size) }
     }
 

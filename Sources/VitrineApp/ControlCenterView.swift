@@ -59,7 +59,17 @@ struct ControlCenterView: View {
         .modifier(ImportHost(session: model.importSession))
         .modifier(ExportHost(session: model.exportSession))
         .navigationTitle("Control Center")
-        .onAppear {
+        .modifier(WindowOpener(model: model))
+    }
+}
+
+/// Hands the model the ways to open windows, which only views have.
+struct WindowOpener: ViewModifier {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
             model.openVMWindow = { [openWindow] path in openWindow(id: "vm", value: path) }
             model.openControlCenter = { [openWindow] in openWindow(id: "control-center") }
         }
@@ -140,11 +150,14 @@ struct VMCard: View {
                     // lockOwner() may wait briefly for a starting process to write its pid: not on the main thread.
                     let owner = idle ? await Task.detached { b.lockOwner() }.value : nil
                     externalOwner = owner.flatMap { $0.pid == getpid() ? nil : $0.pid }
+                    if !Task.isCancelled { model.setRunsElsewhere(bundle, externalOwner != nil) }
                     // An external runner may have suspended, discarded, or restored state since
                     // this controller was created. Refresh only once no process owns the bundle.
                     if idle && owner == nil { controller.refreshSavedState() }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
+                // Nobody looks any more.
+                model.setRunsElsewhere(bundle, false)
             }
     }
 

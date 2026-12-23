@@ -749,6 +749,14 @@ final class BackupRestoreTests: XCTestCase {
     }
 
     /// A disk without holes needs room for the full size of the files.
+    /// Before the first VM there is no library folder.
+    func testSizeWithoutALibrary() {
+        let manifest = BackupManifest(created: Date(), vitrineVersion: "", vmID: UUID(), name: "", guestOS: "linux", architecture: "aarch64", backend: "vz",
+                                      installedOS: nil, files: [.init(path: "disk.img", size: 64 << 30, dataBytes: 1 << 20)])
+        XCTAssertEqual(VMBackup.sizeOnDisk(of: manifest, in: library), 1 << 20)
+        XCTAssertEqual(VMBackup.sizeOnDisk(of: manifest, in: library.appendingPathComponent("not/there/yet")), 1 << 20)
+    }
+
     func testDiskWithoutHoles() throws {
         let image = root.appendingPathComponent("disk.sparseimage"), mount = root.appendingPathComponent("disk")
         guard try runTool("/usr/bin/hdiutil", ["create", "-quiet", "-type", "SPARSE", "-size", "60m", "-fs", "ExFAT", "-volname", "VITRINETEST", image.path]) == 0,

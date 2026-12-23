@@ -33,7 +33,7 @@ struct VitrineApp: App {
         Window("Software Update", id: "update") { UpdateView() }
             .windowResizability(.contentSize)
 
-        WindowGroup("Configuration", id: "config", for: String.self) { $path in
+        WindowGroup(UIName.configuration.text(), id: "config", for: String.self) { $path in
             if let path {
                 ConfigurationView(bundle: VMBundle(url: URL(fileURLWithPath: path))).environmentObject(model)
             }
@@ -55,6 +55,8 @@ struct VitrineApp: App {
             StatusMenu().environmentObject(model)
         } label: {
             Image(systemName: model.coherenceActive.isEmpty ? "square.on.square" : "square.on.square.fill")
+                // There from the launch on, also when the Control Center isn't.
+                .modifier(WindowOpener(model: model))
         }
     }
 }
@@ -136,7 +138,7 @@ struct VitrineCommands: Commands {
                 Text("No virtual machine selected")
             }
         }
-        CommandMenu("Devices") {
+        CommandMenu(UIName.devicesMenu.text()) {
             if let b = bundle, let c = model.controller(for: b) {
                 USBMenuItems(bundle: b, controller: c)
             } else {
@@ -197,7 +199,7 @@ private struct StatusMenuItem: View {
 
     var body: some View {
         Menu("\(bundle.name) — \(controller.state.label)") {
-            VMActionsMenu(bundle: bundle, controller: controller)
+            VMActionsMenu(bundle: bundle, controller: controller, runsElsewhere: model.runsElsewhere(bundle))
         }
     }
 }
@@ -205,6 +207,8 @@ private struct StatusMenuItem: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var demo: (SyntheticGuest, CoherenceController)?
     private var guestAppObserver: NSObjectProtocol?
+    /// Replaced by tests.
+    var replyToTerminate: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -242,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             // On a cold launch the model may not exist yet.
             for _ in 0..<40 where AppModel.shared == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
-            for url in urls { AppModel.shared?.handle(url: url) }
+            AppModel.shared?.handle(urls: urls)
         }
     }
 
@@ -278,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let removeDockIcons = { MainActor.assumeIsolated { for b in model.bundles { GuestAppDock.shared.removeAll(b) } } }
         // An import or export under way is stopped (its half-made VM or file removed) before quitting, once the user agrees.
         let transferring = MainActor.assumeIsolated { model.isTransferring }
-        if transferring, !MainActor.assumeIsolated({ model.confirmStoppingTransfer() }) { return .terminateCancel }
+        if transferring, !MainActor.assumeIsolated({ model.askBeforeStopping() }) { return .terminateCancel }
         guard transferring || !model.liveControllers.isEmpty else { removeDockIcons(); return .terminateNow }
         // VMs with a drive attached can't be suspended safely: ask before shutting them down.
         let blocked = MainActor.assumeIsolated { model.activeControllers.filter { $0.suspendBlocker != nil } }
@@ -295,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if transferring { await model.stopTransfers() }
             let quit = model.liveControllers.isEmpty ? true : await model.prepareVMsForQuit()
             if quit { removeDockIcons() }
-            NSApp.reply(toApplicationShouldTerminate: quit)
+            replyToTerminate(quit)
         }
         return .terminateLater
     }

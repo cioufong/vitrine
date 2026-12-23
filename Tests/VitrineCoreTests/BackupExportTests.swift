@@ -106,10 +106,10 @@ final class BackupExportTests: XCTestCase {
     }
 
     /// A small disk of its own, detached when the test ends.
-    private func attachDisk(_ format: String, size: String) throws -> URL {
+    private func attachDisk(_ format: String, size: String, readOnly: Bool = false) throws -> URL {
         let image = root.appendingPathComponent("\(UUID()).sparseimage"), mount = root.appendingPathComponent("disk-\(UUID())")
         guard try runTool("/usr/bin/hdiutil", ["create", "-quiet", "-type", "SPARSE", "-size", size, "-fs", format, "-volname", "VITRINETEST", image.path]) == 0,
-              try runTool("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse", "-mountpoint", mount.path, image.path]) == 0
+              try runTool("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse"] + (readOnly ? ["-readonly"] : []) + ["-mountpoint", mount.path, image.path]) == 0
         else { throw XCTSkip("can't make a disk image here") }
         addTeardownBlock { _ = try? runTool("/usr/bin/hdiutil", ["detach", "-quiet", "-force", mount.path]) }
         return mount
@@ -372,6 +372,11 @@ final class BackupExportTests: XCTestCase {
         try assertNothingLeft(bundle, expected: ["work.vitrinebackup"])
     }
 
+    func testReadOnlyDisk() throws {
+        let disk = try attachDisk("HFS+", size: "2g", readOnly: true)
+        XCTAssertThrowsError(try export(try makeVM(), to: disk.appendingPathComponent("x"))) { XCTAssertEqual($0 as? BackupError, .readOnlyDisk(disk.path)) }
+    }
+
     func testFoldersThatCannotTakeIt() throws {
         let bundle = try makeVM()
         assertFails(bundle, "/missing", to: folder.appendingPathComponent("missing/x.vitrinebackup"))
@@ -380,6 +385,7 @@ final class BackupExportTests: XCTestCase {
         assertFails(bundle, "too long", to: folder.appendingPathComponent(String(repeating: "x", count: 300)))
         chmod(folder.path, 0o500)
         assertFails(bundle, "no permission", folder.path)
+        XCTAssertThrowsError(try export(bundle, to: folder.appendingPathComponent("x"))) { XCTAssertEqual($0 as? BackupError, .noPermission(folder.path)) }
         chmod(folder.path, 0o700)
         try assertNothingLeft(bundle)
 

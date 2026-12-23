@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 import VitrineCore
 import VitrineVZ
@@ -34,8 +35,12 @@ final class VMExportSession: ObservableObject {
     /// Why the chosen file can't be written.
     @Published private(set) var destinationProblem: String?
     @Published private(set) var progress: VMBackup.Progress?
-    /// The engine has released the VM: it can be started while the backup is written.
-    @Published private(set) var canStartVM = false
+    /// The engine has released the VM.
+    @Published private var isReleased = false
+    /// The VM doesn't run, here or elsewhere.
+    @Published private var isStopped = true
+    /// It can be started while the backup is written, and wasn't yet.
+    var canStartVM: Bool { isReleased && isStopped }
     @Published private(set) var cancelling = false
 
     // What the user can change in the sheet.
@@ -44,10 +49,15 @@ final class VMExportSession: ObservableObject {
     @Published var repeated = ""
 
     private let engine: Engine
+    private let keepAwake: KeepAwake
+    private var stoppedUpdates: AnyCancellable?
     private var cancellation: BackupCancellation?
     private var work: Task<Void, Never>?
 
-    init(engine: @escaping Engine = VMExportSession.export) { self.engine = engine }
+    init(engine: @escaping Engine = VMExportSession.export, keepAwake: @escaping KeepAwake = BackupProgress.keepAwake) {
+        self.engine = engine
+        self.keepAwake = keepAwake
+    }
 
     nonisolated static func export(_ bundle: VMBundle, to url: URL, password: String?, cancellation: BackupCancellation,
                                    progress: @escaping (VMBackup.Progress) -> Void) throws {
@@ -84,14 +94,16 @@ final class VMExportSession: ObservableObject {
 
     // MARK: Setup
 
-    func begin(_ bundle: VMBundle) {
+    /// `isStopped` says whether the VM runs, on the main actor.
+    func begin(_ bundle: VMBundle, isStopped: AnyPublisher<Bool, Never> = Just(true).eraseToAnyPublisher()) {
         guard !isActive else { return }
         self.bundle = bundle
         readable = VMBackup.readable(in: bundle, config: (try? bundle.loadConfig()) ?? VMConfig(name: bundle.name))
         destination = nil
         destinationProblem = nil
         progress = nil
-        canStartVM = false
+        isReleased = false
+        stoppedUpdates = isStopped.sink { [weak self] stopped in MainActor.assumeIsolated { self?.isStopped = stopped } }
         cancelling = false
         usesPassword = true
         step = .setup
@@ -143,11 +155,13 @@ final class VMExportSession: ObservableObject {
         let token = BackupCancellation()
         cancellation = token
         progress = nil
-        canStartVM = false
+        isReleased = false
         cancelling = false
         step = .exporting
         let password = usesPassword ? password : nil, engine = engine
+        let allowSleep = keepAwake("Exporting a virtual machine")
         work = Task {
+            defer { allowSleep() }
             do {
                 try await VMImportSession.offMain {
                     try engine(bundle, destination, password, token, BackupProgress.steps { progress in
@@ -157,7 +171,7 @@ final class VMExportSession: ObservableObject {
                         DispatchQueue.main.async { MainActor.assumeIsolated {
                             guard self.cancellation === token else { return }
                             self.progress = progress
-                            if isFree { self.canStartVM = true }
+                            if isFree { self.isReleased = true }
                         } }
                     })
                 }
@@ -198,8 +212,17 @@ final class VMExportSession: ObservableObject {
     }
 }
 
+/// Keeps the Mac from going to sleep by itself until the returned closure is called.
+typealias KeepAwake = (_ reason: String) -> () -> Void
+
 /// The engine's progress as the sheets show it.
 enum BackupProgress {
+    /// Not `SleepGuard`: that one follows the setting for running VMs.
+    static let keepAwake: KeepAwake = { reason in
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: reason)
+        return { ProcessInfo.processInfo.endActivity(activity) }
+    }
+
     /// Passes on only what can be seen: a new stage, or another percent of it. For one thread.
     static func steps(_ show: @escaping (VMBackup.Progress) -> Void) -> (VMBackup.Progress) -> Void {
         var last: (VMBackup.Progress.Stage, Int)?
@@ -232,8 +255,14 @@ extension AppModel {
     /// Export… in a VM's menu. Its sheet is on the Control Center, which has only one at a time: not during an
     /// import, nor another export.
     func beginExport(_ bundle: VMBundle) {
-        guard !importSession.isActive else { return }
-        exportSession.begin(bundle)
+        if isSheetUp {
+            alert = Self.busyAlert(String(localized: "Vitrine can't export “\(bundle.name)” now"))
+            return
+        }
+        guard let controller = controller(for: bundle) else { exportSession.begin(bundle); return }
+        exportSession.begin(bundle, isStopped: controller.$state.combineLatest($runningElsewhere) { state, elsewhere in
+            [.stopped, .error].contains(state) && !elsewhere.contains(bundle.url.path)
+        }.eraseToAnyPublisher())
     }
 
     func chooseExportDestination() {

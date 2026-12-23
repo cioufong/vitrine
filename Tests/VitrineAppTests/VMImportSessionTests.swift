@@ -176,12 +176,12 @@ final class BackupImportSessionTests: XCTestCase {
 
     /// Quitting: the real engine, stopped while it unpacks.
     func testCancelAndWaitLeavesNoVM() async throws {
-        let session = VMImportSession { url, name, password, cancellation, progress in
+        let session = VMImportSession(restore: { url, name, password, cancellation, progress in
             try VMBackup.restore(url, name: name, password: password, cancellation: cancellation) {
                 if $0.stage == .writing { while !cancellation.isCancelled { usleep(1000) } }
                 progress($0)
             }
-        }
+        })
         await begin(session, try backup(password: nil))
         session.startImport()
         await waitUntil { session.isBusy }
@@ -191,11 +191,11 @@ final class BackupImportSessionTests: XCTestCase {
     }
 
     func testProgressAndCancelWhileRestoring() async throws {
-        let session = VMImportSession { _, _, _, cancellation, progress in
+        let session = VMImportSession(restore: { _, _, _, cancellation, progress in
             progress(.init(stage: .writing, fraction: 0.4))
             while !cancellation.isCancelled { usleep(1000) }
             throw VitrineError.cancelled
-        }
+        })
         await begin(session, try backup(password: nil))
         session.startImport()
         await waitUntil { session.progress?.fraction == 0.4 }
@@ -206,13 +206,77 @@ final class BackupImportSessionTests: XCTestCase {
 
     /// The password opened the backup before, so it isn't the password.
     func testDamageFoundWhileRestoringIsNotAWrongPassword() async throws {
-        let session = VMImportSession { _, _, _, _, _ in throw BackupError.wrongPasswordOrDamaged }
+        let session = VMImportSession(restore: { _, _, _, _, _ in throw BackupError.wrongPasswordOrDamaged })
         await begin(session, try backup(password: nil))
         session.startImport()
         await waitUntil { !session.isBusy }
         XCTAssertEqual(failure(session), "The backup is damaged.")
         session.back()
         XCTAssertEqual(try review(of: session).kind, .backup)
+    }
+
+    /// Without a password there is none that could be wrong.
+    func testDamageWithoutAPasswordIsNotAWrongPassword() async throws {
+        let session = VMImportSession(readManifest: { _, _ in throw BackupError.wrongPasswordOrDamaged })
+        await begin(session, try backup(password: nil))
+        XCTAssertEqual(failure(session), "The backup is damaged.")
+    }
+
+    func testCancelWhileThePasswordIsTried() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        let session = VMImportSession(readManifest: { _, password in
+            guard password != nil else { throw BackupError.needsPassword }
+            gate.wait()
+            throw BackupError.wrongPasswordOrDamaged
+        })
+        await begin(session, try backup(password: "long enough"))
+        session.password = "wrong one"
+        session.submitPassword()
+        XCTAssertTrue(session.isBusy)
+        session.cancel()
+        XCTAssertTrue(session.cancelling)
+        XCTAssertTrue(session.isBusy)
+        gate.signal()
+        await waitUntil { !session.isBusy }
+        // Closed, and doesn't ask again.
+        XCTAssertFalse(session.isActive)
+        XCTAssertEqual(session.password, "")
+    }
+
+    func testProgressAfterTheEndIsIgnored() async throws {
+        let late = Box<((VMBackup.Progress) -> Void)?>(nil)
+        let session = VMImportSession(restore: { _, _, _, _, progress in
+            progress(.init(stage: .writing, fraction: 0.4))
+            late.value = progress
+            throw BackupError.damaged("")
+        })
+        await begin(session, try backup(password: nil))
+        session.startImport()
+        await waitUntil { !session.isBusy }
+        late.value?(.init(stage: .checking, fraction: 0.9))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNotEqual(session.progress?.stage, .checking)
+    }
+
+    func testMacStaysAwakeWhileRestoring() async throws {
+        let awake = Awake()
+        let url = try backup(password: nil)
+        for error in [nil, VitrineError.cancelled, BackupError.damaged("")] as [Error?] {
+            let gate = DispatchSemaphore(value: 0)
+            let session = VMImportSession(restore: { url, name, password, cancellation, progress in
+                gate.wait()
+                if let error { throw error }
+                return try VMBackup.restore(url, name: name, password: password, cancellation: cancellation, progress: progress)
+            }, keepAwake: awake.hook)
+            await begin(session, url)
+            XCTAssertEqual(awake.held, 0)
+            session.startImport()
+            XCTAssertEqual(awake.held, 1)
+            gate.signal()
+            await waitUntil { !session.isBusy && awake.held == 0 }
+        }
+        XCTAssertEqual(awake.begun, 3)
     }
 
     func testFileThatIsNoBackup() async throws {

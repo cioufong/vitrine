@@ -66,6 +66,10 @@ public enum BackupError: Error, LocalizedError, Equatable {
     case suspended(String)
     /// The folder's disk has a format that can't hold files over 4 GB.
     case tooBigForDisk(String)
+    /// The user may not save files in the folder.
+    case noPermission(String)
+    /// The folder is on a disk that can only be read.
+    case readOnlyDisk(String)
 
     public var errorDescription: String? {
         switch self {
@@ -80,6 +84,8 @@ public enum BackupError: Error, LocalizedError, Equatable {
         case .inUse(let reason): return reason
         case .suspended(let name): return "\(name) is suspended; shut it down (or discard its suspended state) before exporting it"
         case .tooBigForDisk(let folder): return "The format of the disk with \(folder) can't hold files over 4 GB; choose a disk formatted as APFS or ExFAT."
+        case .noPermission(let folder): return "You have no permission to save files in \(folder)."
+        case .readOnlyDisk(let folder): return "\(folder) is on a disk that can only be read."
         }
     }
 }
