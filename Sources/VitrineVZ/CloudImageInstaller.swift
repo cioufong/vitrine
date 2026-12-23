@@ -320,7 +320,7 @@ public enum CloudImageInstaller {
     /// by default: it does so in any state of the desktop, also while that is still starting.
     private static func shutDownOnPowerButton(_ o: Options) -> [String] {
         let folder = "/home/\(o.username)/.config/xfce4/xfconf/xfce-perchannel-xml"
-        let lines = [
+        let lines: [String] = [
             #"<?xml version="1.0" encoding="UTF-8"?>"#,
             #"<channel name="xfce4-power-manager" version="1.0">"#,
             #"  <property name="xfce4-power-manager" type="empty">"#,
@@ -448,20 +448,42 @@ public enum CloudImageInstaller {
     /// Downloads (or reuses) the distro's image and checks it against the publisher's checksum list.
     /// A cached copy that no longer matches (a newer "latest", or a damaged file) is downloaded again
     /// once; a fresh download that does not match is deleted and the install fails.
-    static func verifiedDownload(_ distro: Distro, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+    static func verifiedDownload(
+        _ distro: Distro,
+        list: @Sendable (Distro) async throws -> String = { try await expectedDigest(for: $0) },
+        download: @Sendable (Distro, @escaping @Sendable (Double) -> Void) async throws -> URL = { try await cachedImage(of: $0, progress: $1) },
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
         for attempt in 0..<2 {
             // Fetched per attempt: "latest" may have moved on while the first copy was checked.
-            let expected = try await expectedDigest(for: distro)
-            let file = try await RestoreImages.downloadToCache(distro.url, subdirectory: "linux/\(distro.id)") { f, _, _ in
-                progress(f)
-            }
-            if try digest(of: file, distro.checksum) == expected { return file }
-            try FileManager.default.removeItem(at: file)
+            let expected = try await list(distro)
+            let file = try await download(distro, progress)
+            // Another process may find the same outdated image and delete it before this one has read it.
+            let found = try unlessGone { try digest(of: file, distro.checksum) }
+            if found == expected { return file }
+            try deleteImage(file)
             if attempt == 1 {
                 throw VitrineError.backend("\(distro.url.lastPathComponent) does not match its published \(distro.checksum.rawValue) checksum; the download was deleted")
             }
         }
         preconditionFailure("unreachable")
+    }
+
+    static func deleteImage(_ file: URL) throws {
+        _ = try unlessGone { try FileManager.default.removeItem(at: file) }
+    }
+
+    /// nil when the file no longer exists.
+    private static func unlessGone<T>(_ work: () throws -> T) throws -> T? {
+        do {
+            return try work()
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    private static func cachedImage(of distro: Distro, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        try await RestoreImages.downloadToCache(distro.url, subdirectory: "linux/\(distro.id)") { f, _, _ in progress(f) }
     }
 
     static func expectedDigest(for distro: Distro) async throws -> String {
