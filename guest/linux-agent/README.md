@@ -149,7 +149,9 @@ This installs:
   (`After=graphical-session.target`, `Restart=on-failure`), enabled for all
   users' desktops with `systemctl --global enable`. The account that runs
   `install.sh` also gets it from the guest's start: a link in
-  `~/.config/systemd/user/default.target.wants` and `loginctl enable-linger`
+  `~/.config/systemd/user/default.target.wants` and `loginctl enable-linger`,
+  with which its other user services also start with the guest and outlive a
+  logout. `/etc/vitrine-agent.uid` names it
 - `/etc/xdg/autostart/vitrine-agent.desktop` — imports `DISPLAY`/`XAUTHORITY`
   into the user manager and starts the service at login (needed on desktops
   that never reach `graphical-session.target`, e.g. XFCE)
@@ -167,10 +169,11 @@ journalctl --user -u vitrine-agent -f
 
 The service runs `vitrine-agent --headless-fallback`: without an X display the
 agent reports the address and statistics, keeps the clock, runs commands and
-copies files, and offers no windows, clipboard or input. It looks for a display
-every 3 s and ends when there is one, so that systemd starts it again with the
-desktop; the full agent ends when its X server goes away. While another account
-is logged in to an X11 desktop, it leaves the port to that account's agent.
+copies files, and offers no windows, clipboard or input. The autostart entry
+restarts it at login, now with the desktop; the full agent ends when its X
+server goes away, and systemd starts it again. Only the account in
+`/etc/vitrine-agent.uid` runs it without a desktop. While another account is
+logged in to a desktop, it leaves the port to that account's agent.
 
 Flags: `--unix PATH`, `--tcp ADDR`, `--serial PATH`, `--port N` (vsock),
 `--display :0`, `--scale N` (0 = auto), `--command-key super|ctrl`,

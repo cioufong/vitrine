@@ -157,7 +157,7 @@ public enum AgentInstaller {
     }
 
     /// Linux: copies the linux-agent package to ~/.local/share/vitrine-agent and runs its install.sh
-    /// (installs the binary and enables the systemd user service in the graphical session).
+    /// (installs the binary and enables the systemd user service, for this account also without a desktop).
     static func installLinux(into bundle: VMBundle) async throws -> String {
         guard let pkg = linuxAgentPackage() else {
             throw VitrineError.fileNotFound("linux-agent package (run scripts/build-linux-agent.sh)")

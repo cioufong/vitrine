@@ -24,6 +24,19 @@ func TestOffersNothingThatNeedsADesktop(t *testing.T) {
 	}
 }
 
+func TestAllowedForOneAccount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "uid")
+	if Allowed(path, 1000) {
+		t.Error("allowed without the file")
+	}
+	if err := os.WriteFile(path, []byte("1000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !Allowed(path, 1000) || Allowed(path, 1001) || Allowed(path, 100) {
+		t.Error("not exactly the account in the file")
+	}
+}
+
 func TestDesktopOfAnother(t *testing.T) {
 	const seat = "# This is private data. Do not parse.\nIS_VIRTUAL=0\nACTIVE=c2\nACTIVE_UID=1001\nSESSIONS=c2 5\n"
 	for _, c := range []struct {
@@ -35,7 +48,7 @@ func TestDesktopOfAnother(t *testing.T) {
 		{"our own", seat, "UID=1001\nTYPE=x11\nCLASS=user\n", 1001, false},
 		{"the login screen", seat, "UID=1001\nTYPE=x11\nCLASS=greeter\n", 1000, false},
 		{"a text console", seat, "UID=1001\nTYPE=tty\nCLASS=user\n", 1000, false},
-		{"Wayland", seat, "UID=1001\nTYPE=wayland\nCLASS=user\n", 1000, false},
+		{"another's Wayland desktop", seat, "UID=1001\nTYPE=wayland\nCLASS=user\n", 1000, true},
 		{"nobody at the screen", "IS_VIRTUAL=0\n", "", 1000, false},
 		{"no logind", "", "", 1000, false},
 	} {

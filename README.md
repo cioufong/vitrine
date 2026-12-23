@@ -123,7 +123,7 @@ Verified end-to-end on an M1 Max running macOS 27:
 - **AI agents (MCP)**: `vitrinectl mcp` lets an MCP client create VMs with unattended Debian,
   Ubuntu, Fedora, Windows 11 or macOS installs, clone them, start and stop them, see their screens, type
   and click (as the VM's own keyboard and pointer, so also at login screens and in installers), run
-  commands and copy files (through the guest agent while a user is logged in, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
+  commands and copy files (through the guest agent when it is connected, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
   keyboard can't type (accents, CJK, emoji) goes through the guest agent. Created end to end through
   MCP so far: headless Debian 13, Windows 11 Arm and macOS 27; Unicode typing checked byte for byte
   in a Debian Xfce terminal, Windows PowerShell and macOS Terminal (pasted through the guest

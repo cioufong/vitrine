@@ -96,7 +96,7 @@ This is on for every VM; there is no setting to turn it off. What it means:
 
 - The control socket (`control.sock` in the VM bundle) is readable and writable by your user only.
   Anything running as you can already do the same through `vitrinectl`.
-- Commands run as the logged-on guest user. On Windows guests that is the account Vitrine's agent
+- Commands run as the logged-on guest user; in a Linux guest without one, as the account that installed the agent. On Windows guests that is the account Vitrine's agent
   runs as, elevated (the agent's scheduled task runs with highest privileges), through `cmd.exe /c`.
 - In a Linux guest with a desktop, logging in to it replaces the agent, usually some seconds after the start. A
   command or copy still running through the agent then is cut off and reported as failed.

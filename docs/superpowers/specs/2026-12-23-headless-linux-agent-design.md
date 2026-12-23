@@ -15,15 +15,16 @@ named networks hide it from the Mac), and commands and file copies worked only o
 ## Approaches
 
 1. **One service that falls back (chosen).** The same user service starts with the account's user manager
-   (`loginctl enable-linger`). Without a display it runs headless and ends when the display appears; systemd starts it
-   again, now with the desktop. When the X server goes away the full agent ends in the same way.
+   (`loginctl enable-linger`). Without a display it runs headless; the autostart entry restarts it at login, now with
+   the desktop. When the X server goes away the full agent ends in the same way.
 2. Two services with `Conflicts=`: more states to get wrong, and Xfce never stops the graphical target.
 3. A system service as root: every command from the host would need to change the user, and a bug would cost more.
 
 ## Details
 
 - `--headless-fallback` turns it on; without it the agent fails as before when there is no display.
-- The port has room for one agent. When another account is logged in to an X11 desktop, the headless agent leaves the
+- The port has room for one agent. Only the account that installed it (`/etc/vitrine-agent.uid`) runs it without a
+  desktop. When another account is logged in to a desktop, the headless agent leaves the
   port to theirs. It reads that from logind's state in `/run/systemd`.
 - `/dev/virtio-ports/org.vitrine.agent.0` belongs to the VM's account; `uaccess` alone covers only whoever is
   logged in at the screen.

@@ -434,7 +434,7 @@ enum MCPServer {
             return [text("pressed \(chords.map { $0.joined(separator: "+") }.joined(separator: " "))")]
         },
         Tool(name: "exec", title: "Run command",
-             description: "Runs a shell command in the guest and returns its exit code and output (cmd.exe on Windows guests, elevated as the logged-on user). Goes through the guest agent when a user is logged in, otherwise over SSH. Each output stream is cut at 256 KiB.",
+             description: "Runs a shell command in the guest and returns its exit code and output (cmd.exe on Windows guests, elevated as the logged-on user). Goes through the guest agent when it is connected, otherwise over SSH. Each output stream is cut at 256 KiB.",
              properties: ["name": vmName, "command": ["type": "string"],
                           "timeout": ["type": "number", "description": "Seconds before the command is stopped (default 600, at most 3600)"]],
              required: ["name", "command"], destructive: true) { a in
@@ -648,7 +648,7 @@ enum MCPServer {
                 }
             }
             if agent { return "Set up, with Vitrine's agent installed. Once it has booted, \(tools)" }
-            return "The guest is booting and finishing setup; screenshot shows how far. exec works once its SSH server is up or a user is logged in with the agent (agentInstalled turns true when Vitrine's agent is in)."
+            return "The guest is booting and finishing setup; screenshot shows how far. exec works once its SSH server is up or the agent is connected (agentInstalled turns true when Vitrine's agent is in)."
         case .created:
             return "Created. start_vm boots it; setup finishes inside the guest."
         case .failed:

@@ -37,7 +37,7 @@ func openBackend(o backendOptions) (platformBackend, error) {
 			}()
 			return b, nil
 		}
-		if !o.headless {
+		if !o.headless || !headless.Allowed("/etc/vitrine-agent.uid", os.Getuid()) {
 			return nil, err
 		}
 		if !desktopOfAnother() {

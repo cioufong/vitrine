@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// DesktopOfAnother reports whether an account other than uid is logged in to an X11 desktop at the guest's screen.
+// DesktopOfAnother reports whether an account other than uid is logged in to a desktop at the guest's screen.
 // That account's agent needs the port to the host, which has room for one. run is logind's state,
 // normally /run/systemd; without it nobody is.
 func DesktopOfAnother(run string, uid int) bool {
@@ -19,8 +19,15 @@ func DesktopOfAnother(run string, uid int) bool {
 		return false
 	}
 	session := readState(filepath.Join(run, "sessions", filepath.Base(seat["ACTIVE"])))
-	// Not the login screen, a text console, or a Wayland desktop, where the full agent can't run.
-	return session["CLASS"] == "user" && session["TYPE"] == "x11"
+	// Not the login screen or a text console. On Wayland that account's agent uses Xwayland.
+	return session["CLASS"] == "user" && (session["TYPE"] == "x11" || session["TYPE"] == "wayland")
+}
+
+// Allowed reports whether the account uid may run the agent without a desktop. install.sh writes the only one that may
+// to path: another account's agent would otherwise take the port when it logs out, and run the host's commands.
+func Allowed(path string, uid int) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && strings.TrimSpace(string(data)) == strconv.Itoa(uid)
 }
 
 // readState reads KEY=value lines; empty when there is no such file.
