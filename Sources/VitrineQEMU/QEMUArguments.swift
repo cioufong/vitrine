@@ -150,6 +150,7 @@ public enum QEMUArguments {
         // Plenty of ports so QEMU never auto-inserts a USB hub (that would break suspend/resume when
         // the audio device is hot-unplugged around migration).
         a += ["-device", "qemu-xhci,id=xhci,p2=15,p3=15"] + usbDisks
+        // A VM from Virtualization.framework may still have the installer it no longer started from.
         if let media = config.installMedia {
             let iso = bundle.resolve(media).path
             // format=raw: probing would let an "ISO" that is really a qcow2/VMDK pull in a host file
@@ -158,7 +159,7 @@ public enum QEMUArguments {
             if arch == .aarch64 && windows {
                 a += ["-device", "virtio-scsi-pci,id=scsi0", "-device", "scsi-cd,bus=scsi0.0,drive=cd0,bootindex=0"]
             } else if arch == .aarch64 {
-                a += ["-device", "usb-storage,bus=xhci.0,drive=cd0,removable=on,bootindex=0"]
+                a += ["-device", "usb-storage,bus=xhci.0,drive=cd0,removable=on,bootindex=\(likeVZ ? 2 : 0)"]
             } else {
                 a += ["-device", "ide-cd,drive=cd0,bus=ide.0,bootindex=0"] // q35 AHCI: one device per bus
             }

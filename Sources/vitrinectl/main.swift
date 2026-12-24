@@ -650,14 +650,16 @@ do {
         try args.requireKnown(options: [], flags: [])
         let b = try VMLibrary.find(args.arg(0, "name"))
         nonisolated(unsafe) var shown = -1
-        let result = try LinuxToQEMU.convert(b) { f in
-            let percent = Int(f * 100)
-            if isatty(STDERR_FILENO) != 0, percent != shown { shown = percent; progressBar(f, "disk") }
+        let result = stoppable(leaves: "\(b.name) wasn't changed") { cancellation in
+            try LinuxToQEMU.convert(b, cancellation: cancellation) { f in
+                let percent = Int(f * 100)
+                if isatty(STDERR_FILENO) != 0, percent != shown { shown = percent; progressBar(f, "disk") }
+            }
         }
         if shown >= 0 { fputs("\n", stderr) }
         print("\(b.name) runs on QEMU now; `vitrinectl set \"\(b.name)\" --3d on` turns 3D acceleration on")
         for note in result.notes { print("note: \(note.message)") }
-        print("to go back: vitrinectl snapshot restore \"\(b.name)\" \(result.snapshot.id.uuidString.prefix(8))")
+        print("to go back (loses what changes in the VM from now on): vitrinectl snapshot restore \"\(b.name)\" \(result.snapshot.id.uuidString.prefix(8))")
 
     case "export":
         try exportBackup(args)

@@ -11,13 +11,14 @@ public enum LinuxToQEMU {
         public var notes: [VMConfig.QEMUConversionNote]
     }
 
-    /// Blocks; minutes for a large sparse (ASIF) disk. `progress` is only called for those.
-    public static func convert(_ bundle: VMBundle, progress: (Double) -> Void = { _ in }) throws -> Result {
+    /// Blocks; minutes for a large sparse (ASIF) disk. `progress` is only called for those, and only their
+    /// copying can be cancelled. Then nothing has changed.
+    public static func convert(_ bundle: VMBundle, cancellation: BackupCancellation = .init(), progress: (Double) -> Void = { _ in }) throws -> Result {
         _ = try QEMUEnvironment.detect() // or the VM couldn't start any more
-        return try convert(bundle, freeSpace: DiskImage.freeSpace, progress: progress)
+        return try convert(bundle, freeSpace: DiskImage.freeSpace) { try cancellation.check(); progress($0) }
     }
 
-    static func convert(_ bundle: VMBundle, freeSpace: (URL) -> UInt64?, progress: (Double) -> Void) throws -> Result {
+    static func convert(_ bundle: VMBundle, freeSpace: (URL) -> UInt64?, progress: (Double) throws -> Void) throws -> Result {
         try bundle.withExclusiveLock {
             let before = try bundle.loadConfig()
             if let refusal = before.qemuConversionRefusal { throw VitrineError.invalidConfig(refusal) }
@@ -28,9 +29,9 @@ public enum LinuxToQEMU {
             try checkKernel(after, in: bundle)
 
             let sparse = after.disks.map(\.path).filter { DiskImage.format(of: bundle.resolve($0)) == .asif }
-            // Only the VM's own files are replaced; the others are the user's.
-            if let outside = sparse.first(where: { !SnapshotStore.isInBundle($0) }) {
-                throw VitrineError.unsupported("QEMU can't read \(outside): it has Apple's sparse image format (ASIF). Remove that disk from the VM first")
+            // Only the VM's own files are replaced; the others, also behind a symlink, are the user's.
+            if let outside = sparse.first(where: { !SnapshotStore.isInBundle($0, bundle) }) {
+                throw VitrineError.unsupported("QEMU can't read \(outside), which isn't in the VM's folder: it has Apple's sparse image format (ASIF). Take that disk out of `disks` in the VM's config.json first")
             }
             let needed = sparse.reduce(UInt64(1) << 30) { $0 + DiskImage.allocatedSize(of: bundle.resolve($1)) }
             if !sparse.isEmpty, let free = freeSpace(bundle.url), free < needed {
@@ -40,8 +41,9 @@ public enum LinuxToQEMU {
             let store = SnapshotStore(bundle: bundle, lockHeldByCaller: true)
             let snapshot = try store.create(name: snapshotName)
             do {
+                guard Set(sparse).isSubset(of: snapshot.files) else { throw VitrineError.io("the snapshot of \(bundle.name) lacks a disk") }
                 for (i, path) in sparse.enumerated() {
-                    try replaceWithRaw(bundle.resolve(path)) { progress((Double(i) + $0) / Double(sparse.count)) }
+                    try replaceWithRaw(bundle.resolve(path)) { try progress((Double(i) + $0) / Double(sparse.count)) }
                 }
                 try writeBootEntries(bundle)
                 try bundle.updateConfig { config in
@@ -79,8 +81,8 @@ public enum LinuxToQEMU {
 
     /// The raw copy takes the name of the old image: Virtualization.framework tells them apart by content,
     /// so the VM still starts if the rest doesn't happen, and going back to the snapshot leaves no file behind.
-    private static func replaceWithRaw(_ disk: URL, progress: (Double) -> Void) throws {
-        let fresh = disk.appendingPathExtension("qemu-new")
+    private static func replaceWithRaw(_ disk: URL, progress: (Double) throws -> Void) throws {
+        let fresh = disk.appendingPathExtension(DiskImage.unfinishedCopySuffix)
         try? FileManager.default.removeItem(at: fresh) // of an attempt that was cut short
         do {
             try DiskImage.copyASIFToRaw(disk, to: fresh, progress: progress)

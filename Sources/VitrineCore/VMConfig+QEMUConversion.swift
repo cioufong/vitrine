@@ -4,14 +4,15 @@ public extension VMConfig {
     /// What is different for the user once a Linux VM runs on QEMU. `message` is English, for the CLI; the app
     /// shows a translated sentence per case.
     enum QEMUConversionNote: Equatable, Sendable, CaseIterable {
-        case rosettaOff, nestedVirtualizationOff, sharedFolders, noAddress
+        case rosettaOff, nestedVirtualizationOff, sharedFolders, noAddress, macLoopback
 
         public var message: String {
             switch self {
             case .rosettaOff: "Rosetta is off: QEMU doesn't have it, so x86_64 programs no longer run"
             case .nestedVirtualizationOff: "nested virtualization is off: QEMU doesn't have it"
-            case .sharedFolders: "shared folders no longer appear in /mnt/vitrine; mount each one in the guest (`vitrinectl share list` shows how)"
+            case .sharedFolders: "shared folders no longer appear in /mnt/vitrine; mount each one in the guest (`vitrinectl share list` shows how). While one is mounted the VM can't be suspended"
             case .noAddress: "the Mac can't reach the VM by an address of its own any more; forwarded ports and `vitrinectl exec` work"
+            case .macLoopback: "the VM can now reach services that only listen on this Mac itself (127.0.0.1), at 10.0.2.2; `--network offline` or `allow:…` prevents it"
             }
         }
     }
@@ -30,6 +31,7 @@ public extension VMConfig {
         if features.nestedVirtualization { notes.append(.nestedVirtualizationOff) }
         if !shares.isEmpty { notes.append(.sharedFolders) }
         if network.usesQEMUUserNetwork { notes.append(.noAddress) }
+        if network.mode == .nat { notes.append(.macLoopback) }
         return notes
     }
 

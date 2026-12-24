@@ -70,7 +70,7 @@ private struct ConfigurationContent: View {
                 switch model.configTab {
                 case .general: GeneralPane(bundle: bundle, controller: controller)
                 case .options: OptionsPane(bundle: bundle, controller: controller)
-                case .hardware: HardwarePane(bundle: bundle, controller: controller)
+                case .hardware: HardwarePane(bundle: bundle, controller: controller, qemuConversions: model.qemuConversions)
                 case .snapshots: SnapshotsPane(bundle: bundle, controller: controller)
                 }
             }
@@ -305,11 +305,11 @@ private struct HardwarePane: View {
     /// Another process (vitrinectl) runs the VM: its settings are as locked as if it ran here.
     @State private var runsElsewhere = false
     @StateObject private var accel3D = Acceleration3DSwitch()
-    @StateObject private var qemuConversion = QEMUConversion()
+    @ObservedObject var qemuConversions: QEMUConversions
     @State private var confirmsQEMUConversion = false
     @StateObject private var driver3D = Windows3DDriverButton()
 
-    var locked: Bool { runsElsewhere || (controller.state != .stopped && controller.state != .error) }
+    var locked: Bool { runsElsewhere || qemuConversions.isMoving(bundle) || (controller.state != .stopped && controller.state != .error) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -501,7 +501,7 @@ private struct HardwarePane: View {
                     Text("Eject after installing so the VM boots from its own disk.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if controller.config.guestOS == .linux {
+            if controller.config.guestOS == .linux && controller.config.effectiveBackend == .vz { // Options has QEMU's commands
                 Section("Shared folders in Linux") {
                     Text("sudo mount -t virtiofs vitrine /mnt/vitrine").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     if controller.config.features.rosetta {
@@ -559,7 +559,7 @@ private struct HardwarePane: View {
             if let error = accel3D.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-            if let progress = qemuConversion.progress {
+            if let progress = qemuConversions.progress[bundle.url.path] {
                 ProgressView("Moving the VM to QEMU…", value: progress)
             } else if controller.config.acceleration3DUnavailability == .needsQEMU {
                 Button("Move to QEMU…") { confirmsQEMUConversion = true }
@@ -575,7 +575,7 @@ private struct HardwarePane: View {
 
     private func moveToQEMU() {
         Task { @MainActor in
-            do { try await qemuConversion.run(bundle) } catch { model.report(error, "Could not move the VM to QEMU") }
+            do { try await qemuConversions.run(bundle) } catch { model.report(error, "Could not move the VM to QEMU") }
             controller.reloadConfig()
         }
     }

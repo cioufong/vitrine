@@ -1,13 +1,29 @@
 import Foundation
 
 public extension DiskImage {
+    /// What the names of `copyASIFToRaw`'s files in a VM end with, until it is done with them.
+    static let unfinishedCopySuffix = "qemu-new", attachedCloneSuffix = "qemu-source"
+
     /// Copies an ASIF image into a new raw one that takes no space for zeros. Blocks; may take minutes.
-    static func copyASIFToRaw(_ source: URL, to destination: URL, progress: (Double) -> Void = { _ in }) throws {
+    /// What `progress` throws ends it.
+    static func copyASIFToRaw(_ source: URL, to destination: URL, progress: (Double) throws -> Void = { _ in }) throws {
         guard let size = virtualSize(of: source), size > 0 else {
             throw VitrineError.unsupported("macOS can't read the disk image \(source.lastPathComponent) (Apple's sparse image format needs macOS 26 or later)")
         }
-        let device = try attachUnmounted(source)
-        defer { _ = try? runTool("/usr/sbin/diskutil", ["eject", device]) }
+        // A clone is attached: macOS keeps an image attached if this is killed, and Virtualization.framework
+        // can't start a VM from one that is.
+        let clone = source.appendingPathExtension(attachedCloneSuffix)
+        unlink(clone.path)
+        guard clonefile(source.path, clone.path, 0) == 0 else {
+            throw VitrineError.io("can't clone \(source.lastPathComponent): \(String(cString: strerror(errno)))")
+        }
+        defer { unlink(clone.path) }
+        try progress(0)
+        let device = try attachUnmounted(clone)
+        defer {
+            // Ctrl-C reaches diskutil too.
+            for _ in 0..<3 where (try? runTool("/usr/sbin/diskutil", ["eject", device])) == nil {}
+        }
         // The raw device: the other one goes through the buffer cache.
         try copySparse(from: device.replacingOccurrences(of: "/dev/disk", with: "/dev/rdisk"), size: size, to: destination, progress: progress)
     }
@@ -36,7 +52,7 @@ public extension DiskImage {
     }
 
     /// Copies `size` bytes and leaves holes for blocks of zeros.
-    internal static func copySparse(from source: String, size: UInt64, to destination: URL, progress: (Double) -> Void = { _ in }) throws {
+    internal static func copySparse(from source: String, size: UInt64, to destination: URL, progress: (Double) throws -> Void = { _ in }) throws {
         func fail(_ what: String) -> VitrineError { .io("\(what): \(String(cString: strerror(errno)))") }
         let input = open(source, O_RDONLY | O_CLOEXEC)
         guard input >= 0 else { throw fail("can't read \(source)") }
@@ -83,7 +99,7 @@ public extension DiskImage {
                 start += length
             }
             offset += UInt64(want)
-            progress(Double(offset) / Double(size))
+            try progress(Double(offset) / Double(size))
         }
         punchZeros(upTo: size)
         guard fcntl(output, F_FULLFSYNC) == 0 || fsync(output) == 0 else { throw fail("can't write \(destination.lastPathComponent)") }

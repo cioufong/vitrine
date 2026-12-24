@@ -79,7 +79,7 @@ final class LinuxToQEMUTests: XCTestCase {
         let bundle = try vm { $0.features.rosetta = true; $0.features.nestedVirtualization = true }
         let before = try bundle.loadConfig()
         let result = try convert(bundle)
-        XCTAssertEqual(result.notes, [.rosettaOff, .nestedVirtualizationOff, .noAddress])
+        XCTAssertEqual(result.notes, [.rosettaOff, .nestedVirtualizationOff, .noAddress, .macLoopback])
         let after = try bundle.loadConfig()
         XCTAssertEqual(after.effectiveBackend, .qemu)
         XCTAssertEqual(after.virtualizationHardware, true)
@@ -111,6 +111,83 @@ final class LinuxToQEMUTests: XCTestCase {
         try SnapshotStore(bundle: bundle).restore(result.snapshot.id)
         XCTAssertEqual(DiskImage.format(of: disk), .asif)
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: bundle.url.path).contains { $0.contains("new") })
+    }
+
+    /// Ctrl-C, or quitting the app, while the disk is copied.
+    func testCancellingLeavesTheVMAsItWas() throws {
+        let bundle = try vm(format: .asif), before = try bundle.loadConfig()
+        let disk = bundle.resolve(before.disks[0].path)
+        guard DiskImage.format(of: disk) == .asif else { throw XCTSkip("needs macOS 26") }
+        let files = Set(try FileManager.default.contentsOfDirectory(atPath: bundle.url.path)).union(["snapshots", "run.lock"])
+        XCTAssertThrowsError(try LinuxToQEMU.convert(bundle, freeSpace: { _ in 1 << 40 }) { if $0 > 0 { throw VitrineError.cancelled } }) {
+            XCTAssertEqual($0 as? VitrineError, .cancelled)
+        }
+        XCTAssertEqual(DiskImage.format(of: disk), .asif)
+        XCTAssertEqual(SnapshotStore(bundle: bundle).list().count, 0)
+        XCTAssertEqual(try bundle.loadConfig(), before)
+        XCTAssertTrue(Set(try FileManager.default.contentsOfDirectory(atPath: bundle.url.path)).isSubset(of: files))
+        let attached = Process(), out = Pipe()
+        attached.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        attached.arguments = ["info"]
+        attached.standardOutput = out
+        try attached.run()
+        XCTAssertFalse(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).contains(folder.lastPathComponent))
+    }
+
+    /// Killed meanwhile: the next use of the VM removes what was left.
+    func testLeftoversGoWithTheNextUse() throws {
+        let bundle = try vm()
+        let disk = bundle.resolve(try bundle.loadConfig().disks[0].path).path
+        for suffix in ["qemu-new", "qemu-source"] { try Data([1]).write(to: URL(fileURLWithPath: disk + "." + suffix)) }
+        try bundle.withExclusiveLock {}
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: bundle.url.path).contains { $0.contains("qemu-") })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disk))
+    }
+
+    func testDisksOutsideTheVMAreNotReplaced() throws {
+        let outside = folder.appendingPathComponent("theirs")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let image = outside.appendingPathComponent("data.asif")
+        guard try DiskImage.create(at: image, sizeBytes: 32 << 20, format: .asif) == .asif else { throw XCTSkip("needs macOS 26") }
+        for path in [image.path, "ext/data.asif", "link.asif"] {
+            let bundle = try vm { $0.disks = [.init(path: path, readOnly: true)] }
+            try FileManager.default.createSymbolicLink(at: bundle.resolve("ext"), withDestinationURL: outside)
+            try FileManager.default.createSymbolicLink(at: bundle.resolve("link.asif"), withDestinationURL: image)
+            XCTAssertThrowsError(try convert(bundle), path) { XCTAssertTrue($0.localizedDescription.contains("isn't in the VM's folder"), "\($0)") }
+            XCTAssertEqual(DiskImage.format(of: image), .asif)
+            XCTAssertEqual(SnapshotStore(bundle: bundle).list().count, 0)
+            try FileManager.default.removeItem(at: bundle.url)
+        }
+    }
+
+    func testReplacesSeveralSparseDisks() throws {
+        let bundle = try vm(format: .asif) { $0.disks = [.init(path: "data.asif")] }
+        guard try DiskImage.create(at: bundle.resolve("data.asif"), sizeBytes: 64 << 20, format: .asif) == .asif else { throw XCTSkip("needs macOS 26") }
+        var last = -1.0
+        let result = try LinuxToQEMU.convert(bundle, freeSpace: { _ in 1 << 40 }) { XCTAssertGreaterThanOrEqual($0, last); last = $0 }
+        XCTAssertEqual(last, 1)
+        let disks = try bundle.loadConfig().disks.map { bundle.resolve($0.path) }
+        XCTAssertEqual(disks.map { DiskImage.format(of: $0) }, [.raw, .raw])
+        XCTAssertEqual(disks.map { DiskImage.virtualSize(of: $0) }, [32 << 20, 64 << 20])
+        try SnapshotStore(bundle: bundle).restore(result.snapshot.id)
+        XCTAssertEqual(disks.map { DiskImage.format(of: $0) }, [.asif, .asif])
+    }
+
+    /// An AI agent's way back keeps today's access, but not what the other backend can't start with.
+    func testAnAgentsRestoreAcrossTheMove() throws {
+        let bundle = try vm(), result = try convert(bundle)
+        try bundle.updateConfig { $0.features.gdbPort = 5555 }
+        try SnapshotStore(bundle: bundle).restore(result.snapshot.id, access: .asNow)
+        let back = try bundle.loadConfig()
+        XCTAssertEqual(back.effectiveBackend, .vz)
+        XCTAssertNoThrow(try back.validate(bundle: bundle))
+
+        let moved = try convert(bundle)
+        let onQEMU = try SnapshotStore(bundle: bundle).create(name: "on QEMU")
+        try SnapshotStore(bundle: bundle).restore(moved.snapshot.id)
+        try bundle.updateConfig { $0.shares = [.init(hostPath: "/tmp/a,b", name: "a", readOnly: true)] }
+        XCTAssertThrowsError(try SnapshotStore(bundle: bundle).restore(onQEMU.id, access: .asNow))
+        XCTAssertEqual(try bundle.loadConfig().effectiveBackend, .vz)
     }
 
     func testRefusals() throws {
@@ -163,6 +240,9 @@ final class LinuxToQEMUTests: XCTestCase {
             let usb = try XCTUnwrap(devices.firstIndex(of: "usb-storage,bus=xhci.0,serial=vitrine2,drive=disk2"))
             XCTAssertGreaterThan(usb, try XCTUnwrap(devices.firstIndex { $0.hasPrefix("qemu-xhci") }))
         }
+        c.installMedia = "/i.iso" // the guest was starting from its disk
+        XCTAssertTrue(arguments(c).contains("usb-storage,bus=xhci.0,drive=cd0,removable=on,bootindex=2"))
+        c.installMedia = nil
         c.virtualizationHardware = nil // a VM made on QEMU stays as it was
         let a = arguments(c)
         XCTAssertEqual(a.filter { $0.hasPrefix("nvme,") }.count, 3)

@@ -251,4 +251,34 @@ final class Acceleration3DSettingTests: XCTestCase {
         XCTAssertFalse(installed.value)
         XCTAssertEqual(sw.errorMessage, "Shut down the VM to change 3D acceleration.")
     }
+
+    /// Quitting stops a move and waits for it; the window that started it doesn't matter.
+    @MainActor func testCancellingAMoveToQEMUWaitsForIt() async throws {
+        let ended = expectation(description: "cleaned up")
+        let moves = QEMUConversions { _, cancellation, progress in
+            progress(0.5)
+            while !cancellation.isCancelled { usleep(1000) }
+            ended.fulfill()
+            throw VitrineError.cancelled
+        }
+        let vm = VMBundle(url: URL(fileURLWithPath: "/tmp/vitrine-none/box.vitrinevm"))
+        let run = Task { try await moves.run(vm) }
+        while moves.progress[vm.url.path] != 0.5 { try await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertTrue(moves.isBusy && moves.isMoving(vm))
+        try await moves.run(vm) // a second click does nothing
+        await moves.cancelAndWait()
+        await fulfillment(of: [ended], timeout: 0)
+        try await run.value // cancelled: nothing to report
+        XCTAssertFalse(moves.isBusy)
+        XCTAssertEqual(moves.progress, [:])
+    }
+
+    @MainActor func testAFailedMoveToQEMUIsReported() async {
+        let moves = QEMUConversions { _, _, _ in throw VitrineError.io("no") }
+        do {
+            try await moves.run(VMBundle(url: URL(fileURLWithPath: "/tmp/vitrine-none/box.vitrinevm")))
+            XCTFail("no error")
+        } catch { XCTAssertEqual(error as? VitrineError, .io("no")) }
+        XCTAssertFalse(moves.isBusy)
+    }
 }

@@ -67,7 +67,9 @@ public struct SnapshotStore: Sendable {
     }
 
     /// Whether a disk's path names a file in the VM's bundle.
-    public static func isInBundle(_ path: String) -> Bool { isDiskPath(path) }
+    public static func isInBundle(_ path: String, _ bundle: VMBundle) -> Bool {
+        isDiskPath(path) && (try? validatePath(path, in: bundle.url)) != nil
+    }
 
     static func isDiskPath(_ path: String) -> Bool {
         guard isRelativePath(path), let first = pathComponents(path).first else { return false }
@@ -285,6 +287,10 @@ public struct SnapshotStore: Sendable {
         case .asNow:
             let now = try bundle.loadConfig()
             new.takeAccess(from: now)
+            if new.effectiveBackend != now.effectiveBackend { // moved to QEMU in between
+                if new.effectiveBackend == .vz { new.features.gdbPort = nil } // it has none
+                try new.validate() // shared folders that one backend takes may not work on the other
+            }
             var given = new // The time zone is the agent's to set in the running guest.
             given.features.timeSync = old.features.timeSync
             given.features.timeZone = old.features.timeZone
