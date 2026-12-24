@@ -171,7 +171,7 @@ struct Args {
     /// A misspelled option must not be passed over: without `--sites` a VM reaches every site.
     func requireKnown(options known: Set<String>, flags knownFlags: Set<String>) throws {
         guard let odd = Set(options.keys).subtracting(known).union(flags.subtracting(knownFlags)).min() else { return }
-        throw VitrineError.invalidConfig("there is no option --\(odd) here")
+        throw VitrineError.invalidConfig("there is no option --\(odd.prefix { $0 != "=" }) here")
     }
 
     func requireValues() {

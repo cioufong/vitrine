@@ -60,7 +60,7 @@ struct GatewayOptions {
 
     func save(_ c: VMConfig, in b: VMBundle) throws {
         guard let chosen else { return try b.saveConfig(c) }
-        defer { if let now = c.network.gateway { print("network: \(now.summary)") } }
         try GatewaySecrets.keep(chosen.secret, for: c) { try b.saveConfig(c) }
+        if let now = c.network.gateway { print("network: \(now.summary)") }
     }
 }

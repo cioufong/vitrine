@@ -93,6 +93,10 @@ struct NetworkAdapterSection: View {
             sites = (config.network.gateway?.allow ?? []).joined(separator: "\n")
             proxy = config.network.gateway?.socks5.map(ProxyFields.init) ?? ProxyFields()
         }
+        // Changed elsewhere, by vitrinectl for one: what the box shows is what gets saved. Sites that aren't saved yet stay.
+        .onChange(of: config.network.gateway?.allow) { _, now in
+            if let now { sites = now.joined(separator: "\n") }
+        }
         if source == .vpn {
             Section("VPN") {
                 if let tunnel = config.network.gateway?.wireguard {
