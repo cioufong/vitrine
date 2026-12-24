@@ -390,6 +390,26 @@ final class SnapshotIntegrityTests: XCTestCase {
         XCTAssertNoThrow(try SnapshotStore(bundle: bundle).restore(snapshot.id))
     }
 
+    /// What the gateway had told the guest belongs to the guest's memory.
+    func testWhatTheGatewayToldTheGuestGoesWithItsMemory() throws {
+        let bundle = try makeBundle(), store = SnapshotStore(bundle: bundle)
+        try Data("memory".utf8).write(to: bundle.savedStateURL)
+        try Data("then".utf8).write(to: bundle.suspendedGatewayURL)
+        let with = try store.create(name: "with")
+        try bundle.discardSavedState()
+        let off = try store.create(name: "off")
+        try store.restore(with.id)
+        XCTAssertEqual(try Data(contentsOf: bundle.suspendedGatewayURL), Data("then".utf8))
+        try fm.removeItem(at: bundle.suspendedGatewayURL)
+        let without = try store.create(name: "without")
+        for snapshot in [without, off] {
+            try Data("memory".utf8).write(to: bundle.savedStateURL)
+            try Data("now".utf8).write(to: bundle.suspendedGatewayURL)
+            try store.restore(snapshot.id)
+            XCTAssertFalse(fm.fileExists(atPath: bundle.suspendedGatewayURL.path), snapshot.name)
+        }
+    }
+
     func testResolveRefusesShortOrAmbiguousKeys() throws {
         let bundle = try makeBundle(), store = SnapshotStore(bundle: bundle)
         func add(_ id: String, _ name: String) throws {

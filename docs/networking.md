@@ -61,6 +61,8 @@ place. Neither needs an administrator's password or macOS 26.
   exist", and are never sent on to a DNS server. Offline, no name does.
 - Connections are made only to addresses the guest got for an allowed name in the last hour. An address
   typed in is refused.
+- A suspended VM still knows those addresses when it is resumed, so Vitrine keeps them beside its saved state, and they
+  count for ten more minutes, if the sites are still the same.
 - The Mac itself, the networks it is on, and private addresses are never reachable, even if an allowed name points to them.
 - **Offline** differs from Disconnected in that the guest still has an adapter and an address, which some
   programs need.

@@ -19,7 +19,7 @@ import (
 )
 
 // Version is reported in Hello.
-const Version = "0.7.0"
+const Version = "0.7.1"
 
 // Polling intervals.
 var (

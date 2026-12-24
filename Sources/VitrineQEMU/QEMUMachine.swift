@@ -426,6 +426,7 @@ public final class QEMUMachine: @unchecked Sendable {
     func resumeSavedState() async throws {
         try await waitForIncomingMigration()
         try? FileManager.default.removeItem(at: bundle.qemuStateURL)
+        try? FileManager.default.removeItem(at: bundle.suspendedGatewayURL)
     }
 
     private func waitForIncomingMigration() async throws {

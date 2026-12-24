@@ -50,6 +50,8 @@ public struct VMBundle: Sendable, Hashable {
     public var tpmStateDirectory: URL { url.appendingPathComponent("tpm", isDirectory: true) }
     /// QEMU: saved machine state for suspend/resume.
     public var qemuStateURL: URL { url.appendingPathComponent("state.qemusave") }
+    /// Suspended behind a gateway: what its next one must know (`GatewayMemory`).
+    public var suspendedGatewayURL: URL { url.appendingPathComponent("state.gateway.json") }
     public var qemuLogURL: URL { url.appendingPathComponent("qemu.log") }
     /// Short-lived sockets (QMP, VNC, agent, TPM). Kept under /tmp: AF_UNIX paths are limited to 104 bytes.
     public var socketDirectory: URL {
@@ -94,7 +96,7 @@ public struct VMBundle: Sendable, Hashable {
         for file in [savedStateURL, qemuStateURL] {
             do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
         }
-        for file in [savedStateUSBMarkerURL, savedStateSpiceMarkerURL, suspendedUSBURL] {
+        for file in [savedStateUSBMarkerURL, savedStateSpiceMarkerURL, suspendedUSBURL, suspendedGatewayURL] {
             try? FileManager.default.removeItem(at: file)
         }
     }

@@ -66,7 +66,7 @@ func (g *Gateway) answer(ctx context.Context, query []byte) []byte {
 	var usable []netip.Addr
 	for _, a := range found {
 		if a = a.Unmap(); isPublic(a, local) && len(usable) < maxAnswers {
-			g.grants.add(a)
+			g.grants.add(a, grantTime)
 			usable = append(usable, a)
 		}
 	}

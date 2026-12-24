@@ -460,11 +460,11 @@ func TestGrantsEnd(t *testing.T) {
 	first := netip.MustParseAddr("8.0.0.0")
 	a := first
 	for range maxGrants {
-		g.add(a)
+		g.add(a, grantTime)
 		now = now.Add(time.Millisecond)
 		a = a.Next()
 	}
-	g.add(a)
+	g.add(a, grantTime)
 	if g.has(first) || !g.has(first.Next()) || !g.has(a) || len(g.until) != maxGrants {
 		t.Fatal("the oldest should have gone, and only it")
 	}
@@ -638,4 +638,78 @@ func FuzzReceive(f *testing.F) {
 		q := append(make([]byte, 0, 240+len(rest)), dhcp(dhcpDiscover)[:240]...)
 		dhcpReply(append(q, rest...), guestMAC, true)
 	})
+}
+
+// A guest that was suspended still knows the addresses it was told, and its new gateway must too.
+func TestGrantsOutliveASuspend(t *testing.T) {
+	c := Config{Route: "allowlist", Allow: []string{"example.com"}}
+	g := boot(t, c)
+	if code, a := g.ask("10.88.0.1:53", "example.com", dnsmessage.TypeA); code != 0 || len(a) != 1 {
+		t.Fatal(code, a)
+	}
+	site := netip.MustParseAddr("93.184.216.34")
+	c.Granted = g.g.Granted()
+	if left := c.Granted[site]; len(c.Granted) != 1 || left < 3590 || left > 3600 {
+		t.Fatal(c.Granted)
+	}
+	c.Granted[netip.MustParseAddr("192.168.1.1")] = 3600
+	g = boot(t, c)
+	g.refused("1.1.1.1:443")
+	g.refused("192.168.1.1:443") // whatever the list says
+	conn, err := g.dial("93.184.216.34:443")
+	if err != nil {
+		t.Fatal("the address it was told is refused:", err)
+	}
+	echoes(t, conn, 1000)
+	if left := g.g.Granted()[site]; left < 590 || left > 600 {
+		t.Error("granted for", left)
+	}
+}
+
+// Suspending again and again doesn't make an address last.
+func TestASuspendDoesNotExtendAGrant(t *testing.T) {
+	site := netip.MustParseAddr("93.184.216.34")
+	g := boot(t, Config{Route: "allowlist", Allow: []string{"example.com"},
+		Granted: map[netip.Addr]int{site: 60, netip.MustParseAddr("93.184.216.35"): 0, netip.MustParseAddr("93.184.216.36"): -5}})
+	if got := g.g.Granted(); len(got) != 1 || got[site] < 50 || got[site] > 60 {
+		t.Fatal(got)
+	}
+	g.g.grants.mu.Lock()
+	g.g.grants.now = func() time.Time { return time.Now().Add(time.Minute) }
+	g.g.grants.mu.Unlock()
+	g.refused("93.184.216.34:443")
+}
+
+// A resumed guest knows the gateway already and may connect before it asks for anything. The answer must come at
+// once: Linux doesn't tell its hardware address to a gateway that asks for it in the name of a site.
+func TestFirstFrameOfAResumedGuestIsAnswered(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := wire{make(chan []byte, 16), make(chan []byte, 16)}
+	g, err := New(ctx, Config{MAC: testMAC, Route: "offline"}, w, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go g.Run()
+
+	f := make([]byte, 14+20+20)
+	copy(f, gatewayMAC[:])
+	copy(f[6:], guestMAC[:])
+	f[12] = 0x08
+	from, to := tcpip.AddrFrom4(guestIP.As4()), tcpip.AddrFrom4([4]byte{1, 1, 1, 1})
+	ip := header.IPv4(f[14:])
+	ip.Encode(&header.IPv4Fields{TotalLength: 40, TTL: 64, Protocol: uint8(header.TCPProtocolNumber), SrcAddr: from, DstAddr: to})
+	ip.SetChecksum(^ip.CalculateChecksum())
+	syn := header.TCP(f[34:])
+	syn.Encode(&header.TCPFields{SrcPort: 50000, DstPort: 443, SeqNum: 1, DataOffset: 20, Flags: header.TCPFlagSyn, WindowSize: 65535})
+	syn.SetChecksum(^syn.CalculateChecksum(header.PseudoHeaderChecksum(header.TCPProtocolNumber, from, to, 20)))
+	w.in <- f
+	select {
+	case a := <-w.out:
+		if [6]byte(a[:6]) != guestMAC || a[12] != 0x08 || a[13] != 0 {
+			t.Fatalf("not an answer: % x", a)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no answer")
+	}
 }

@@ -59,9 +59,11 @@ type Config struct {
 	MAC   string `json:"mac"`
 	Route string `json:"route"` // "offline", "allowlist", "wireguard" or "socks5"
 	// The only sites the guest may reach. With a tunnel or a proxy, none means every public address.
-	Allow     []string   `json:"allow,omitempty"`
-	WireGuard *WireGuard `json:"wireguard,omitempty"`
-	SOCKS5    *SOCKS5    `json:"socks5,omitempty"`
+	Allow []string `json:"allow,omitempty"`
+	// For a guest that was suspended: the addresses that Granted returned then. It still knows them.
+	Granted   map[netip.Addr]int `json:"granted,omitempty"`
+	WireGuard *WireGuard         `json:"wireguard,omitempty"`
+	SOCKS5    *SOCKS5            `json:"socks5,omitempty"`
 }
 
 // Out makes the connections that are allowed.
@@ -135,6 +137,9 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 				return nil, err
 			}
 			g.names = &names
+			for a, left := range c.Granted {
+				g.grants.add(a, min(time.Duration(max(left, 0))*time.Second, resumedGrantTime))
+			}
 		}
 	default:
 		return nil, fmt.Errorf("unknown route %q", c.Route)
@@ -153,6 +158,11 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 		AddressWithPrefix: tcpip.AddressWithPrefix{Address: tcpip.AddrFrom4(gatewayIP.As4()), PrefixLen: 24}}
 	if e := g.stack.AddProtocolAddress(nicID, address, stack.AddressProperties{}); e != nil {
 		return nil, fail("address", e)
+	}
+	// The guest is known from the start. One that is resumed may connect before it has said where it is, and asking for
+	// that in the name of a site gets no answer from Linux.
+	if e := g.stack.AddStaticNeighbor(nicID, ipv4.ProtocolNumber, tcpip.AddrFrom4(guestIP.As4()), tcpip.LinkAddress(mac)); e != nil {
+		return nil, fail("the guest's address", e)
 	}
 	// The gateway answers for every address the guest connects to.
 	if e := g.stack.SetPromiscuousMode(nicID, true); e != nil {

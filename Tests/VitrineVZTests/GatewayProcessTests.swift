@@ -68,6 +68,51 @@ final class GatewayProcessTests: XCTestCase {
         }
     }
 
+    func testGrantedAddressesGoToTheNextGateway() throws {
+        var settings = GatewayProcess.Settings(mac: mac, route: .allowlist, allow: ["example.com"])
+        for granted in [nil, ["93.184.216.34": 60]] as [[String: Int]?] {
+            settings.granted = granted
+            let (gateway, fd) = try GatewayProcess.start(settings, log: log)
+            defer { close(fd) }
+            for _ in 0..<2 {
+                let answer = try XCTUnwrap(gateway.granted())
+                XCTAssertEqual(Array(answer.keys), granted.map { Array($0.keys) } ?? [])
+                for left in answer.values { XCTAssertTrue((40...60).contains(left), "\(left)") }
+            }
+            gateway.stop()
+            XCTAssertNil(gateway.granted())
+        }
+    }
+
+    func testAFrozenGatewayHoldsUpNeitherASuspendNorAStop() throws {
+        let (gateway, fd) = try GatewayProcess.start(.init(mac: mac, route: .allowlist, allow: ["example.com"]), log: log)
+        defer { close(fd) }
+        gateway.signalForTest(SIGSTOP)
+        defer { gateway.signalForTest(SIGCONT) }
+        let answered = expectation(description: "gave up")
+        let begin = Date()
+        DispatchQueue.global().async {
+            XCTAssertNil(gateway.granted())
+            answered.fulfill()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        let stop = Date()
+        gateway.stop()
+        XCTAssertLessThan(Date().timeIntervalSince(stop), 0.2)
+        wait(for: [answered], timeout: 5)
+        XCTAssertLessThan(Date().timeIntervalSince(begin), 1.5, "the stop ends the wait")
+    }
+
+    func testAGatewayThatDidNotAnswerInTimeIsNotAskedAgain() throws {
+        let (gateway, fd) = try GatewayProcess.start(.init(mac: mac, route: .allowlist, allow: ["example.com"]), log: log)
+        defer { close(fd); gateway.stop() }
+        gateway.signalForTest(SIGSTOP)
+        XCTAssertNil(gateway.granted())
+        gateway.signalForTest(SIGCONT)
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertNil(gateway.granted(), "that would be the answer to the first question")
+    }
+
     func testAnEndByItselfIsTold() throws {
         let (gateway, fd) = try GatewayProcess.start(.init(mac: mac, route: .offline, allow: nil), log: log)
         defer { close(fd); gateway.stop() }

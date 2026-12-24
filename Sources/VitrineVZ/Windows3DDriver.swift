@@ -120,8 +120,7 @@ public enum Windows3DDriver {
         case 3010: return .installed(needsRestart: true) // ERROR_SUCCESS_REBOOT_REQUIRED
         case 259: return .alreadyInstalled // ERROR_NO_MORE_ITEMS: no device needed updating
         default:
-            // Not pnputil's output: it is in the guest's console code page (CP950 on zh-TW
-            // Windows), which doesn't survive being read as UTF-8.
+            // Not pnputil's output: it is long, and in the guest's language.
             throw VitrineError.backend("pnputil couldn't install the 3D driver (exit code \(describe(result.exitCode)))")
         }
     }

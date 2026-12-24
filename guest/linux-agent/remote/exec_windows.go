@@ -5,6 +5,7 @@ package remote
 import (
 	"os/exec"
 	"syscall"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -64,4 +65,21 @@ func (t *processTree) close() {
 	windows.SetInformationJobObject(t.job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	windows.CloseHandle(t.job)
+}
+
+// text is a command's output as UTF-8.
+func text(b []byte, cut bool) []byte { return toUTF8(b, cut, fromCodePage) }
+
+// fromCodePage decodes text in the system's OEM code page (950 in Taiwan), in which console programs write to a pipe.
+func fromCodePage(b []byte) ([]byte, bool) {
+	const oem = 1 // CP_OEMCP
+	n, err := windows.MultiByteToWideChar(oem, 0, &b[0], int32(len(b)), nil, 0)
+	if err != nil || n <= 0 {
+		return nil, false
+	}
+	wide := make([]uint16, n)
+	if n, err = windows.MultiByteToWideChar(oem, 0, &b[0], int32(len(b)), &wide[0], n); err != nil {
+		return nil, false
+	}
+	return []byte(string(utf16.Decode(wide[:n]))), true
 }
