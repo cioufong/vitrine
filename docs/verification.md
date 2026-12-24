@@ -65,6 +65,8 @@ Debug build of `vitrinectl` at 0.5.0; for the VPN and proxy rows it kept its sec
 
 The fix of the first was also tried with Ubuntu 26.04 on Virtualization.framework, suspended and resumed again and again with one allowed site. That showed another fault,
 also fixed: a guest that connected before it asked for a name got no answer from the new gateway, which concerned VPNs and proxies too.
+In both guests the allowed site also answered at once, and others didn't, after a snapshot with memory was restored and resumed.
+A gateway that was frozen (`SIGSTOP`) could block Force Stop for good; a test covers that now.
 
 Windows shows such a VM as without internet when only some sites are allowed, because its own test site isn't. Once, on the first start after the change from allowed sites back to the
 shared network, SSH took about three minutes to answer; two later starts took 13 and 18 s, and the cause wasn't found.
@@ -626,8 +628,8 @@ measured at a different moment of the host's load; treat everything within ±15%
 
 ## Known issues
 
-- **Windows `exec` output outside the console code page.** `echo 中文` prints `?? ??` on a zh-TW
-  guest (code page 437), through the agent and over SSH alike.
+- **Windows `exec` output outside the console code page.** `echo 中文` prints `?? ??` on a guest whose code page is 437:
+  `cmd` itself writes the question marks. On one with 950 it is readable since agent 0.7.1 (2026-12-24).
 - **Windows 11 ISOs that aren't en-US stop at Setup's language page.** The answer file names
   `en-US`; two clicks on Next continue the unattended install (fix on `fix/windows-iso-locale`).
 - **Windows camera: agent hung once.** Right after the first camera install on win11-c the agent

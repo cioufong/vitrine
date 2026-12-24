@@ -15,10 +15,10 @@ final class GatewayMemoryTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: bundle.url) }
 
     func testCountsOnlyForTheSuspendedVMWithTheSameSites() throws {
-        GatewayMemory.save(["93.184.216.34"], for: config, in: bundle)
+        GatewayMemory.save(["93.184.216.34": 60], for: config, in: bundle)
         XCTAssertNil(GatewayMemory.load(for: config, in: bundle), "it starts from its disk")
         try Data().write(to: bundle.qemuStateURL)
-        XCTAssertEqual(GatewayMemory.load(for: config, in: bundle), ["93.184.216.34"])
+        XCTAssertEqual(GatewayMemory.load(for: config, in: bundle), ["93.184.216.34": 60])
 
         var other = config
         other.network.gateway?.allow = ["example.org"]
@@ -33,7 +33,7 @@ final class GatewayMemoryTests: XCTestCase {
 
     func testTheNextSuspendReplacesIt() throws {
         try Data().write(to: bundle.savedStateURL)
-        GatewayMemory.save(["93.184.216.34"], for: config, in: bundle)
+        GatewayMemory.save(["93.184.216.34": 60], for: config, in: bundle)
         GatewayMemory.save(nil, for: config, in: bundle) // the gateway had ended
         XCTAssertNil(GatewayMemory.load(for: config, in: bundle))
     }

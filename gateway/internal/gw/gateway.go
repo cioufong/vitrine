@@ -61,9 +61,9 @@ type Config struct {
 	// The only sites the guest may reach. With a tunnel or a proxy, none means every public address.
 	Allow []string `json:"allow,omitempty"`
 	// For a guest that was suspended: the addresses that Granted returned then. It still knows them.
-	Granted   []netip.Addr `json:"granted,omitempty"`
-	WireGuard *WireGuard   `json:"wireguard,omitempty"`
-	SOCKS5    *SOCKS5      `json:"socks5,omitempty"`
+	Granted   map[netip.Addr]int `json:"granted,omitempty"`
+	WireGuard *WireGuard         `json:"wireguard,omitempty"`
+	SOCKS5    *SOCKS5            `json:"socks5,omitempty"`
 }
 
 // Out makes the connections that are allowed.
@@ -137,8 +137,8 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 				return nil, err
 			}
 			g.names = &names
-			for _, a := range c.Granted[:min(len(c.Granted), maxGrants)] {
-				g.grants.add(a, resumedGrantTime)
+			for a, left := range c.Granted {
+				g.grants.add(a, min(time.Duration(max(left, 0))*time.Second, resumedGrantTime))
 			}
 		}
 	default:

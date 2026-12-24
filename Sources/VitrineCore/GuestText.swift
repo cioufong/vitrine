@@ -10,7 +10,26 @@ public enum GuestText {
         guard encoding != kCFStringEncodingInvalidId else { return String(decoding: data, as: UTF8.self) }
         let windows = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
         return data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { line in
-            String(data: line, encoding: .utf8) ?? String(data: line, encoding: windows) ?? String(decoding: line, as: UTF8.self)
+            String(data: line, encoding: .utf8) ?? String(data: line, encoding: windows) ?? characters(in: Array(line), windows)
         }.joined(separator: "\n")
+    }
+
+    /// For a line with something the code page doesn't have, which `String` refuses as a whole: only that is lost.
+    private static func characters(in line: [UInt8], _ encoding: String.Encoding) -> String {
+        var text = "", i = 0
+        while i < line.count {
+            // One byte or, in the code pages for Chinese, Japanese and Korean, two.
+            if let one = String(data: Data(line[i...i]), encoding: encoding), !one.isEmpty {
+                text += one
+                i += 1
+            } else if i + 1 < line.count, let two = String(data: Data(line[i...i + 1]), encoding: encoding), !two.isEmpty {
+                text += two
+                i += 2
+            } else {
+                text += "\u{fffd}"
+                i += i + 1 < line.count && line[i + 1] >= 0x80 ? 2 : 1
+            }
+        }
+        return text
     }
 }

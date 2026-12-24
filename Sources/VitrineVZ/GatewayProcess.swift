@@ -10,6 +10,8 @@ final class GatewayProcess: @unchecked Sendable {
     private let lock = NSLock()
     private var ended = false
     private var stopped = false
+    private let asking = NSLock()
+    private var silent = false
     private var onEnd: (@Sendable () -> Void)?
 
     struct Settings: Encodable {
@@ -17,7 +19,7 @@ final class GatewayProcess: @unchecked Sendable {
         let route: VMConfig.NetworkConfig.Gateway.Route
         let allow: [String]?
         /// What `granted()` of the gateway before a suspend returned.
-        var granted: [String]?
+        var granted: [String: Int]?
         var wireguard: WireGuard?
         var socks5: SOCKS5?
 
@@ -101,10 +103,16 @@ final class GatewayProcess: @unchecked Sendable {
         Thread.detachNewThread { [self] in
             // Reaped only under the lock: until then the process ID can't be another program's, which `stop` relies on.
             var info = siginfo_t()
-            while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR {}
-            lock.lock()
             var status: Int32 = 0
-            while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+            while true {
+                while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR {}
+                lock.lock()
+                // macOS also returns above for a process that is only suspended. It must not be waited for with the lock.
+                let r = waitpid(pid, &status, WNOHANG)
+                if r == pid || (r < 0 && errno != EINTR) { break }
+                lock.unlock()
+                usleep(200_000)
+            }
             ended = true
             let tell = stopped ? nil : onEnd
             onEnd = nil
@@ -158,23 +166,36 @@ final class GatewayProcess: @unchecked Sendable {
         guard text == "ready" else { throw VitrineError.backend("the VM's network gateway: \(text)") }
     }
 
-    /// The addresses the guest was told for allowed sites; nil if the gateway doesn't answer. Waits up to 2 seconds.
-    func granted() -> [String]? {
+    /// The addresses the guest was told for allowed sites, and the seconds each still counts; nil if the gateway doesn't
+    /// answer within 2 seconds. It isn't asked again then: a late answer would be taken for the next one.
+    func granted() -> [String: Int]? {
+        asking.lock()
+        defer { asking.unlock() }
+        // `stop` must not wait for the answer, nor close the descriptor under it.
         lock.lock()
-        defer { lock.unlock() }
-        guard !ended, !stopped else { return nil }
-        var limit = timeval(tv_sec: 2, tv_usec: 0)
-        setsockopt(control, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-        let ask = Array("granted\n".utf8)
-        guard send(control, ask, ask.count, 0) == ask.count else { return nil }
+        let fd = ended || stopped || silent ? -1 : fcntl(control, F_DUPFD_CLOEXEC, 0)
+        lock.unlock()
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        silent = true
+        let ask = Array("granted\n".utf8), deadline = Date().addingTimeInterval(2)
+        guard send(fd, ask, ask.count, 0) == ask.count else { return nil }
         var answer = Data(), chunk = [UInt8](repeating: 0, count: 4096)
         while answer.last != UInt8(ascii: "\n"), answer.count < 1 << 20 {
-            let n = read(control, &chunk, chunk.count)
+            var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let left = deadline.timeIntervalSinceNow
+            guard left > 0 else { return nil }
+            let polled = poll(&ready, 1, Int32((left * 1000).rounded(.up)))
+            if polled < 0 && errno == EINTR { continue }
+            guard polled > 0 else { return nil }
+            let n = read(fd, &chunk, chunk.count)
             if n < 0 && errno == EINTR { continue }
             guard n > 0 else { return nil }
             answer.append(contentsOf: chunk[..<n])
         }
-        return try? JSONDecoder().decode([String].self, from: answer)
+        guard let granted = try? JSONDecoder().decode([String: Int].self, from: answer) else { return nil }
+        silent = false
+        return granted
     }
 
     /// Calls `body` once if the gateway ends by itself, also if it already has.
@@ -187,12 +208,14 @@ final class GatewayProcess: @unchecked Sendable {
     }
 
     func killForTest() { kill(pid, SIGKILL) }
+    func signalForTest(_ signal: Int32) { kill(pid, signal) }
 
     func stop() {
         lock.lock()
         defer { lock.unlock() }
         guard !stopped else { return }
         stopped = true
+        shutdown(control, SHUT_RDWR) // `granted` may be waiting on a copy of it
         close(control)
         // Closing is enough for a healthy one.
         if !ended { kill(pid, SIGTERM) }

@@ -647,25 +647,37 @@ func TestGrantsOutliveASuspend(t *testing.T) {
 	if code, a := g.ask("10.88.0.1:53", "example.com", dnsmessage.TypeA); code != 0 || len(a) != 1 {
 		t.Fatal(code, a)
 	}
-	c.Granted = append(g.g.Granted(), netip.MustParseAddr("192.168.1.1"))
-	if len(c.Granted) != 2 {
+	site := netip.MustParseAddr("93.184.216.34")
+	c.Granted = g.g.Granted()
+	if left := c.Granted[site]; len(c.Granted) != 1 || left < 3590 || left > 3600 {
 		t.Fatal(c.Granted)
 	}
+	c.Granted[netip.MustParseAddr("192.168.1.1")] = 3600
 	g = boot(t, c)
 	g.refused("1.1.1.1:443")
 	g.refused("192.168.1.1:443") // whatever the list says
-	conn, err := g.dial(c.Granted[0].String() + ":443")
+	conn, err := g.dial("93.184.216.34:443")
 	if err != nil {
 		t.Fatal("the address it was told is refused:", err)
 	}
 	echoes(t, conn, 1000)
-	g.g.grants.mu.Lock()
-	g.g.grants.now = func() time.Time { return time.Now().Add(resumedGrantTime) }
-	g.g.grants.mu.Unlock()
-	if conn, err := g.dial(c.Granted[0].String() + ":443"); err == nil {
-		conn.Close()
-		t.Error("still granted")
+	if left := g.g.Granted()[site]; left < 590 || left > 600 {
+		t.Error("granted for", left)
 	}
+}
+
+// Suspending again and again doesn't make an address last.
+func TestASuspendDoesNotExtendAGrant(t *testing.T) {
+	site := netip.MustParseAddr("93.184.216.34")
+	g := boot(t, Config{Route: "allowlist", Allow: []string{"example.com"},
+		Granted: map[netip.Addr]int{site: 60, netip.MustParseAddr("93.184.216.35"): 0, netip.MustParseAddr("93.184.216.36"): -5}})
+	if got := g.g.Granted(); len(got) != 1 || got[site] < 50 || got[site] > 60 {
+		t.Fatal(got)
+	}
+	g.g.grants.mu.Lock()
+	g.g.grants.now = func() time.Time { return time.Now().Add(time.Minute) }
+	g.g.grants.mu.Unlock()
+	g.refused("93.184.216.34:443")
 }
 
 // A resumed guest knows the gateway already and may connect before it asks for anything. The answer must come at

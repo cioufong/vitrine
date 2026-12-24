@@ -258,6 +258,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
                 try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
                 try? FileManager.default.removeItem(at: bundle.suspendedUSBURL)
+                try? FileManager.default.removeItem(at: bundle.suspendedGatewayURL)
                 log.write("discarded saved state for a recovery boot")
             }
             try await boot(vm, recovery: recovery)
@@ -532,10 +533,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 throw error
             }
             do {
-                await rememberGateway()
                 try await q.suspend()
+                // The gateway runs until `didStop`, and the guest can't ask it anything more.
+                let granted = await grantedByGateway()
                 // Forced off meanwhile: `forceStop` has ended the run, and another may have begun.
                 guard qemu === q else { return }
+                GatewayMemory.save(granted, for: config, in: bundle)
                 do { try saveSuspendedUSB(unplugged) } catch {
                     // Not fatal for QEMU (its state doesn't depend on it): the drives just stay out.
                     log.write("could not record the USB attachments to plug back in: \(error.localizedDescription)")
@@ -577,7 +580,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 guard self.vz === vz else { throw VitrineError.backend("\(bundle.name) was forced off while it was being suspended") }
             }
             if vm.state == .running { try await vm.pause() }
-            await rememberGateway()
+            let granted = await grantedByGateway()
             try checkCurrent()
             try await vm.saveMachineStateTo(url: bundle.savedStateURL)
             try checkCurrent()
@@ -592,6 +595,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             }
             try bundle.recordSavedStateSpiceClipboard(spiceClipboardThisRun)
             try saveSuspendedUSB(unplugged)
+            GatewayMemory.save(granted, for: config, in: bundle)
             if vm.canStop { try await vm.stop() }
             guard self.vz === vz else { return refreshSavedState() } // forced off meanwhile, which ended the run
             log.write("suspended")
@@ -624,10 +628,10 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
     }
 
-    /// Keeps what the VM's gateway knows for the one that takes its place when the VM is resumed.
-    private func rememberGateway() async {
-        let gateway = networkLink?.gateway, config = config, bundle = bundle
-        await Task.detached { GatewayMemory.save(gateway?.granted(), for: config, in: bundle) }.value
+    /// What the VM's gateway knows and the one that takes its place when the VM is resumed must know.
+    private func grantedByGateway() async -> [String: Int]? {
+        guard let gateway = networkLink?.gateway else { return nil }
+        return await Task.detached { gateway.granted() }.value
     }
 
     /// Deletes what a suspend has written that failed after its run was forced off, unless there has been
@@ -641,7 +645,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     }
 
     private func deleteSave() {
-        for file in [bundle.savedStateURL, bundle.savedStateUSBMarkerURL, bundle.savedStateSpiceMarkerURL, bundle.suspendedUSBURL] {
+        for file in [bundle.savedStateURL, bundle.savedStateUSBMarkerURL, bundle.savedStateSpiceMarkerURL, bundle.suspendedUSBURL,
+                     bundle.suspendedGatewayURL] {
             try? FileManager.default.removeItem(at: file)
         }
     }

@@ -3,7 +3,7 @@
 //
 // Standard input is a socket: Vitrine sends the settings on it as one line of JSON, and gets one line back,
 // "ready" or "error: …". From then on it answers the line "granted" with the addresses the guest was told for
-// allowed names, as a JSON list, for the gateway after a suspend. The gateway ends when it closes. Standard output is a datagram socket, one
+// allowed names and the seconds they still count, as JSON, for the gateway after a suspend. The gateway ends when it closes. Standard output is a datagram socket, one
 // Ethernet frame for each datagram. Messages for people go to standard error.
 package main
 

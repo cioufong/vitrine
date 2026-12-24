@@ -82,7 +82,8 @@ final class Suspend3DTests: XCTestCase {
         let c = try runningController(threeD: false)
         c.qemu = nil
         c.state = .stopped
-        let files = [c.bundle.savedStateURL, c.bundle.savedStateUSBMarkerURL, c.bundle.savedStateSpiceMarkerURL, c.bundle.suspendedUSBURL]
+        let files = [c.bundle.savedStateURL, c.bundle.savedStateUSBMarkerURL, c.bundle.savedStateSpiceMarkerURL, c.bundle.suspendedUSBURL,
+                     c.bundle.suspendedGatewayURL]
         func write() throws { for file in files { try Data("x".utf8).write(to: file) } }
         func left() -> Int { files.filter { FileManager.default.fileExists(atPath: $0.path) }.count }
 

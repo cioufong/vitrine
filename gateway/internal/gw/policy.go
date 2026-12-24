@@ -149,20 +149,18 @@ func (g *grants) add(a netip.Addr, d time.Duration) {
 	g.until[a] = now.Add(d)
 }
 
-func (g *grants) list() []netip.Addr {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	out := make([]netip.Addr, 0, len(g.until))
-	for a, t := range g.until {
-		if g.now().Before(t) {
-			out = append(out, a)
+// Granted are the addresses the guest may use now because it was told them for allowed names, and for how many seconds.
+func (g *Gateway) Granted() map[netip.Addr]int {
+	g.grants.mu.Lock()
+	defer g.grants.mu.Unlock()
+	now, out := g.grants.now(), map[netip.Addr]int{}
+	for a, t := range g.grants.until {
+		if left := int(t.Sub(now) / time.Second); left > 0 {
+			out[a] = left
 		}
 	}
 	return out
 }
-
-// Granted are the addresses the guest may use now because it was told them for allowed names.
-func (g *Gateway) Granted() []netip.Addr { return g.grants.list() }
 
 func (g *grants) has(a netip.Addr) bool {
 	g.mu.Lock()

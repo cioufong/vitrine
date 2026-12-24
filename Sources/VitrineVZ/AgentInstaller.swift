@@ -605,6 +605,7 @@ public enum AgentInstaller {
         ssh.standardError = outPipe
         ssh.standardInput = inPipe
         try ssh.run()
+        let deadline = Date().addingTimeInterval(timeout)
         // Hard deadline for the whole operation: a stalled remote command must not hang forever.
         let watchdog = DispatchWorkItem { if ssh.isRunning { ssh.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
@@ -628,16 +629,17 @@ public enum AgentInstaller {
             collected.append(chunk)
         }
         ssh.waitUntilExit()
-        let output = GuestText.decode(collected) { t.isWindows ? codePage(of: t) : nil }
+        let output = GuestText.decode(collected) { t.isWindows ? codePage(of: t, timeout: min(deadline.timeIntervalSinceNow, 15)) : nil }
         return (ssh.terminationStatus, output)
     }
 
     /// The code page a Windows guest's console programs write in, such as 950.
-    private static func codePage(of t: Target) -> UInt32? {
+    private static func codePage(of t: Target, timeout: TimeInterval) -> UInt32? {
+        guard timeout > 0 else { return nil }
         var plain = t
         plain.isWindows = false // the answer is ASCII
         let query = #"reg query HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage /v OEMCP"#
-        guard let (status, output) = try? sshStatus(plain, tool: "/usr/bin/ssh", runArguments(plain, command: query), stdin: nil, timeout: 15),
+        guard let (status, output) = try? sshStatus(plain, tool: "/usr/bin/ssh", runArguments(plain, command: query), stdin: nil, timeout: timeout),
               status == 0 else { return nil }
         return output.split(whereSeparator: \.isWhitespace).last.flatMap { UInt32($0) }
     }
