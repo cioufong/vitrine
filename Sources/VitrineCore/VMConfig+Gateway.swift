@@ -120,7 +120,8 @@ public extension VMConfig.NetworkConfig {
 
         static func isAddress(_ text: String) -> Bool {
             var a = in_addr()
-            return inet_pton(AF_INET, text, &a) == 1
+            // The gateway takes no leading zeros, which some programs read as octal.
+            return inet_pton(AF_INET, text, &a) == 1 && !text.split(separator: ".").contains { $0.count > 1 && $0.hasPrefix("0") }
         }
 
         static func isKey(_ text: String) -> Bool {

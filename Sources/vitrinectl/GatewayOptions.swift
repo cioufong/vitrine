@@ -10,11 +10,12 @@ struct GatewayOptions {
     /// `--sites`: `.some(nil)` is every site.
     private let sites: [String]??
 
-    static let names = ["sites", "proxy-user", "proxy-dns"]
-
     /// Reads the file and the password; changes nothing.
     init(_ args: Args) throws {
         sites = args.options["sites"].map { $0.lowercased() == "any" ? nil : Gateway.sites(in: $0) }
+        guard args.options["password"] == nil else {
+            throw VitrineError.invalidConfig("--password would show the password to other programs; use --password-stdin")
+        }
         let network = args.options["network"] ?? "", kind = network.lowercased()
         if kind.hasPrefix("wireguard:") {
             let path = (String(network.dropFirst("wireguard:".count)) as NSString).expandingTildeInPath
@@ -35,15 +36,20 @@ struct GatewayOptions {
             chosen = (Gateway(route: .allowlist, allow: Gateway.sites(in: String(network.dropFirst("allow:".count)))), nil)
         }
         let isProxy = chosen?.gateway.route == .socks5
-        guard isProxy || args.options["proxy-user"] == nil && args.options["proxy-dns"] == nil else {
-            throw VitrineError.invalidConfig("--proxy-user and --proxy-dns go with --network socks5:<server>:<port>")
+        guard isProxy || args.options["proxy-user"] == nil && args.options["proxy-dns"] == nil && !args.flags.contains("password-stdin") else {
+            throw VitrineError.invalidConfig("--proxy-user, --password-stdin and --proxy-dns go with --network socks5:<server>:<port>")
         }
     }
 
     func apply(to c: inout VMConfig) throws {
         if let chosen {
+            let before = c.network.gateway
             c.network.mode = .gateway
             c.network.gateway = chosen.gateway
+            // Another key or server doesn't lift a restriction; `--sites any` does.
+            if [.wireguard, .socks5].contains(chosen.gateway.route), [.wireguard, .socks5].contains(before?.route) {
+                c.network.gateway?.allow = before?.allow
+            }
         }
         guard let sites else { return }
         guard c.network.mode == .gateway, let route = c.network.gateway?.route, route == .wireguard || route == .socks5 else {
@@ -54,6 +60,7 @@ struct GatewayOptions {
 
     func save(_ c: VMConfig, in b: VMBundle) throws {
         guard let chosen else { return try b.saveConfig(c) }
+        defer { if let now = c.network.gateway { print("network: \(now.summary)") } }
         try GatewaySecrets.keep(chosen.secret, for: c) { try b.saveConfig(c) }
     }
 }

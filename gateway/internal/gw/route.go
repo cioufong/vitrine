@@ -126,7 +126,7 @@ func newTunnel(ctx context.Context, w WireGuard) (Out, error) {
 		return nil, errors.New("the tunnel could not be set up")
 	}
 	context.AfterFunc(ctx, d.Close)
-	go follow(ctx, d, public, w.Endpoint)
+	go follow(ctx, d, public, w.Endpoint, lookAgain, handshakeAge)
 	return &tunnel{inside, w.DNS}, nil
 }
 
@@ -138,7 +138,7 @@ const (
 
 // follow tells the tunnel where its server is, and looks its name up again while the server doesn't answer: the Mac
 // may have been without network at first, and a server may move. Until it is found, the tunnel leads nowhere.
-func follow(ctx context.Context, d *device.Device, public, server string) {
+func follow(ctx context.Context, d *device.Device, public, server string, lookAgain, handshakeAge time.Duration) {
 	var at netip.AddrPort
 	var sent int64
 	said := ""
@@ -164,7 +164,8 @@ func follow(ctx context.Context, d *device.Device, public, server string) {
 			found, err := resolve(ctx, server)
 			if err != nil {
 				say("was not found: " + err.Error())
-			} else if found != at && d.IpcSet(fmt.Sprintf("public_key=%s\nupdate_only=true\nendpoint=%s\n", public, found)) == nil {
+			} else if d.IpcSet( // also the same as before: the tunnel follows its server to where answers come from
+				fmt.Sprintf("public_key=%s\nupdate_only=true\nendpoint=%s\n", public, found)) == nil {
 				at = found
 			}
 		}
@@ -258,7 +259,7 @@ func (p *viaProxy) Dial(ctx context.Context, network string, to netip.AddrPort) 
 		return nil, errors.New("only TCP goes through a proxy")
 	}
 	var way toProxy
-	d, err := proxy.SOCKS5("tcp", p.server, p.auth, &way)
+	d, err := proxy.SOCKS5("tcp", fullName(p.server), p.auth, &way)
 	if err != nil {
 		return nil, err
 	}
@@ -279,6 +280,23 @@ func key(s string) (string, error) {
 		return "", errors.New("not a key")
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// dotted marks a name as complete, so that the Mac doesn't try it with its search domains added, and end up at another
+// server. "localhost" and the like stay as they are.
+func dotted(host string) string {
+	if _, err := netip.ParseAddr(host); err != nil && strings.Contains(host, ".") && !strings.HasSuffix(host, ".") {
+		return host + "."
+	}
+	return host
+}
+
+func fullName(server string) string {
+	host, port, err := net.SplitHostPort(server)
+	if err != nil {
+		return server
+	}
+	return net.JoinHostPort(dotted(host), port)
 }
 
 func splitEndpoint(s string) (string, uint16, error) {
@@ -307,7 +325,7 @@ func resolve(ctx context.Context, s string) (netip.AddrPort, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip", dotted(host))
 	if err != nil || len(found) == 0 {
 		return netip.AddrPort{}, errors.New("its address was not found")
 	}

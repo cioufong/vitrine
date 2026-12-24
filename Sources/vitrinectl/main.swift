@@ -168,6 +168,12 @@ struct Args {
         if !keepsTrailing { requireValues() }
     }
 
+    /// A misspelled option must not be passed over: without `--sites` a VM reaches every site.
+    func requireKnown(options known: Set<String>, flags knownFlags: Set<String>) throws {
+        guard let odd = Set(options.keys).subtracting(known).union(flags.subtracting(knownFlags)).min() else { return }
+        throw VitrineError.invalidConfig("there is no option --\(odd) here")
+    }
+
     func requireValues() {
         // After "=" there may be a password.
         if let withoutValue { die("missing value for --\(withoutValue.prefix { $0 != "=" })") }
@@ -418,6 +424,9 @@ do {
         print(String(decoding: try enc.encode(c), as: UTF8.self))
 
     case "set":
+        try args.requireKnown(options: ["cpus", "memory", "disk", "display", "3d", "basic-display", "nested", "disposable", "network", "sites",
+                                        "proxy-user", "proxy-dns", "password", "ip", "time-zone", "secure-boot", "gdb"],
+                              flags: ["eject", "password-stdin"])
         let b = try VMLibrary.find(args.arg(0, "name"))
         let growTo: UInt64? = args.options["disk"].map {
             guard let bytes = UInt64(sizeString: $0) else { die("bad --disk, want e.g. 128G") }

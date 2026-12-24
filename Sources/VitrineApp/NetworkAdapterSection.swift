@@ -207,6 +207,7 @@ struct NetworkAdapterSection: View {
 
     private func apply(_ s: Source) {
         let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
+        let before = config.network.gateway?.route
         do {
             try controller.updateConfig { c in
                 switch s {
@@ -224,6 +225,7 @@ struct NetworkAdapterSection: View {
                 case .bridged(let name): c.network.mode = .bridged; c.network.bridgeInterface = name
                 }
             }
+            if [.wireguard, .socks5].contains(before), config.network.gateway?.route != before { GatewaySecrets.forget(config.id) }
             unfinished = [.allowedSites, .vpn, .proxy].contains(s) ? s : nil
         } catch { model.report(error) }
     }
@@ -248,6 +250,12 @@ struct NetworkAdapterSection: View {
         config.network.mode == .gateway && [.wireguard, .socks5].contains(config.network.gateway?.route)
     }
 
+    /// The box of allowed sites appears with what was typed before, so that is what must hold.
+    private var allowedByBox: [String]? {
+        let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
+        return named.isEmpty ? nil : named
+    }
+
     private var savedProxy: ProxyFields? { config.network.gateway?.socks5.map(ProxyFields.init) }
 
     /// The password in the keychain is for one user at one server.
@@ -261,7 +269,7 @@ struct NetworkAdapterSection: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let file = try WireGuardFile.read(url)
-            try save(.init(wireguard: file.tunnel, allow: takesSites ? config.network.gateway?.allow : nil), secret: file.secret)
+            try save(.init(wireguard: file.tunnel, allow: allowedByBox), secret: file.secret)
         } catch { model.report(error) }
     }
 
@@ -272,7 +280,7 @@ struct NetworkAdapterSection: View {
         do {
             let secret: GatewaySecret? = proxy.username.isEmpty ? nil
                 : proxy.password.isEmpty ? try GatewaySecrets.secret(for: config) : GatewaySecret(password: proxy.password)
-            try save(.init(socks5: to, allow: takesSites ? config.network.gateway?.allow : nil), secret: secret)
+            try save(.init(socks5: to, allow: allowedByBox), secret: secret)
             proxy = ProxyFields(to)
         } catch { model.report(error) }
     }

@@ -22,6 +22,7 @@ public struct WireGuardFile: Sendable {
         typealias Gateway = VMConfig.NetworkConfig.Gateway
         var section = "", peers = 0
         var values: [String: String] = [:]
+        let text = text.hasPrefix("\u{feff}") ? String(text.dropFirst()) : text
         for line in text.split(whereSeparator: \.isNewline) {
             let line = line.prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
@@ -38,6 +39,7 @@ public struct WireGuardFile: Sendable {
             guard Self.known.contains(key) else {
                 throw Self.bad("the WireGuard file has a setting that Vitrine doesn't know\(Self.isWord(name) ? " (\(name))" : "")")
             }
+            if Self.commands.contains(key) { continue }
             if let old = values[key] {
                 guard Self.lists.contains(key) else { throw Self.bad("the WireGuard file sets \(name) twice") }
                 values[key] = old + "," + value
@@ -72,11 +74,12 @@ public struct WireGuardFile: Sendable {
     }
 
     private static let lists: Set = ["[interface]address", "[interface]dns", "[peer]allowedips"]
-    /// The last line is about the computer the file was meant for, and does nothing here. Commands are never run.
-    private static let known = lists.union([
+    /// Never run, and there can be several of each.
+    private static let commands: Set = ["[interface]preup", "[interface]postup", "[interface]predown", "[interface]postdown"]
+    /// The last line is about the computer the file was meant for, and does nothing here.
+    private static let known = lists.union(commands).union([
         "[interface]privatekey", "[interface]mtu", "[peer]publickey", "[peer]presharedkey", "[peer]endpoint", "[peer]persistentkeepalive",
         "[interface]listenport", "[interface]table", "[interface]fwmark", "[interface]saveconfig",
-        "[interface]preup", "[interface]postup", "[interface]predown", "[interface]postdown",
     ])
 
     private static func isWord(_ s: String) -> Bool { (1...30).contains(s.utf8.count) && s.utf8.allSatisfy { (0x61...0x7a).contains($0) || (0x30...0x39).contains($0) } }

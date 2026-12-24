@@ -2,13 +2,14 @@ package gw
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
-	"strings"
 	"sync/atomic"
+	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -20,6 +21,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
+	"gvisor.dev/gvisor/pkg/waiter"
 )
 
 // tunnelNet is the gateway's end of a WireGuard tunnel: a network stack whose only link the tunnel is. (WireGuard's
@@ -45,7 +47,8 @@ func newTunnelNet(address netip.Addr, mtu int) (*tunnelNet, error) {
 	sack := tcpip.TCPSACKEnabled(true)
 	send := tcpip.TCPSendBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: tcpBuffer, Max: tunnelBuffer}
 	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: tcpBuffer, Max: tunnelBuffer}
-	for _, o := range []tcpip.SettableTransportProtocolOption{&sack, &send, &receive} {
+	linger := tcpip.TCPTimeWaitTimeoutOption(10 * time.Second) // a minute of a busy guest's closed connections is a lot of memory
+	for _, o := range []tcpip.SettableTransportProtocolOption{&sack, &send, &receive, &linger} {
 		if e := t.stack.SetTransportProtocolOption(tcp.ProtocolNumber, o); e != nil {
 			return nil, fmt.Errorf("the tunnel's network stack: %v", e)
 		}
@@ -72,16 +75,39 @@ func (t *tunnelNet) dial(ctx context.Context, network string, to netip.AddrPort)
 	}
 	// Ports are taken one after the other. A server doesn't always answer when a port that it has just seen comes
 	// again, and with ports by chance, as the stack picks them, that happens to one connection in a hundred.
+	var wq waiter.Queue
+	ep, e := t.stack.NewEndpoint(tcp.ProtocolNumber, ipv4.ProtocolNumber, &wq)
+	if e != nil {
+		return nil, errors.New(e.String())
+	}
 	for try := 0; ; try++ {
-		from := tcpip.FullAddress{NIC: 1, Addr: t.address, Port: uint16(firstPort + t.port.Add(1)%(1<<16-firstPort))}
-		c, err := gonet.DialTCPWithBind(ctx, t.stack, from, at, ipv4.ProtocolNumber)
-		if err == nil {
-			return c, nil
+		e = ep.Bind(tcpip.FullAddress{NIC: 1, Addr: t.address, Port: uint16(firstPort + t.port.Add(1)%(1<<16-firstPort))})
+		if e == nil {
+			break
 		}
-		if used := (&tcpip.ErrPortInUse{}).String(); !strings.Contains(err.Error(), used) || try == 100 {
-			return nil, err
+		if _, used := e.(*tcpip.ErrPortInUse); !used || try == 100 {
+			ep.Close()
+			return nil, errors.New(e.String())
 		}
 	}
+	entry, ready := waiter.NewChannelEntry(waiter.WritableEvents)
+	wq.EventRegister(&entry)
+	defer wq.EventUnregister(&entry)
+	e = ep.Connect(at)
+	if _, started := e.(*tcpip.ErrConnectStarted); started {
+		select {
+		case <-ctx.Done():
+			ep.Abort()
+			return nil, ctx.Err()
+		case <-ready:
+			e = ep.LastError()
+		}
+	}
+	if e != nil {
+		ep.Close()
+		return nil, errors.New(e.String())
+	}
+	return stackConn{gonet.NewTCPConn(&wq, ep), ep}, nil
 }
 
 // What follows is a tun.Device: Read takes a packet that goes into the tunnel, and Write one that came out of it.

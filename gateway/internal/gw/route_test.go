@@ -167,6 +167,13 @@ func server(t *testing.T) (*far, WireGuard, *device.Device) {
 		t.Fatal(err)
 	}
 	go serve(short, bye)
+	done, err := n.ListenTCPAddrPort(netip.MustParseAddrPort(site + ":9"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go serve(done, func(c net.Conn) { c.(*gonet.TCPConn).CloseWrite(); <-stop })
 	flood, err := n.ListenTCPAddrPort(netip.MustParseAddrPort(site + ":19"))
 	if err != nil {
 		t.Fatal(err)

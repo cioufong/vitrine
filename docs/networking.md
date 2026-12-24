@@ -89,11 +89,12 @@ vitrinectl set web --sites example.com,*.example.org      # only these, through 
 - The Mac, its networks and private addresses are out of reach here too, on the far side as well: a company VPN gives
   access to sites with public addresses only.
 - A WireGuard file needs an IPv4 address and DNS server, one `[Peer]`, and `AllowedIPs = 0.0.0.0/0`. Commands in it
-  (`PostUp` and the like) are ignored. The file isn't needed afterwards.
+  (`PostUp` and the like) are ignored. The file isn't needed afterwards. A new
+  file for the same VM keeps its `--sites`.
 - A proxy carries TCP only. UDP is refused at once, so browsers use HTTPS over TCP instead of HTTP/3. The way
   to a SOCKS5 proxy isn't encrypted, its password included.
-- Keys and passwords are in the login keychain, as “Vitrine VM network”, not in the VM's folder: copies, clones and
-  backups don't have them, and such a VM doesn't start until it gets them again. Any program that runs as you can read
+- Keys and passwords are in the login keychain, as “Vitrine VM network”, not in the VM's folder: clones,
+  backups and copies on another Mac don't have them, and such a VM doesn't start until it gets them again. Any program that runs as you can read
   them there, because Vitrine and `vitrinectl` must do so without asking. Deleting a VM with `vitrinectl` deletes them; for one
   in the Trash they stay, since it can be put back.
 - One key can't be used by two VMs at a time: ask the VPN service for a file for each.

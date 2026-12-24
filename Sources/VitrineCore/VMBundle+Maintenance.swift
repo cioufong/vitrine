@@ -16,7 +16,8 @@ public extension VMBundle {
             try fm.moveItem(at: url, to: retired)
             do {
                 try fm.removeItemForcibly(at: retired)
-                if let id { GatewaySecrets.forget(id) }
+                // A copy made in the Finder has the same ID, and uses the same item.
+                if let id, !VMLibrary.list().contains(where: { (try? $0.loadConfig().id) == id }) { GatewaySecrets.forget(id) }
             } catch {
                 // Preserve the recoverable package if deletion fails. Never overwrite a new VM
                 // that another creator has meanwhile installed under the old name.

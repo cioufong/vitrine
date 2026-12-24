@@ -53,13 +53,15 @@ final class GatewaySecretsTests: XCTestCase {
         let json = try JSONEncoder().encode(c)
         XCTAssertEqual(try JSONDecoder().decode(VMConfig.self, from: json).network, c.network)
         XCTAssertFalse(String(decoding: json, as: UTF8.self).contains(Self.key))
-        _ = try WireGuardFile(Self.file.replacingOccurrences(of: "\n", with: "\r\n"))
+        // Line ends and the mark of a Windows editor, and more than one command.
+        _ = try WireGuardFile("\u{feff}" + Self.file.replacingOccurrences(of: "\n", with: "\r\n"))
+        _ = try WireGuardFile(Self.file.replacingOccurrences(of: "PostUp", with: "PostUp = true\nPostUp"))
     }
 
     func testBadWireGuardFiles() {
         for (from, to) in [
             ("[Interface]", ""), ("[Peer]", "[Other]"), ("[Peer]", "[Peer]\n[Peer]"), ("PrivateKey = ", "PrivateKey = x"), ("PrivateKey", "Jc"),
-            ("0.0.0.0/0", "10.0.0.0/8"), (", 10.64.0.2/32", ""), ("10.64.0.1, ", ""), ("vpn.example.com:51820", "vpn.example.com"),
+            ("0.0.0.0/0", "10.0.0.0/8"), (", 10.64.0.2/32", ""), ("10.64.0.1, ", ""), ("10.64.0.1", "010.64.0.1"), ("vpn.example.com:51820", "vpn.example.com"),
             ("PersistentKeepalive = 25", "PersistentKeepalive = \(Self.key)"), ("PersistentKeepalive = 25", "PrivateKey = \(Self.other)\nMTU"),
             ("publickey=", "PublicKey = \(Self.other)\npublickey="), ("[Peer]", "PrivateKey = \(Self.key)\n[Peer]"), ("PostUp", Self.key),
         ] {
@@ -108,7 +110,16 @@ final class GatewaySecretsTests: XCTestCase {
         changed = c
         changed.network.gateway?.socks5?.username = nil
         XCTAssertNil(try GatewaySecrets.secret(for: changed))
-        GatewaySecrets.forget(c.id)
+
+        // Going offline works while the keychain is locked, and removes the password when it isn't.
+        let offline = config(.init(route: .offline))
+        SecKeychainLock(GatewaySecrets.keychain)
+        try GatewaySecrets.keep(nil, for: offline) { saved += 1 }
+        XCTAssertEqual(saved, 2)
+        SecKeychainUnlock(GatewaySecrets.keychain, 4, "test", true)
+        changed = offline
+        changed.id = c.id
+        try GatewaySecrets.keep(nil, for: changed) { saved += 1 }
         XCTAssertThrowsError(try GatewaySecrets.secret(for: c))
     }
 

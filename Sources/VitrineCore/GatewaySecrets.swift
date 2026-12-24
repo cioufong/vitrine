@@ -52,12 +52,13 @@ public enum GatewaySecrets {
 
     /// Keeps `secret` for `config` while `save` stores the settings; if that fails, all is as before.
     public static func keep(_ secret: GatewaySecret?, for config: VMConfig, while save: () throws -> Void) throws {
-        let before = try read(config.id)
-        if let secret, let gateway = config.network.gateway, let server = server(gateway) {
-            try write(JSONEncoder().encode(Item(server: server, secret: secret)), config.id)
-        } else {
-            try remove(config.id)
+        guard let secret, let gateway = config.network.gateway, let server = server(gateway) else {
+            // Going offline must work with a locked keychain too. What stays there is of no use without its server.
+            try save()
+            return forget(config.id)
         }
+        let before = try read(config.id)
+        try write(JSONEncoder().encode(Item(server: server, secret: secret)), config.id)
         do { try save() } catch {
             if let before { try? write(before, config.id) } else { try? remove(config.id) }
             throw error
