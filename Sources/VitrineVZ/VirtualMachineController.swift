@@ -981,8 +981,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     func syncGuestClock(_ session: AgentSession) {
         guard config.features.timeSync, session.guestHello?.capabilities.contains("time") == true else { return }
         session.send(.timeSync(TimeSync(unixMillis: Int64(Date().timeIntervalSince1970 * 1000),
-                                        timeZone: TimeZone.current.identifier,
-                                        windowsTimeZone: WindowsTimeZone.current)))
+                                        timeZone: config.features.timeZone ?? TimeZone.current.identifier,
+                                        windowsTimeZone: config.features.timeZone.map { WindowsTimeZone.id(forIANA: $0) ?? "UTC" }
+                                            ?? WindowsTimeZone.current)))
     }
 
     /// Whether dropped files can be delivered (agent supports it).

@@ -160,6 +160,12 @@ private struct OptionsPane: View {
             if controller.config.guestOS != .macOS { // macOS guests set their clock themselves (network time)
                 Section("Date & Time") {
                     Toggle("Sync guest clock and time zone with this Mac", isOn: binding(\.features.timeSync))
+                    Picker("Time zone", selection: binding(\.features.timeZone)) {
+                        Text("Same as this Mac").tag(String?.none)
+                        Divider()
+                        ForEach(TimeZone.knownTimeZoneIdentifiers + ["UTC"], id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
+                    }
+                    .disabled(!controller.config.features.timeSync)
                     Text("Applied whenever the Vitrine Agent connects (after starting or resuming).")
                         .font(.caption).foregroundStyle(.secondary)
                 }

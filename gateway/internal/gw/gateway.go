@@ -42,17 +42,26 @@ const (
 	maxTCP      = 512
 	// For each connection and direction. The guest can fill them all, by not reading; to a VM on the same Mac more
 	// isn't faster.
-	tcpBuffer  = 256 << 10
-	maxDialing = 256
+	tcpBuffer = 256 << 10
+	// A VPN's server is farther away than the guest, so each connection through it may need more, in each
+	// direction; hence fewer of them.
+	tunnelBuffer = 1 << 20
+	maxTunnelTCP = 256
+	maxDialing   = 256
+	// How long the end of a connection that is closed may wait for a slow reader.
+	maxLinger  = 2 * time.Minute
 	maxUDP     = 1024
 	maxLookups = 64
 )
 
 // Config is what the program that runs the VM sends.
 type Config struct {
-	MAC   string   `json:"mac"`
-	Route string   `json:"route"` // "offline" or "allowlist"
-	Allow []string `json:"allow,omitempty"`
+	MAC   string `json:"mac"`
+	Route string `json:"route"` // "offline", "allowlist", "wireguard" or "socks5"
+	// The only sites the guest may reach. With a tunnel or a proxy, none means every public address.
+	Allow     []string   `json:"allow,omitempty"`
+	WireGuard *WireGuard `json:"wireguard,omitempty"`
+	SOCKS5    *SOCKS5    `json:"socks5,omitempty"`
 }
 
 // Out makes the connections that are allowed.
@@ -79,12 +88,15 @@ func (Direct) Dial(ctx context.Context, network string, to netip.AddrPort) (net.
 type Gateway struct {
 	ctx         context.Context
 	mac         [6]byte
-	names       *Names // nil: offline
+	online      bool
+	tcpOnly     bool
+	names       *Names // nil: no list
 	out         Out
 	macNetworks func() ([]netip.Prefix, error)
 	grants      grants
 	lookups     chan struct{}
 	tcpSlots    chan struct{}
+	linger      time.Duration
 	udpSlots    chan struct{}
 	link        *channel.Endpoint
 	stack       *stack.Stack
@@ -103,6 +115,7 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 		grants:   grants{until: map[netip.Addr]time.Time{}, now: time.Now},
 		lookups:  make(chan struct{}, maxLookups),
 		tcpSlots: make(chan struct{}, maxTCP),
+		linger:   maxLinger,
 		udpSlots: make(chan struct{}, maxUDP),
 	}
 	switch c.Route {
@@ -110,12 +123,19 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 		if len(c.Allow) > 0 {
 			return nil, errors.New("offline, but with allowed sites")
 		}
-	case "allowlist":
-		names, err := ParseNames(c.Allow)
-		if err != nil {
-			return nil, err
+	case "allowlist", "wireguard", "socks5":
+		g.online = true
+		g.tcpOnly = c.Route == "socks5"
+		if c.Route == "wireguard" {
+			g.tcpSlots = make(chan struct{}, maxTunnelTCP)
 		}
-		g.names = &names
+		if c.Route == "allowlist" || c.Allow != nil {
+			names, err := ParseNames(c.Allow)
+			if err != nil {
+				return nil, err
+			}
+			g.names = &names
+		}
 	default:
 		return nil, fmt.Errorf("unknown route %q", c.Route)
 	}
@@ -153,6 +173,12 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: tcpBuffer, Max: tcpBuffer}
 	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &receive); e != nil {
 		return nil, fail("receive buffers", e)
+	}
+	// After a connection ends its ports can't be used again for this long, and usually that is a minute, for packets that
+	// are late. None are here, and a guest that takes a port again would get no answer.
+	linger := tcpip.TCPTimeWaitTimeoutOption(100 * time.Millisecond)
+	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &linger); e != nil {
+		return nil, fail("closed connections", e)
 	}
 	g.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(g.stack, 0, maxDialing, g.tcp).HandlePacket)
 	g.stack.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(g.stack, g.udp).HandlePacket)
@@ -217,7 +243,7 @@ func (g *Gateway) receive(f []byte) {
 		body := p[ip.HeaderLength():ip.TotalLength()]
 		if ip.Protocol() == uint8(header.UDPProtocolNumber) && ip.FragmentOffset() == 0 && len(body) >= 8 &&
 			uint16(body[0])<<8|uint16(body[1]) == 68 && uint16(body[2])<<8|uint16(body[3]) == 67 {
-			if r := dhcpReply(body[8:], g.mac, g.names != nil); r != nil {
+			if r := dhcpReply(body[8:], g.mac, g.online); r != nil {
 				g.send(dhcpFrame(r))
 			}
 			return
@@ -257,12 +283,17 @@ func dhcpFrame(payload []byte) []byte {
 	return f
 }
 
-func (g *Gateway) allowsName(name string) bool { return g.names != nil && g.names.Allows(name) }
+func (g *Gateway) allowsName(name string) bool {
+	if g.names == nil {
+		return g.online && isName(canonical(name))
+	}
+	return g.names.Allows(name)
+}
 
-// allows says whether the guest may connect to an address: only one it was given for an allowed name,
-// and still not one of the Mac's networks, which may have changed since.
+// allows says whether the guest may connect to an address: with a list only one it was given for an allowed name,
+// and never one of the Mac's networks, which may have changed since.
 func (g *Gateway) allows(a netip.Addr) bool {
-	if g.names == nil || !g.grants.has(a) {
+	if !g.online || g.names != nil && !g.grants.has(a) {
 		return false
 	}
 	local, err := g.macNetworks()
@@ -297,26 +328,56 @@ func (g *Gateway) tcp(r *tcp.ForwarderRequest) {
 			return
 		}
 		remote = c
-		defer remote.Close()
 	}
 	var wq waiter.Queue
 	ep, e := r.CreateEndpoint(&wq)
 	if e != nil {
 		r.Complete(true)
+		if remote != nil {
+			remote.Close()
+		}
+		if far, ok := remote.(stackConn); ok {
+			far.ep.Abort()
+		}
 		return
 	}
 	r.Complete(false)
 	ep.SocketOptions().SetKeepAlive(true)
-	guest := gonet.NewTCPConn(&wq, ep)
+	guest := stackConn{gonet.NewTCPConn(&wq, ep), ep}
 	if dns {
 		g.dnsOverTCP(guest)
+		guest.finish(g.linger)
 		return
 	}
-	defer guest.Close()
+	// The connection's place is free again only when nothing of it is left in memory.
 	join(guest, remote)
+	guest.finish(g.linger)
+	if far, ok := remote.(stackConn); ok {
+		far.finish(g.linger)
+	}
 }
 
-// join copies both ways until both are done, and passes on that one side has finished sending.
+// stackConn is a connection of a network stack in this process. Closing it isn't the end: what was sent stays in memory
+// until the other side has taken it, and that side may never do so.
+type stackConn struct {
+	*gonet.TCPConn
+	ep tcpip.Endpoint
+}
+
+// finish waits until a closed connection is really gone, and ends it after some time.
+func (c stackConn) finish(linger time.Duration) {
+	limit := time.Now().Add(linger)
+	for wait := time.Millisecond; time.Now().Before(limit); wait = min(2*wait, 250*time.Millisecond) {
+		switch tcp.EndpointState(c.ep.State()) {
+		case tcp.StateClose, tcp.StateError, tcp.StateTimeWait:
+			return
+		}
+		time.Sleep(wait)
+	}
+	c.ep.Abort()
+}
+
+// join copies both ways until both are done, and passes on that one side has finished sending. Then it closes both.
 func join(a, b net.Conn) {
 	var wg sync.WaitGroup
 	one := func(to, from net.Conn) {
@@ -333,13 +394,15 @@ func join(a, b net.Conn) {
 	go one(a, b)
 	go one(b, a)
 	wg.Wait()
+	a.Close()
+	b.Close()
 }
 
 // udp must not block: it runs in the frames' loop. False makes the stack say "port unreachable".
 func (g *Gateway) udp(r *udp.ForwarderRequest) bool {
 	to := target(r.ID())
 	dns := to.Port() == 53
-	if !dns && !g.allows(to.Addr()) {
+	if !dns && (g.tcpOnly || !g.allows(to.Addr())) {
 		return false
 	}
 	select {

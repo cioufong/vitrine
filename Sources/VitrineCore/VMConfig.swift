@@ -376,6 +376,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
         public var rosetta: Bool = false
         /// Set the guest's clock and time zone from the Mac whenever the agent connects.
         public var timeSync: Bool = true
+        /// The time zone `timeSync` gives the guest ("Asia/Tokyo"); nil is the Mac's.
+        public var timeZone: String?
         /// What happens when a USB device is plugged into the Mac while this VM is running.
         public var usbConnect: USBConnectPolicy = .ask
         /// Let a Linux guest run its own VMs (KVM). Virtualization.framework, M3 or later, macOS 15+.
@@ -402,6 +404,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
             startWithVitrine = try c.decodeIfPresent(Bool.self, forKey: .startWithVitrine) ?? false
             rosetta = try c.decodeIfPresent(Bool.self, forKey: .rosetta) ?? false
             timeSync = try c.decodeIfPresent(Bool.self, forKey: .timeSync) ?? true
+            timeZone = try c.decodeIfPresent(String.self, forKey: .timeZone)
             usbConnect = (try? c.decodeIfPresent(USBConnectPolicy.self, forKey: .usbConnect)) ?? .ask
             nestedVirtualization = try c.decodeIfPresent(Bool.self, forKey: .nestedVirtualization) ?? false
             disposable = try c.decodeIfPresent(Bool.self, forKey: .disposable) ?? false
@@ -584,7 +587,7 @@ public extension VMConfig {
             guard let gateway = network.gateway else { throw VitrineError.invalidConfig("choose where \(name) may connect") }
             try gateway.validate()
             guard network.portForwards.isEmpty else {
-                throw VitrineError.invalidConfig("port forwards don't work for a VM that is offline or limited to allowed sites; remove them first")
+                throw VitrineError.invalidConfig("port forwards don't work for a VM that is offline, limited to allowed sites, or behind a VPN or proxy of its own; remove them first")
             }
         default: break
         }
@@ -596,6 +599,9 @@ public extension VMConfig {
         }
         if features.secureBoot && (effectiveBackend != .qemu || effectiveArchitecture != .x86_64) {
             throw VitrineError.invalidConfig("Secure Boot with Microsoft keys is available for x86_64 guests on QEMU (QEMU's Arm firmware has no Secure Boot)")
+        }
+        if let zone = features.timeZone, zone != "UTC", !TimeZone.knownTimeZoneIdentifiers.contains(zone) {
+            throw VitrineError.invalidConfig("“\(zone.prefix(60))” is not a time zone; write it like Asia/Tokyo")
         }
         if let port = features.gdbPort {
             guard effectiveBackend == .qemu else { throw VitrineError.invalidConfig("the GDB stub is only available on the QEMU backend") }

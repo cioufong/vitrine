@@ -90,6 +90,12 @@ VMs
 
 Network
   set <name> --network nat|host-only|none|network:<NAME>|bridged:<INTERFACE>|offline|allow:<SITE>[,<SITE>...]
+  set <name> --network wireguard:<FILE> [--sites <SITE>,...|any]
+                                         A VPN of the VM's own, from its WireGuard file; --sites: only these through it
+  set <name> --network socks5:<SERVER>:<PORT> [--proxy-user NAME --password-stdin] [--proxy-dns IP] [--sites ...]
+                                         A proxy of the VM's own (TCP only); names are looked up through it
+  set <name> --time-zone <Asia/Tokyo>|mac
+                                         The guest's time zone (Linux and Windows)
   set <name> --ip <ADDRESS>|dhcp          Fixed address on a named network (DHCP reservation)
   network list                           Named networks (VMs on one reach each other and the Mac)
   network create <NAME> [--kind shared|host-only] [--subnet 192.168.100.0/24] [--dhcp on|off]
@@ -160,6 +166,12 @@ struct Args {
             }
         }
         if !keepsTrailing { requireValues() }
+    }
+
+    /// A misspelled option must not be passed over: without `--sites` a VM reaches every site.
+    func requireKnown(options known: Set<String>, flags knownFlags: Set<String>) throws {
+        guard let odd = Set(options.keys).subtracting(known).union(flags.subtracting(knownFlags)).min() else { return }
+        throw VitrineError.invalidConfig("there is no option --\(odd.prefix { $0 != "=" }) here")
     }
 
     func requireValues() {
@@ -412,6 +424,9 @@ do {
         print(String(decoding: try enc.encode(c), as: UTF8.self))
 
     case "set":
+        try args.requireKnown(options: ["cpus", "memory", "disk", "display", "3d", "basic-display", "nested", "disposable", "network", "sites",
+                                        "proxy-user", "proxy-dns", "password", "ip", "time-zone", "secure-boot", "gdb"],
+                              flags: ["eject", "password-stdin"])
         let b = try VMLibrary.find(args.arg(0, "name"))
         let growTo: UInt64? = args.options["disk"].map {
             guard let bytes = UInt64(sizeString: $0) else { die("bad --disk, want e.g. 128G") }
@@ -425,11 +440,12 @@ do {
             if let reason = try b.loadConfig().acceleration3DUnavailableReason { throw VitrineError.invalidConfig(reason) }
             try ensure3DRuntime()
         }
+        let gateway = try GatewayOptions(args)
         try b.withExclusiveLock {
             // Re-read only after locking: no start/snapshot/config transaction may race this edit.
             var c = try b.loadConfig()
             let changingHardware = growTo != nil || args.flags.contains("eject")
-                || ["cpus", "memory", "display", "nested", "network", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
+                || ["cpus", "memory", "display", "nested", "network", "sites", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
             if changingHardware, b.hasSavedState {
                 throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing hardware or ejecting media")
             }
@@ -450,20 +466,20 @@ do {
                     guard !interface.isEmpty else { throw VitrineError.invalidConfig("bad --network, want bridged:en0") }
                     c.network.mode = .bridged
                     c.network.bridgeInterface = interface
-                } else if v.lowercased().hasPrefix("allow:") {
-                    c.network.mode = .gateway
-                    c.network.gateway = .init(route: .allowlist, allow: VMConfig.NetworkConfig.Gateway.sites(in: String(v.dropFirst("allow:".count))))
-                } else {
+                } else if gateway.chosen == nil {
                     switch v.lowercased() {
-                    case "offline":
-                        c.network.mode = .gateway
-                        c.network.gateway = .init(route: .offline)
                     case "nat", "shared": c.network.mode = .nat
                     case "host-only", "hostonly", "host": c.network.mode = .hostOnly
                     case "none", "off": c.network.mode = .none
-                    default: throw VitrineError.invalidConfig("bad --network, want nat, host-only, none, network:<name>, bridged:<interface>, offline or allow:<site>,<site>")
+                    default: throw VitrineError.invalidConfig("bad --network, want nat, host-only, none, network:<name>, bridged:<interface>, offline, allow:<site>,<site>, wireguard:<file> or socks5:<server>:<port>")
                     }
                 }
+            }
+            try gateway.apply(to: &c)
+            if let v = args.options["time-zone"] {
+                guard c.guestOS != .macOS else { throw VitrineError.invalidConfig("--time-zone is for Linux and Windows guests; macOS guests set theirs themselves") }
+                c.features.timeZone = v.lowercased() == "mac" ? nil : v
+                if c.features.timeZone != nil { c.features.timeSync = true }
             }
             if let v = args.options["ip"] {
                 if v.lowercased() == "dhcp" || v.lowercased() == "auto" {
@@ -521,7 +537,7 @@ do {
                     try VirtualMachineController(bundle: b).growSystemDiskWhileLocked(to: bytes, proposedConfig: c)
                 }
             }
-            try b.saveConfig(c)
+            try gateway.save(c, in: b)
             if var d = driverDiscToDelete, d.ejectDriverMedia(in: b) != nil {
                 print("ejected the driver disc: it may carry the 3D driver")
             }

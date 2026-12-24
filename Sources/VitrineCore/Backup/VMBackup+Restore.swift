@@ -506,6 +506,7 @@ extension VMBackup {
             features.closeAction = original.closeAction
             features.rosetta = original.rosetta
             features.timeSync = original.timeSync
+            features.timeZone = original.timeZone // `validate` checks it
             features.nestedVirtualization = original.nestedVirtualization
             features.disposable = original.disposable
             features.swapCommandOption = original.swapCommandOption

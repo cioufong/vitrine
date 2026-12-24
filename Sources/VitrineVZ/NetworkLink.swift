@@ -92,12 +92,11 @@ final class NetworkLink: @unchecked Sendable {
             return link
         case .gateway:
             guard let settings = config.network.gateway else { throw VitrineError.invalidConfig("choose where \(config.name) may connect") }
-            let link = NetworkLink(summary: settings.route == .offline ? "offline, behind its gateway"
-                : "gateway to \(settings.allow?.count ?? 0) allowed site(s)")
+            let start = try GatewayProcess.Settings(settings, mac: config.network.macAddress, secret: GatewaySecrets.secret(for: config))
+            let link = NetworkLink(summary: settings.summary)
             try FileManager.default.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
             let (gateway, vmEnd) = try GatewayProcess.start(
-                .init(mac: config.network.macAddress, route: settings.route, allow: settings.allow),
-                log: bundle.socketDirectory.appendingPathComponent("gateway.log"))
+                start, log: bundle.socketDirectory.appendingPathComponent("gateway.log"))
             link.gateway = gateway
             if qemu {
                 do { try link.relayQEMU(bundle: bundle, to: FrameSocket(fd: vmEnd, framing: .datagram)) } catch {

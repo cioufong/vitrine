@@ -426,6 +426,14 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(limited.notes, [])
         try fm.removeItem(at: limited.bundle.url)
         XCTAssertThrowsError(try { try pack(linux { $0.network.mode = .gateway }); _ = try restore() }(), "a gateway without settings")
+        let tunnel = VMConfig.NetworkConfig.Gateway(wireguard: .init(
+            address: "10.9.0.2", dns: ["10.9.0.1"], publicKey: Data(repeating: 7, count: 32).base64EncodedString(), endpoint: "vpn.example.com:1"))
+        try pack(linux { $0.network.mode = .gateway; $0.network.gateway = tunnel; $0.features.timeZone = "Asia/Tokyo" })
+        let second = try restore()
+        let tunneled = try second.bundle.loadConfig()
+        try fm.removeItem(at: second.bundle.url)
+        XCTAssertEqual(tunneled.network.gateway, tunnel)
+        XCTAssertEqual(tunneled.features.timeZone, "Asia/Tokyo")
 
         try check(.nat, forwards: local + open, becomes: .nat, [.portForwardsKept(local), .portForwardsLeftOut(open)])
         try check(.network, internet: true, forwards: local, becomes: .nat, [.networkReplaced(.network, name: "lab", by: .nat), .portForwardsKept(local)])
@@ -654,7 +662,7 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(labels(VMConfig.NetworkConfig()), ["mode", "networkName", "bridgeInterface", "fixedIPv4", "gateway", "macAddress", "portForwards"])
         XCTAssertEqual(labels(VMConfig.PortForward(hostPort: 1, guestPort: 1)), ["proto", "hostAddress", "hostPort", "guestPort"])
         XCTAssertEqual(labels(VMConfig.DisplayConfig()), ["widthPixels", "heightPixels", "pixelsPerInch", "autoResize", "basicFramebuffer", "acceleration3D"])
-        XCTAssertEqual(labels(VMConfig.Features()), ["clipboard", "coherence", "sound", "microphone", "closeAction", "startWithVitrine", "rosetta", "timeSync",
+        XCTAssertEqual(labels(VMConfig.Features()), ["clipboard", "coherence", "sound", "microphone", "closeAction", "startWithVitrine", "rosetta", "timeSync", "timeZone",
             "usbConnect", "nestedVirtualization", "disposable", "swapCommandOption", "pixelPerfectScaling", "gdbPort", "secureBoot"])
         XCTAssertEqual(labels(VMConfig.GuestAccount(fullName: "", username: "")), ["fullName", "username", "autoLogin", "remoteLogin", "provisioned",
             "agentInstalled", "setupFinalized"])

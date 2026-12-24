@@ -10,11 +10,14 @@ public extension VMBundle {
     func deleteSafely(trash: Bool = false) throws -> URL? {
         try withExclusiveLock {
             let fm = FileManager.default
-            if trash { return try trashWhileLocked() }
+            if trash { return try trashWhileLocked() } // its network's keys stay, as it can be put back
+            let id = try? loadConfig().id
             let retired = url.deletingLastPathComponent().appendingPathComponent(".vitrine-delete-\(UUID().uuidString)")
             try fm.moveItem(at: url, to: retired)
             do {
                 try fm.removeItemForcibly(at: retired)
+                // A copy made in the Finder has the same ID, and uses the same item.
+                if let id, !VMLibrary.list().contains(where: { (try? $0.loadConfig().id) == id }) { GatewaySecrets.forget(id) }
             } catch {
                 // Preserve the recoverable package if deletion fails. Never overwrite a new VM
                 // that another creator has meanwhile installed under the old name.

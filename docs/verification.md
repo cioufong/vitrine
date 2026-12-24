@@ -8,6 +8,25 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## A VPN or proxy of a VM's own (2026-12-24)
+
+Ubuntu 26.04, with a WireGuard server and a SOCKS5 proxy written for the test, on the same Mac: `g1` on Virtualization.framework
+through WireGuard, `g2` on QEMU through SOCKS5 with a password.
+
+| Check | Result |
+|---|---|
+| Sites by name and by address, DNS | PASS on both; every connection and query was seen by the VPN's or proxy's server |
+| UDP (network time) | PASS through WireGuard; refused at once through SOCKS5, as intended |
+| The Mac's LAN address, the VPN's own private address | refused on both |
+| Sockets of the gateway (`lsof`) | WireGuard's UDP socket only; connections to the proxy only |
+| Server killed during a download | the VM is offline; for the next 25 s the gateway had no socket but WireGuard's, and new connections failed |
+| Server stopped for some seconds | online again afterwards without a restart |
+| 400 short connections in a row | PASS. Before the fix 1 % got no answer: a port used again within a minute |
+| Time zones `Asia/Tokyo`, `America/New_York` | PASS, set in the guest |
+| A clone, which has no key | doesn't start, and says why |
+
+Not tested: a commercial VPN service, Windows and macOS guests, and a capture of the Mac's network (needs an administrator).
+
 ## Offline VMs and allowed sites (2026-12-24)
 
 Ubuntu 26.04 (server image, agent 0.7.0) on macOS 27.2, once on Virtualization.framework and once on QEMU, allowed `example.com` and

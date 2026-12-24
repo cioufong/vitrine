@@ -11,12 +11,24 @@ struct NetworkAdapterSection: View {
     @State private var fixedIP = ""
     @State private var helperBusy = false
     @State private var sites = ""
-    /// “Only allowed sites” was chosen and no site named yet. Meanwhile the VM is offline.
-    @State private var namingSites = false
+    /// Chosen, but its sites, file or server are still missing. Meanwhile the VM is offline.
+    @State private var unfinished: Source?
+    @State private var proxy = ProxyFields()
+
+    private struct ProxyFields: Equatable {
+        var server = "", username = "", password = "", dns = VMConfig.NetworkConfig.Gateway.SOCKS5.usualDNS
+
+        init() {}
+        init(_ p: VMConfig.NetworkConfig.Gateway.SOCKS5) {
+            server = p.server
+            username = p.username ?? ""
+            dns = p.dns
+        }
+    }
 
     /// One Picker tag per choice: the mode plus, for named and bridged, which one.
     enum Source: Hashable {
-        case nat, hostOnly, offline, allowedSites, none
+        case nat, hostOnly, offline, allowedSites, vpn, proxy, none
         case network(String)
         case bridged(String)
     }
@@ -28,7 +40,13 @@ struct NetworkAdapterSection: View {
         case .nat: return .nat
         case .hostOnly: return .hostOnly
         case .none: return .none
-        case .gateway: return config.network.gateway?.route == .allowlist || namingSites ? .allowedSites : .offline
+        case .gateway:
+            switch config.network.gateway?.route {
+            case .allowlist: return .allowedSites
+            case .wireguard: return .vpn
+            case .socks5: return .proxy
+            case .offline, nil: return unfinished ?? .offline
+            }
         case .network: return .network(config.network.networkName ?? "")
         case .bridged: return .bridged(config.network.bridgeInterface ?? "")
         }
@@ -56,6 +74,8 @@ struct NetworkAdapterSection: View {
                     Text("Bridged: \(name) (not available)").tag(source)
                 }
                 Divider()
+                Text("VPN of its own (WireGuard)").tag(Source.vpn)
+                Text("Proxy of its own (SOCKS5)").tag(Source.proxy)
                 Text("Only allowed sites").tag(Source.allowedSites)
                 Text("Offline").tag(Source.offline)
                 Text("Disconnected").tag(Source.none)
@@ -71,13 +91,45 @@ struct NetworkAdapterSection: View {
             interfaces = BridgeInterfaces.list()
             fixedIP = config.network.fixedIPv4 ?? ""
             sites = (config.network.gateway?.allow ?? []).joined(separator: "\n")
+            proxy = config.network.gateway?.socks5.map(ProxyFields.init) ?? ProxyFields()
         }
-        if source == .allowedSites {
+        // Changed elsewhere, by vitrinectl for one: what the box shows is what gets saved. Sites that aren't saved yet stay.
+        .onChange(of: config.network.gateway?.allow) { _, now in
+            if let now { sites = now.joined(separator: "\n") }
+        }
+        if source == .vpn {
+            Section("VPN") {
+                if let tunnel = config.network.gateway?.wireguard {
+                    LabeledContent("Server", value: tunnel.endpoint).textSelection(.enabled)
+                    LabeledContent("DNS server", value: tunnel.dns.joined(separator: ", ")).textSelection(.enabled)
+                }
+                Button("Choose WireGuard File…", action: chooseTunnel)
+            }
+        }
+        if source == .proxy {
+            Section("Proxy") {
+                TextField("Server", text: $proxy.server, prompt: Text(verbatim: "proxy.example.com:1080"))
+                TextField("User name", text: $proxy.username, prompt: Text("Optional"))
+                SecureField("Password", text: $proxy.password, prompt: needsPassword ? nil : Text("Unchanged"))
+                    .disabled(proxy.username.isEmpty)
+                TextField("DNS server", text: $proxy.dns)
+                HStack {
+                    Text("Names are looked up by this DNS server, through the proxy.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Save", action: saveProxy)
+                        .disabled(proxy.server.isEmpty || !proxy.username.isEmpty && needsPassword && proxy.password.isEmpty
+                                  || !needsPassword && proxy.password.isEmpty && savedProxy == proxy)
+                }
+            }
+        }
+        if source == .allowedSites || takesSites {
             Section("Allowed sites") {
                 TextEditor(text: $sites).font(.system(.body, design: .monospaced)).frame(minHeight: 90)
                     .accessibilityLabel(Text("Allowed sites"))
                 HStack {
-                    Text("One on each line: example.com for that name, *.example.com for every name below it.")
+                    Text(takesSites
+                         ? "Leave this empty for every site. Or one on each line: example.com for that name, *.example.com for every name below it."
+                         : "One on each line: example.com for that name, *.example.com for every name below it.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Save", action: saveSites)
@@ -121,6 +173,16 @@ struct NetworkAdapterSection: View {
                  ? "The VM reaches only the sites listed below, never this Mac or your local network. If its gateway stops, the VM is offline."
                  : "The VM is offline until you save at least one site.")
             windowsSharesNote
+        case .vpn:
+            note(config.network.gateway?.route == .wireguard
+                 ? "Everything the VM sends goes through this VPN, DNS too. If the VPN or the gateway stops, the VM is offline; it never uses this Mac's connection instead."
+                 : "The VM is offline until you choose the VPN's WireGuard file (.conf).")
+            windowsSharesNote
+        case .proxy:
+            note(config.network.gateway?.route == .socks5
+                 ? "Everything the VM sends goes through this proxy, DNS too. Only TCP works. If the proxy or the gateway stops, the VM is offline; it never uses this Mac's connection instead."
+                 : "The VM is offline until you save the proxy's address.")
+            windowsSharesNote
         case .bridged(let name):
             if Entitlement.vmNetworking.isGranted || BridgeSockets.socket(for: name) != nil {
                 note("The VM joins the network \(name) is on and gets its own address from that network's router, like another computer.")
@@ -149,6 +211,7 @@ struct NetworkAdapterSection: View {
 
     private func apply(_ s: Source) {
         let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
+        let before = config.network.gateway?.route
         do {
             try controller.updateConfig { c in
                 switch s {
@@ -156,6 +219,9 @@ struct NetworkAdapterSection: View {
                 case .hostOnly: c.network.mode = .hostOnly
                 case .none: c.network.mode = .none
                 case .offline: c.network.mode = .gateway; c.network.gateway = .init(route: .offline)
+                case .vpn, .proxy:
+                    c.network.mode = .gateway
+                    if c.network.gateway?.route != (s == .vpn ? .wireguard : .socks5) { c.network.gateway = .init(route: .offline) }
                 case .allowedSites:
                     c.network.mode = .gateway
                     c.network.gateway = named.isEmpty ? .init(route: .offline) : .init(route: .allowlist, allow: named)
@@ -163,7 +229,8 @@ struct NetworkAdapterSection: View {
                 case .bridged(let name): c.network.mode = .bridged; c.network.bridgeInterface = name
                 }
             }
-            namingSites = s == .allowedSites && named.isEmpty
+            if [.wireguard, .socks5].contains(before), config.network.gateway?.route != before { GatewaySecrets.forget(config.id) }
+            unfinished = [.allowedSites, .vpn, .proxy].contains(s) ? s : nil
         } catch { model.report(error) }
     }
 
@@ -171,11 +238,63 @@ struct NetworkAdapterSection: View {
         let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
         do {
             try controller.updateConfig {
-                $0.network.gateway = named.isEmpty ? .init(route: .offline) : .init(route: .allowlist, allow: named)
+                if takesSites {
+                    $0.network.gateway?.allow = named.isEmpty ? nil : named
+                } else {
+                    $0.network.gateway = named.isEmpty ? .init(route: .offline) : .init(route: .allowlist, allow: named)
+                }
             }
-            namingSites = named.isEmpty
+            if !takesSites { unfinished = .allowedSites }
             sites = named.joined(separator: "\n")
         } catch { model.report(error) }
+    }
+
+    /// A VPN or proxy that is set up can be limited to some sites.
+    private var takesSites: Bool {
+        config.network.mode == .gateway && [.wireguard, .socks5].contains(config.network.gateway?.route)
+    }
+
+    /// The box of allowed sites appears with what was typed before, so that is what must hold.
+    private var allowedByBox: [String]? {
+        let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
+        return named.isEmpty ? nil : named
+    }
+
+    private var savedProxy: ProxyFields? { config.network.gateway?.socks5.map(ProxyFields.init) }
+
+    /// The password in the keychain is for one user at one server.
+    private var needsPassword: Bool {
+        savedProxy.map { $0.username.isEmpty || $0.username != proxy.username || $0.server != proxy.server } ?? true
+    }
+
+    private func chooseTunnel() {
+        let panel = NSOpenPanel()
+        panel.message = String(localized: "Choose the WireGuard file (.conf) from your VPN service.")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let file = try WireGuardFile.read(url)
+            try save(.init(wireguard: file.tunnel, allow: allowedByBox), secret: file.secret)
+        } catch { model.report(error) }
+    }
+
+    private func saveProxy() {
+        let server = proxy.server.trimmingCharacters(in: .whitespaces)
+        let to = VMConfig.NetworkConfig.Gateway.SOCKS5(server: server, username: proxy.username.isEmpty ? nil : proxy.username,
+                                                       dns: proxy.dns.trimmingCharacters(in: .whitespaces))
+        do {
+            let secret: GatewaySecret? = proxy.username.isEmpty ? nil
+                : proxy.password.isEmpty ? try GatewaySecrets.secret(for: config) : GatewaySecret(password: proxy.password)
+            try save(.init(socks5: to, allow: allowedByBox), secret: secret)
+            proxy = ProxyFields(to)
+        } catch { model.report(error) }
+    }
+
+    private func save(_ gateway: VMConfig.NetworkConfig.Gateway, secret: GatewaySecret?) throws {
+        var next = config
+        next.network.gateway = gateway
+        try GatewaySecrets.keep(secret, for: next) {
+            try controller.updateConfig { $0.network.gateway = gateway }
+        }
     }
 
     private func saveFixedIP() {

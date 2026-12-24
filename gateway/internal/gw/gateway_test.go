@@ -105,7 +105,10 @@ type guest struct {
 }
 
 // boot starts a gateway and a guest with an address, as after DHCP.
-func boot(t *testing.T, c Config) *guest {
+func boot(t *testing.T, c Config) *guest { return bootVia(t, c, nil) }
+
+// bootVia has the gateway use out, or without one a pretend internet.
+func bootVia(t *testing.T, c Config, out Out) *guest {
 	t.Helper()
 	echo, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -147,7 +150,10 @@ func boot(t *testing.T, c Config) *guest {
 	c.MAC = testMAC
 	ctx, cancel := context.WithCancel(context.Background())
 	w := wire{make(chan []byte, 4096), make(chan []byte, 4096)}
-	g, err := New(ctx, c, w, in)
+	if out == nil {
+		out = in
+	}
+	g, err := New(ctx, c, w, out)
 	if err != nil {
 		cancel()
 		t.Fatal(err)

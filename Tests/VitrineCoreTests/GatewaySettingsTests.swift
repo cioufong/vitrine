@@ -21,12 +21,14 @@ final class GatewaySettingsTests: XCTestCase {
 
     /// None of these may end up as a VM with more network than its owner chose.
     func testWhatIsNotUnderstoodIsRefused() throws {
-        for gateway in [#"{"route":"wireguard"}"#, #"{}"#, #"{"route":"offline","allow":"example.com"}"#] {
+        for gateway in [#"{"route":"tor"}"#, #"{}"#, #"{"route":"offline","allow":"example.com"}"#] {
             let json = #"{"mode":"gateway","gateway":\#(gateway)}"#
             XCTAssertThrowsError(try JSONDecoder().decode(VMConfig.NetworkConfig.self, from: Data(json.utf8)), gateway)
         }
         XCTAssertThrowsError(try config(nil).validate())
         XCTAssertThrowsError(try config(.init(route: .allowlist)).validate())
+        XCTAssertThrowsError(try config(.init(route: .wireguard)).validate())
+        XCTAssertThrowsError(try config(.init(route: .socks5)).validate())
         XCTAssertThrowsError(try config(.init(route: .allowlist, allow: [])).validate())
         XCTAssertThrowsError(try config(.init(route: .offline, allow: ["example.com"])).validate())
         var forwarding = config(.init(route: .offline))

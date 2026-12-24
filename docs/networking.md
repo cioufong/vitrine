@@ -9,11 +9,13 @@ picks what it is plugged into:
 | Host-only | `host-only` | vmnet host mode (macOS 26+) | slirp `restrict=on` | Mac and other host-only VMs (VZ); forwarded ports only (QEMU) |
 | Named network | `network:NAME` | vmnet network (macOS 26+) | relayed into the same vmnet network | other VMs on NAME, Mac, internet if the network is shared |
 | Bridged | `bridged:IF` | file-handle attachment ↔ relay ↔ bridge helper | socket ↔ relay ↔ bridge helper | the LAN the interface is on; own address from its router |
-| Only allowed sites | `allow:example.com,*.example.org` | file-handle attachment ↔ gateway | socket ↔ relay ↔ gateway | the named sites, nothing else |
+| VPN of its own | `wireguard:FILE` | file-handle attachment ↔ gateway | socket ↔ relay ↔ gateway | the internet, through a WireGuard tunnel only |
+| Proxy of its own | `socks5:SERVER:PORT` | the same | the same | the internet (TCP), through a SOCKS5 proxy only |
+| Only allowed sites | `allow:example.com,*.example.org` | the same | the same | the named sites, nothing else |
 | Offline | `offline` | the same, with no way out | the same | nothing |
 | Disconnected | `none` | no adapter | no adapter | nothing |
 
-TCP and UDP port forwards work on every backend and mode except Disconnected, Offline and Only allowed sites. `--ip ADDR` on a named
+TCP and UDP port forwards work on every backend and mode except Disconnected and those with a gateway (VPN, proxy, Only allowed sites, Offline). `--ip ADDR` on a named
 network with DHCP reserves that address for the VM's MAC (`--ip dhcp` clears it).
 
 ```sh
@@ -67,8 +69,45 @@ Speed, from a server on the Mac itself into Ubuntu 26.04 with 2 CPUs (MacBook Pr
 most of one CPU core at that speed and 35 to 50 MB of memory. A guest that tries to fill the gateway's memory gets at most a
 few hundred MB: it can have 512 TCP connections at a time.
 
+## A VPN or proxy of its own
+
+The same gateway can send everything a VM does through a WireGuard tunnel or a SOCKS5 proxy, for this VM alone: the
+Mac and the other VMs keep their own connections. Sites see the address of the VPN or proxy, so that is where
+the VM seems to be.
+
+```sh
+vitrinectl set web --network wireguard:~/Downloads/tokyo.conf --time-zone Asia/Tokyo
+vitrinectl set web --network socks5:proxy.example.com:1080 --proxy-user ann --password-stdin
+vitrinectl set web --sites example.com,*.example.org      # only these, through the VPN or proxy; any: all again
+```
+
+- **If the VPN or proxy stops, the VM is offline.** The gateway knows no other way, and connects to nothing but
+  the VPN's or proxy's server. When a VPN's server answers again, the VM is online again; no restart is needed.
+- **DNS goes the same way.** The gateway asks the DNS server in the WireGuard file through the tunnel, or
+  `--proxy-dns` (1.1.1.1 if not given) through the proxy. The only name that the Mac's own DNS is asked for is that of
+  the VPN's or proxy's server.
+- The Mac, its networks and private addresses are out of reach here too, on the far side as well: a company VPN gives
+  access to sites with public addresses only.
+- A WireGuard file needs an IPv4 address and DNS server, one `[Peer]`, and `AllowedIPs = 0.0.0.0/0`. Commands in it
+  (`PostUp` and the like) are ignored. The file isn't needed afterwards. A new
+  file for the same VM keeps its `--sites`.
+- A proxy carries TCP only. UDP is refused at once, so browsers use HTTPS over TCP instead of HTTP/3. The way
+  to a SOCKS5 proxy isn't encrypted, its password included.
+- Keys and passwords are in the login keychain, as “Vitrine VM network”, not in the VM's folder: clones,
+  backups and copies on another Mac don't have them, and such a VM doesn't start until it gets them again. Any program that runs as you can read
+  them there, because Vitrine and `vitrinectl` must do so without asking. Deleting a VM with `vitrinectl` deletes them; for one
+  in the Trash they stay, since it can be put back.
+- One key can't be used by two VMs at a time: ask the VPN service for a file for each.
+
+What still tells where a VM really is: its language and keyboard, its time zone unless you set one (Configuration ▸ Options, or
+`--time-zone`), accounts you sign in to, and how long answers take. A VPN hides an address; it doesn't make a VM anonymous.
+
+Speed on the same Mac, with the VPN server or proxy on the Mac itself: about 0.6 Gbit/s down and up through WireGuard, where the test's own
+server takes part of the time, and about 1.8 down and 1.0 to 1.8 up through the proxy. The gateway uses about 90 MB of memory for a tunnel, and a guest that tries to fill it gets at
+most several hundred MB (256 TCP connections at a time).
+
 The gateway's messages are in `gateway.log` in the VM's socket folder. Its source is in `gateway/`; it uses gVisor's
-network stack.
+network stack and WireGuard's own Go implementation.
 
 ## How named networks are shared between processes
 

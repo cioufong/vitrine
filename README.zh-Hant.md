@@ -75,7 +75,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 虛擬機器視窗狀態列 | 由 agent 提供客體系統的 CPU、記憶體、磁碟、開機時間與 IP；網路線、剪貼板、調整顯示大小、相機、藍牙與 USB 的開關（顯示方式 ▸ 顯示狀態列（View ▸ Show Status Bar），⌘/） |
 | 在客體系統中使用 Mac 相機 | Linux 客體系統：狀態列開關開啟時，agent 會把 Mac 的相機變成 v4l2loopback 網路攝影機；macOS 客體系統：agent 的 *Vitrine Camera* 延伸功能，需搭配團隊簽署的 agent；Windows 11 客體系統：Media Foundation 虛擬相機（[docs/camera.md](docs/camera.md)） |
 | 在客體系統中使用 Mac 藍牙（實驗性） | Linux 客體系統會得到一個模擬的低功耗藍牙控制器（`hci0`），它的掃描、連線與 GATT 流量都經由 Mac 的藍牙進行（[docs/bluetooth.md](docs/bluetooth.md)） |
-| 網路 | NAT、僅限主機、具名的虛擬機器互連網路、橋接（root 輔助程式）、TCP/UDP 連接埠轉送；透過虛擬機器專屬閘道達成離線或只允許指定網站——[docs/networking.md](docs/networking.md) |
+| 網路 | NAT、僅限主機、具名的虛擬機器互連網路、橋接（root 輔助程式）、TCP/UDP 連接埠轉送；透過虛擬機器專屬閘道使用專用 VPN（WireGuard）或代理（SOCKS5）、只允許指定網站，或離線——[docs/networking.md](docs/networking.md) |
 | 磁碟格式 | ASIF（macOS 26 以上）或稀疏 raw |
 | CLI | `vitrinectl` |
 
@@ -223,6 +223,7 @@ vitrinectl port add deb 2222:22                           # 把主機 127.0.0.1:
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # 虛擬機器互連網路
 vitrinectl set deb --network bridged:en0                  # 在區域網路上擁有自己的位址（docs/networking.md）
 vitrinectl set deb --network allow:example.com,*.example.org   # 只有這些網站；或 offline
+vitrinectl set deb --network wireguard:~/tokyo.conf --time-zone Asia/Tokyo   # 專用 VPN；或 socks5:HOST:PORT
 vitrinectl push deb ./notes /home/me/notes                # 複製進去（pull 則是複製出來）
 vitrinectl console deb                                    # 序列主控台；Ctrl-] 中斷連接
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 備份已關機的虛擬機器；會詢問密碼

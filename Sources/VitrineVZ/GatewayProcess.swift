@@ -16,6 +16,42 @@ final class GatewayProcess: @unchecked Sendable {
         let mac: String
         let route: VMConfig.NetworkConfig.Gateway.Route
         let allow: [String]?
+        var wireguard: WireGuard?
+        var socks5: SOCKS5?
+
+        struct WireGuard: Encodable {
+            let privateKey: String
+            let presharedKey: String?
+            let address: String
+            let dns: [String]
+            let publicKey, endpoint: String
+            let keepalive, mtu: Int?
+        }
+
+        struct SOCKS5: Encodable {
+            let server: String
+            let username, password: String?
+            let dns: String
+        }
+
+        init(mac: String, route: VMConfig.NetworkConfig.Gateway.Route, allow: [String]?) {
+            self.mac = mac
+            self.route = route
+            self.allow = allow
+        }
+
+        init(_ gateway: VMConfig.NetworkConfig.Gateway, mac: String, secret: GatewaySecret?) throws {
+            self.init(mac: mac, route: gateway.route, allow: gateway.allow)
+            if let w = gateway.wireguard {
+                guard let key = secret?.privateKey else { throw VitrineError.invalidConfig("the VPN's key is missing; choose its WireGuard file again") }
+                wireguard = .init(privateKey: key, presharedKey: secret?.presharedKey, address: w.address, dns: w.dns,
+                                  publicKey: w.publicKey, endpoint: w.endpoint, keepalive: w.keepalive, mtu: w.mtu)
+            }
+            if let p = gateway.socks5 {
+                guard p.username == nil || secret?.password != nil else { throw VitrineError.invalidConfig("the proxy's password is missing; enter it again") }
+                socks5 = .init(server: p.server, username: p.username, password: p.username == nil ? nil : secret?.password, dns: p.dns)
+            }
+        }
     }
 
     /// Tests set this; else the program next to this one, or in a checkout's dist folder.

@@ -77,7 +77,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | VM ウインドウのステータスバー | エージェントから取得したゲストの CPU、メモリ、ディスク、稼働時間、IP。ネットワークケーブル、クリップボード、ディスプレイのリサイズ、カメラ、Bluetooth、USB のスイッチ（表示 ▸ ステータスバーを表示（Show Status Bar）、⌘/） |
 | ゲストで Mac のカメラを使用 | Linux ゲスト: ステータスバーのスイッチがオンの間、エージェントが Mac のカメラを v4l2loopback の Web カメラにします。macOS ゲスト: チーム署名されたエージェントでの、エージェントの *Vitrine Camera* 拡張機能。Windows 11 ゲスト: Media Foundation の仮想カメラ（[docs/camera.md](docs/camera.md)） |
 | ゲストで Mac の Bluetooth を使用（実験的） | Linux ゲストには、スキャン・接続・GATT 通信が Mac の Bluetooth を経由する、エミュレートされた Bluetooth LE コントローラー（`hci0`）が提供されます（[docs/bluetooth.md](docs/bluetooth.md)） |
-| ネットワーク | NAT、ホストオンリー、名前付きの VM 間ネットワーク、ブリッジ（root ヘルパー）、TCP/UDP ポートフォワード。VM 専用のゲートウェイによるオフライン、または許可したサイトのみの接続 — [docs/networking.md](docs/networking.md) |
+| ネットワーク | NAT、ホストオンリー、名前付きの VM 間ネットワーク、ブリッジ（root ヘルパー）、TCP/UDP ポートフォワード。VM 専用のゲートウェイによる専用 VPN（WireGuard）、プロキシ（SOCKS5）、オフライン、または許可したサイトのみの接続 — [docs/networking.md](docs/networking.md) |
 | ディスク形式 | ASIF（macOS 26 以降）またはスパース raw |
 | CLI | `vitrinectl` |
 
@@ -227,6 +227,7 @@ vitrinectl port add deb 2222:22                           # ホストの 127.0.0
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # VM 間ネットワーク
 vitrinectl set deb --network bridged:en0                  # LAN 上で独自のアドレスを持つ（docs/networking.md）
 vitrinectl set deb --network allow:example.com,*.example.org   # このサイトのみ。または offline
+vitrinectl set deb --network wireguard:~/tokyo.conf --time-zone Asia/Tokyo   # 専用の VPN。または socks5:HOST:PORT
 vitrinectl push deb ./notes /home/me/notes                # コピーして入れる（pull でコピーして取り出す）
 vitrinectl console deb                                    # シリアルコンソール。Ctrl-] で切り離す
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # システム終了した VM をバックアップ。パスワードを尋ねます
