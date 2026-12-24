@@ -65,6 +65,10 @@ VMs
   delete <name>                          Delete a stopped VM
   ip <name> [--ssh]                      Guest IP address (NAT); --ssh: "127.0.0.1 <port>" of a running QEMU user-net guest's SSH forward
   exec <name> [--] <command…>            Run a command in the guest over SSH
+  job start <name> [--] <command…>       Run a command that goes on when the connection ends; prints its ID
+  job read <name> <id> [--from BYTE] [--wait SECONDS]
+                                         Its output (the end of it without --from) and state; --wait: until it ends, at most 50 s
+  job stop <name> <id> | job list <name> (Linux and macOS guests, through the guest agent)
   push <name> <local-path> <guest-path>  Copy a file or folder into the guest (SSH)
   pull <name> <guest-path> <local-path>  Copy a file or folder out of the guest (SSH)
   keys <name> --text "…" [--via auto|keyboard|agent] | --combo NAME
@@ -355,9 +359,9 @@ let argv = CommandLine.arguments
 guard argv.count >= 2 else { print(usage); exit(0) }
 let command = argv[1]
 // `--3d` is a flag for `drivers` only; `set --3d on|off` takes a value.
-// `exec` reads its own words (ExecRequest): what follows the VM's name belongs to the guest.
+// `exec` and `job` read their own words (ExecRequest, Jobs): what follows the VM's name belongs to the guest.
 // `export` and `import` of a backup refuse `--password` with the reason, also without a value.
-let args = Args(command == "exec" ? [] : argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames,
+let args = Args(["exec", "job"].contains(command) ? [] : argv.dropFirst(2), flagNames: command == "drivers" ? Args.flagNames.union(["3d"]) : Args.flagNames,
                 keepsTrailing: ["export", "import"].contains(command))
 
 do {
@@ -1075,6 +1079,21 @@ do {
         let request = try ExecRequest(argv.dropFirst(2))
         let b = try VMLibrary.find(request.vm)
         runAsync { print(try await AgentInstaller.run(in: b, command: request.command), terminator: "") }
+
+    case "job":
+        let (vm, call) = try Jobs.parse(argv.dropFirst(2))
+        let answer = try Jobs.ask(call, in: try VMLibrary.find(vm))
+        switch call.action {
+        case .start: print(call.id ?? "")
+        case .list: print(Jobs.formatList(answer.jobs))
+        case .stop: print(answer.jobs.first.map { Jobs.state($0) } ?? "stopped")
+        case .read:
+            // The output alone on stdout; what it is on stderr.
+            print(answer.output, terminator: "")
+            fflush(stdout)
+            let state = answer.jobs.first.map { Jobs.state($0) } ?? ""
+            FileHandle.standardError.write(Data("[\(state); \(Jobs.position(answer))]\n".utf8))
+        }
 
     case "agent":
         let sub = args.arg(0, "install")

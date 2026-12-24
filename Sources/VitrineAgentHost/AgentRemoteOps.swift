@@ -31,6 +31,9 @@ public final class AgentRemoteOps {
 
     /// How long past a command's own timeout to wait for its result before giving up.
     var execSlack: TimeInterval = 15
+    /// How long a job request may take besides what it waits for (stopping one takes up to 10 s,
+    /// starting one up to 15 s).
+    var jobSlack: TimeInterval = 25
     /// The longest a file copy may take.
     public var transferTimeout: TimeInterval = 3600
 
@@ -71,6 +74,27 @@ public final class AgentRemoteOps {
             switch try await nextEvent(op) {
             case .execResult(let r): return r
             default: continue
+            }
+        }
+    }
+
+    /// The most job output one request asks for.
+    public static let maxJobRead = 64 << 10
+
+    /// Starts, reads, stops or lists jobs: commands the guest keeps running by itself. `request.id`
+    /// is set here.
+    public func job(_ request: JobRequest) async throws -> JobResult {
+        let (id, op) = try begin("jobs")
+        defer { ops[id] = nil }
+        var request = request
+        request.id = id
+        try send(.jobRequest(request))
+        let deadline = watchdog(id, op, after: TimeInterval(request.waitSeconds) + jobSlack)
+        defer { deadline.cancel() }
+        while true {
+            if case .jobResult(let r) = try await nextEvent(op) {
+                if let error = r.error { throw RemoteOpsError.guest(error) }
+                return r
             }
         }
     }
@@ -208,6 +232,7 @@ public final class AgentRemoteOps {
         case .fileChunk(let c): id = c.id
         case .fileAck(let a): id = a.id
         case .fileResult(let r): id = r.id
+        case .jobResult(let r): id = r.id
         default: return
         }
         guard let op = ops[id] else { return } // late answer to a finished or abandoned request

@@ -220,7 +220,8 @@ enum MCPServer {
     screens and in installers. Text a US keyboard can't type (accents, CJK, emoji) goes through \
     the guest agent once a user is logged in. exec, push_file and pull_file go through the guest agent while \
     a user is logged in (Linux: from the start) and the VM runs in Vitrine or vitrinectl; otherwise they use the guest's SSH account (set up by \
-    Vitrine's unattended installs). Results say which was used. A VM started with start_vm keeps running after this server exits.
+    Vitrine's unattended installs). Results say which was used. \
+    For what takes more than a minute or two use start_job and read_job. A VM started with start_vm keeps running after this server exits.
     """
 
     // MARK: Tools
@@ -266,6 +267,7 @@ enum MCPServer {
 
     static func text(_ s: String) -> [String: Any] { ["type": "text", "text": s] }
     static let vmName: [String: Any] = ["type": "string", "description": "VM name (from list_vms)"]
+    static let jobID: [String: Any] = ["type": "string", "description": "Job ID (from start_job or list_jobs)"]
 
     static func json(_ value: Any) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
@@ -461,7 +463,7 @@ enum MCPServer {
             return [text("pressed \(chords.map { $0.joined(separator: "+") }.joined(separator: " "))")]
         },
         Tool(name: "exec", title: "Run command",
-             description: "Runs a shell command in the guest and returns its exit code and output (cmd.exe on Windows guests, elevated as the logged-on user). Goes through the guest agent when it is connected, otherwise over SSH. Each output stream is cut at 256 KiB.",
+             description: "Runs a shell command in the guest and returns its exit code and output (cmd.exe on Windows guests, elevated as the logged-on user). Goes through the guest agent when it is connected, otherwise over SSH. Each output stream is cut at 256 KiB. It is stopped when the connection to the guest ends; use start_job for what takes long.",
              properties: ["name": vmName, "command": ["type": "string"],
                           "timeout": ["type": "number", "description": "Seconds before the command is stopped (default 600, at most 3600)"]],
              required: ["name", "command"], destructive: true) { a in
@@ -478,6 +480,37 @@ enum MCPServer {
                 }
                 return [text("via SSH\n" + (out.isEmpty ? "(no output)" : out))]
             }
+        },
+        Tool(name: "start_job", title: "Start a long command",
+             description: "Starts a shell command that goes on in the guest by itself, for builds, downloads and anything that may take longer than a minute or two, and returns its job ID at once. It has no time limit and survives the end of this server, Vitrine and the guest agent, but not a restart of the guest. Follow it with read_job. Linux and macOS guests, through the guest agent only.",
+             properties: ["name": vmName, "command": ["type": "string"]],
+             required: ["name", "command"], destructive: true) { a in
+            let call = VMControl.JobCall(action: .start, id: VMControl.JobCall.newID(), command: try a.string("command"))
+            _ = try Jobs.ask(call, in: try a.vm())
+            return [text("started job \(call.id ?? "")")]
+        },
+        Tool(name: "read_job", title: "Read a job",
+             description: "A job's state (running, exit code) and output, stdout and stderr together. Without offset the last 16 KiB, with it up to 64 KiB from that byte; the answer has the offset for the next read. wait: seconds to wait for the job to end before answering, instead of asking again and again.",
+             properties: ["name": vmName, "job": jobID,
+                          "offset": ["type": "number", "description": "Byte of the output to begin at"],
+                          "wait": ["type": "number", "description": "Seconds, at most \(VMControl.JobCall.maxWait) (default 0)"]],
+             required: ["name", "job"], readOnly: true) { a in
+            var call = VMControl.JobCall(action: .read, id: try Jobs.checkedID(try a.string("job")))
+            if a.values["offset"] != nil { call.offset = Int64(max(0, try a.int("offset"))) }
+            if a.values["wait"] != nil { call.wait = min(max(0, try a.int("wait")), VMControl.JobCall.maxWait) }
+            return [text(Jobs.formatRead(try Jobs.ask(call, in: try a.vm())))]
+        },
+        Tool(name: "stop_job", title: "Stop a job",
+             description: "Stops a job's command and what it started (except what moved to a session of its own, such as a daemon): asks them to end, and kills what is left after five seconds.",
+             properties: ["name": vmName, "job": jobID], required: ["name", "job"], destructive: true) { a in
+            let call = VMControl.JobCall(action: .stop, id: try Jobs.checkedID(try a.string("job")))
+            let answer = try Jobs.ask(call, in: try a.vm())
+            return [text("job \(call.id ?? "") \(answer.jobs.first.map { Jobs.state($0) } ?? "stopped")")]
+        },
+        Tool(name: "list_jobs", title: "List jobs",
+             description: "A guest's jobs, newest first: ID, state and command. Ended ones are kept for a week, at most 50.",
+             properties: ["name": vmName], required: ["name"], readOnly: true) { a in
+            [text(Jobs.formatList(try Jobs.ask(VMControl.JobCall(action: .list), in: try a.vm()).jobs))]
         },
         Tool(name: "push_file", title: "Copy into guest", description: "Copies a file or folder from the Mac into the guest, through the guest agent or else scp. A guest_path that is an existing folder receives it inside; a folder pushed onto a folder of the same name merges into it (same-named files replaced). Links pointing outside a copied folder are left out and listed. Protected locations (Vitrine's VM library, credentials, keychains, login items) are refused unless the user allows them.",
              properties: ["name": vmName, "local_path": ["type": "string"], "guest_path": ["type": "string"]],

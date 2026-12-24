@@ -8,6 +8,25 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Commands that outlive the connection (2026-12-24)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/command-jobs`, debug build of `vitrinectl`, throwaway
+library, Fedora 45 with Xfce, agent 0.7.0. All rows on Virtualization.framework and on QEMU.
+
+| A job | Result |
+|---|---|
+| goes on while the agent is updated (`vitrinectl agent install`), and ends with its own exit code | PASS |
+| goes on after the VM was suspended and resumed | PASS |
+| goes on when the desktop session ends and the other agent takes over | PASS |
+| whose process the kernel ends for lack of memory: the command goes on and decides | PASS |
+| that fills the guest's disk: exit code still reported | PASS |
+| while the guest restarts: asked to end, reported as stopped | PASS |
+| started, read from an offset, waited for, stopped and listed through `vitrinectl mcp` | PASS |
+
+The first two rows ran before the review's fixes, the others after them but before its last two (a job that is starting, a shutdown with a full disk), which have unit tests or were checked by reading. Not run in a VM: macOS guests (the agent's own program was
+tested on the Mac itself), Ubuntu and Debian, a guest without systemd, a hung user bus, a real out-of-memory guest (the unit's limit was
+lowered instead), an older Vitrine as the VM's owner. Windows guests don't have jobs.
+
 ## Reading the screen as text (2026-12-24)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/read-screen`, debug build of `vitrinectl`, throwaway

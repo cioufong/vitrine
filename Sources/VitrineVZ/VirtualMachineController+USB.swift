@@ -134,7 +134,7 @@ extension VirtualMachineController {
                 return VMControl.Response(ok: false, error: "the agent in \(bundle.name) is too old to ask; update it with `vitrinectl agent install \(bundle.name)`")
             }
             return VMControl.Response(ok: true)
-        case .exec, .pushFile, .pullFile:
+        case .exec, .pushFile, .pullFile, .job:
             return await handleRemote(request)
         case .usbList:
             return VMControl.Response(ok: true, usb: usbAttachments)

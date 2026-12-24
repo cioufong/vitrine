@@ -74,6 +74,9 @@ const (
 	TypeFileAck      MessageType = 0x56
 	TypeFileResult   MessageType = 0x57
 	TypeRemoteCancel MessageType = 0x58
+	// Jobs: commands that outlive the connection (capability "jobs"; same transports).
+	TypeJobRequest MessageType = 0x59
+	TypeJobResult  MessageType = 0x5A
 )
 
 // MaxFileChunk bounds one FileChunk's data (Swift: FileChunk.maxData).
@@ -161,6 +164,61 @@ type FileResult struct {
 // RemoteCancel stops command or transfer ID.
 type RemoteCancel struct {
 	ID uint32 `json:"id"`
+}
+
+// Job actions.
+const (
+	JobStart = "start"
+	JobRead  = "read"
+	JobStop  = "stop"
+	JobList  = "list"
+)
+
+// JobRequest starts, reads, stops or lists jobs, answered with JobResult. Job
+// is the job's ID, chosen by the host. For JobRead: Offset is where to read
+// from (nil: the end of the output) and WaitSeconds how long to wait for the
+// job to end.
+type JobRequest struct {
+	Action      string `json:"action"`
+	Command     string `json:"command,omitempty"`
+	ID          uint32 `json:"id"`
+	Job         string `json:"job,omitempty"`
+	MaxBytes    int    `json:"maxBytes"`
+	Offset      *int64 `json:"offset,omitempty"`
+	WaitSeconds int    `json:"waitSeconds"`
+}
+
+// Job states. JobInterrupted: it is gone without having ended by itself, as
+// after a restart of the guest.
+const (
+	JobRunning     = "running"
+	JobEnded       = "ended"
+	JobInterrupted = "interrupted"
+)
+
+// JobInfo is one job. Started and Ended are Unix seconds. ExitCode is nil
+// when the command was stopped or never started (Reason says why).
+type JobInfo struct {
+	Command  string  `json:"command"`
+	Ended    *int64  `json:"ended,omitempty"`
+	ExitCode *int    `json:"exitCode,omitempty"`
+	Job      string  `json:"job"`
+	Reason   *string `json:"reason,omitempty"`
+	Started  int64   `json:"started"`
+	State    string  `json:"state"`
+}
+
+// JobResult answers a JobRequest. Output is what JobRead found from Offset
+// on; OutputSize is all there is so far, OutputTruncated that the job wrote
+// more than is kept.
+type JobResult struct {
+	Error           *string   `json:"error,omitempty"`
+	ID              uint32    `json:"id"`
+	Jobs            []JobInfo `json:"jobs"`
+	Offset          int64     `json:"offset"`
+	Output          []byte    `json:"output"`
+	OutputSize      int64     `json:"outputSize"`
+	OutputTruncated bool      `json:"outputTruncated"`
 }
 
 // Message is any protocol message.
@@ -480,6 +538,8 @@ func (FileChunk) Type() MessageType    { return TypeFileChunk }
 func (FileAck) Type() MessageType      { return TypeFileAck }
 func (FileResult) Type() MessageType   { return TypeFileResult }
 func (RemoteCancel) Type() MessageType { return TypeRemoteCancel }
+func (JobRequest) Type() MessageType   { return TypeJobRequest }
+func (JobResult) Type() MessageType    { return TypeJobResult }
 
 func (Hello) Type() MessageType             { return TypeHello }
 func (WindowList) Type() MessageType        { return TypeWindowList }

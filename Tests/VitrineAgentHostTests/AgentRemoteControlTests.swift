@@ -121,4 +121,83 @@ final class AgentRemoteControlTests: XCTestCase {
         XCTAssertTrue(r.ok, r.error ?? "")
         XCTAssertEqual(r.skipped, ["venv/python3"])
     }
+
+    // MARK: Jobs
+
+    func testJobReadAnswersWithWholeCharacters() async throws {
+        let g = ScriptedGuest(capabilities: ["jobs"])
+        g.onMessage = { m in
+            guard case .jobRequest(let r) = m else { return }
+            XCTAssertEqual(r.action, "read"); XCTAssertEqual(r.job, "0a1b2c3d"); XCTAssertEqual(r.waitSeconds, 50)
+            XCTAssertEqual(r.maxBytes, AgentRemoteOps.maxJobRead)
+            // The last byte of a character before "ab", and the first two of one after it.
+            g.send(.jobResult(JobResult(id: r.id, jobs: [JobInfo(job: "0a1b2c3d", command: "make", state: "running", started: 100)],
+                                        offset: 10, output: Data([0x80, 0x61, 0x62, 0xE4, 0xB8]), outputSize: 15)))
+        }
+        try await g.waitReady()
+        let r = await AgentRemoteControl.handle(VMControl.Request(op: .job, job: .init(action: .read, id: "0a1b2c3d", wait: 500)),
+                                                ops: AgentRemoteOps(session: g.session))
+        XCTAssertTrue(r.ok, r.error ?? "")
+        XCTAssertEqual(r.job?.output, "ab"); XCTAssertEqual(r.job?.offset, 11); XCTAssertEqual(r.job?.nextOffset, 13)
+        XCTAssertEqual(r.job?.jobs.first?.started, Date(timeIntervalSince1970: 100))
+    }
+
+    func testImpossibleJobAnswersAreRefused() async throws {
+        let read = VMControl.Request(op: .job, job: .init(action: .read, id: "0a1b2c3d"))
+        for (offset, size) in [(Int64.max, Int64.max), (-1, 5), (Int64.min, 0), (4, 5), (0, -1)] {
+            let g = ScriptedGuest(capabilities: ["jobs"])
+            g.onMessage = { m in
+                if case .jobRequest(let r) = m { g.send(.jobResult(JobResult(id: r.id, offset: offset, output: Data("ab".utf8), outputSize: size))) }
+            }
+            try await g.waitReady()
+            let r = await AgentRemoteControl.handle(read, ops: AgentRemoteOps(session: g.session))
+            XCTAssertFalse(r.ok, "\(offset) of \(size)")
+        }
+        let g = ScriptedGuest(capabilities: ["jobs"])
+        g.onMessage = { m in
+            guard case .jobRequest(let r) = m else { return }
+            g.send(.jobResult(JobResult(id: r.id, jobs: [JobInfo(job: "x", command: "", state: "ended", started: .min, ended: .max)])))
+        }
+        try await g.waitReady()
+        let r = await AgentRemoteControl.handle(read, ops: AgentRemoteOps(session: g.session))
+        let job = try XCTUnwrap(r.job?.jobs.first)
+        XCTAssertNotNil(Int(exactly: job.ended!.timeIntervalSince(job.started).rounded()))
+    }
+
+    func testWholeCharacters() {
+        func cut(_ b: [UInt8], _ middle: Bool = false, _ more: Bool = true) -> [Int] {
+            let r = AgentRemoteControl.wholeCharacters(Data(b), fromMiddle: middle, more: more)
+            return [r.start, r.end]
+        }
+        XCTAssertEqual(cut([]), [0, 0])
+        XCTAssertEqual(cut(Array("中文".utf8)), [0, 6])
+        XCTAssertEqual(cut(Array("中文".utf8.dropLast())), [0, 3])
+        XCTAssertEqual(cut(Array("中文".utf8.dropLast()), false, false), [0, 5], "nothing follows: shown as it is")
+        XCTAssertEqual(cut(Array("中文".utf8.dropFirst()), true), [2, 5])
+        XCTAssertEqual(cut(Array("a😀".utf8.dropLast())), [0, 1])
+        XCTAssertEqual(cut([0x80, 0x80, 0x80, 0x80, 0x80]), [0, 5], "not UTF-8: a read must get on")
+        XCTAssertEqual(cut([0xFF, 0xFF]).last, 1)
+    }
+
+    func testJobFailures() async throws {
+        let start = VMControl.Request(op: .job, job: .init(action: .start, id: "0a1b2c3d", command: "make"))
+        var r = await AgentRemoteControl.handle(start, ops: nil)
+        XCTAssertEqual(r.agentUnavailable, true)
+        let old = ScriptedGuest(capabilities: ["exec"])
+        try await old.waitReady()
+        r = await AgentRemoteControl.handle(start, ops: AgentRemoteOps(session: old.session))
+        XCTAssertEqual(r.agentUnavailable, true); XCTAssertTrue(r.error?.contains("Linux or macOS") == true, r.error ?? "")
+        let g = ScriptedGuest(capabilities: ["jobs"])
+        g.onMessage = { m in if case .jobRequest(let r) = m { g.send(.jobResult(JobResult(id: r.id, error: "16 jobs are running already"))) } }
+        try await g.waitReady()
+        r = await AgentRemoteControl.handle(start, ops: AgentRemoteOps(session: g.session))
+        XCTAssertFalse(r.ok); XCTAssertEqual(r.error, "16 jobs are running already"); XCTAssertNil(r.agentUnavailable)
+        // No answer: it may have started.
+        let silent = ScriptedGuest(capabilities: ["jobs"])
+        try await silent.waitReady()
+        let ops = AgentRemoteOps(session: silent.session)
+        ops.jobSlack = 0.2
+        r = await AgentRemoteControl.handle(start, ops: ops)
+        XCTAssertFalse(r.ok); XCTAssertTrue(r.error?.contains("0a1b2c3d may have started") == true, r.error ?? "")
+    }
 }

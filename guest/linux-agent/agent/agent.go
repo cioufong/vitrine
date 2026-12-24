@@ -14,11 +14,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cioufong/vitrine/guest/linux-agent/jobs"
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 )
 
 // Version is reported in Hello.
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 // Polling intervals.
 var (
@@ -308,6 +309,9 @@ func (a *Agent) capabilities() []string {
 	}
 	if a.RemoteOps {
 		caps = append(caps, remoteCapabilities...)
+		if jobs.Supported {
+			caps = append(caps, "jobs")
+		}
 	}
 	return caps
 }
@@ -424,6 +428,8 @@ func (s *session) handle(m protocol.Message) {
 		s.startExec(v)
 	case protocol.RemoteCancel:
 		s.remote.cancel(v.ID)
+	case protocol.JobRequest:
+		s.startJobRequest(v)
 	case protocol.FilePush:
 		s.startPush(v)
 	case protocol.FileChunk:
