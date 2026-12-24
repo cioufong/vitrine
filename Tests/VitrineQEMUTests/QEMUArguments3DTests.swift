@@ -117,6 +117,10 @@ final class QEMUArguments3DTests: XCTestCase {
         XCTAssertEqual(QEMUArguments.hostMemory3D(config: c), "4096M")
         c.memoryMiB = 16384
         XCTAssertEqual(QEMUArguments.hostMemory3D(config: c), "8192M")
+        c.memoryMiB = 3072 // a power of two, or QEMU aborts
+        XCTAssertEqual(QEMUArguments.hostMemory3D(config: c), "2048M")
+        c.memoryMiB = 7680
+        XCTAssertEqual(QEMUArguments.hostMemory3D(config: c), "4096M")
     }
 
     static let golden_linux: [String] = [
