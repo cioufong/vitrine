@@ -39,10 +39,13 @@ const (
 	maxFrame    = 1514
 	dialTimeout = 20 * time.Second
 	udpIdle     = 2 * time.Minute
-	maxTCP      = 2048
-	maxDialing  = 256
-	maxUDP      = 1024
-	maxLookups  = 64
+	maxTCP      = 512
+	// For each connection and direction. The guest can fill them all, by not reading; to a VM on the same Mac more
+	// isn't faster.
+	tcpBuffer  = 256 << 10
+	maxDialing = 256
+	maxUDP     = 1024
+	maxLookups = 64
 )
 
 // Config is what the program that runs the VM sends.
@@ -62,6 +65,9 @@ type Out interface {
 type Direct struct{}
 
 func (Direct) Lookup(ctx context.Context, name string) ([]netip.Addr, error) {
+	if !isName(name) { // it could be an address, which the resolver would return as it is
+		return nil, &net.DNSError{Err: "not a name", Name: name, IsNotFound: true}
+	}
 	return net.DefaultResolver.LookupNetIP(ctx, "ip4", name+".") // the dot: no search domains
 }
 
@@ -139,6 +145,14 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 	sack := tcpip.TCPSACKEnabled(true)
 	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &sack); e != nil {
 		return nil, fail("SACK", e)
+	}
+	send := tcpip.TCPSendBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: tcpBuffer, Max: tcpBuffer}
+	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &send); e != nil {
+		return nil, fail("send buffers", e)
+	}
+	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: tcpBuffer, Max: tcpBuffer}
+	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &receive); e != nil {
+		return nil, fail("receive buffers", e)
 	}
 	g.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(g.stack, 0, maxDialing, g.tcp).HandlePacket)
 	g.stack.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(g.stack, g.udp).HandlePacket)

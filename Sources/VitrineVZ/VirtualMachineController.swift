@@ -351,7 +351,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Provisioning only takes effect if the first boot gets far enough, so it is marked done only
     /// once there's evidence: SSH answering (remote login), the agent connecting, or — for accounts
-    /// without remote login — three minutes of uptime. Until then every start re-sends it.
+    /// without remote login or behind a gateway — three minutes of uptime. Until then every start re-sends it.
     private func watchProvisioning() {
         guard let account = config.account, !account.provisioned else { return }
         let startedAt = Date()
@@ -363,7 +363,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 } else if account.remoteLogin, let ip = self.bundle.guestIPAddress(self.config) {
                     evidence = await Self.portOpen(ip, 22)
                 } else {
-                    evidence = !account.remoteLogin && Date().timeIntervalSince(startedAt) > 180
+                    let isUnreachable = !account.remoteLogin || self.config.network.mode == .gateway
+                    evidence = isUnreachable && Date().timeIntervalSince(startedAt) > 180
                 }
                 if evidence {
                     self.markProvisioned()
@@ -963,6 +964,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
         session.onGuestNetwork = { [weak self] info in
             guard let self else { return }
+            // Behind a gateway the address means nothing on the Mac, also if the settings change meanwhile.
+            guard self.networkLink?.gateway == nil, self.config.network.mode != .gateway else { return self.bundle.recordGuestIP(nil) }
             // The first IPv4 address of the adapter Vitrine gave the VM, for networks the Mac's
             // DHCP lease file doesn't cover; else what the guest's frames showed.
             self.bundle.recordGuestIP(info.ipv4(forMAC: self.config.network.macAddress)?.first

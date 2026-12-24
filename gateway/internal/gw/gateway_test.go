@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -335,6 +336,67 @@ func TestOtherNamesAreNotLookedUp(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+// Go's resolver returns what looks like an address without asking anyone, and an IPv6 zone can end like an
+// allowed name. With the real resolver, since that is the one that does it.
+func TestAddressesInDisguiseAreNotAllowed(t *testing.T) {
+	g := boot(t, listed)
+	for _, name := range []string{"::ffff:1.1.1.1%x.example.org", "::ffff:101:101%x.example.org", "1.1.1.1%.example.org", "a b.example.org", "a\x00.example.org"} {
+		if code, a := g.ask("10.88.0.1:53", name, dnsmessage.TypeA); code != dnsmessage.RCodeNameError || a != nil {
+			t.Errorf("%q: %v %v", name, code, a)
+		}
+		if a, err := (Direct{}).Lookup(context.Background(), name); err == nil {
+			t.Errorf("%q: looked up as %v", name, a)
+		}
+	}
+	for _, name := range []string{"1.1.1.1", "::ffff:1.1.1.1"} {
+		if a, err := (Direct{}).Lookup(context.Background(), name); err == nil {
+			t.Errorf("%q: looked up as %v", name, a)
+		}
+	}
+	if asked, _ := g.net.seen(); asked != "" {
+		t.Fatal("asked for", asked)
+	}
+	g.refused("1.1.1.1:443")
+}
+
+// A guest that connects, and never reads, must not fill the Mac's memory.
+func TestMemoryOfConnectionsNobodyReads(t *testing.T) {
+	g := boot(t, listed)
+	g.g.out = flood{g.net}
+	small := tcpip.TCPReceiveBufferSizeRangeOption{Min: 1, Default: 4096, Max: 4096}
+	g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &small)
+	g.ask("10.88.0.1:53", "example.com", dnsmessage.TypeA)
+	heap := func() int {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int(m.HeapAlloc >> 10)
+	}
+	before := heap()
+	const n = 50
+	for range n {
+		if _, err := g.dial("93.184.216.34:443"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(time.Second)
+	if each := (heap() - before) / n; each > 600 {
+		t.Fatalf("%d KiB for each connection", each)
+	} else {
+		t.Logf("%d KiB for each connection", each)
+	}
+}
+
+type flood struct{ *internet }
+
+func (flood) Dial(context.Context, string, netip.AddrPort) (net.Conn, error) { return endless{}, nil }
+
+type endless struct{ net.Conn }
+
+func (endless) Read(b []byte) (int, error)  { return len(b), nil }
+func (endless) Write(b []byte) (int, error) { return 0, net.ErrClosed }
+func (endless) Close() error                { return nil }
 
 func TestPrivateAnswersAreLeftOut(t *testing.T) {
 	g := boot(t, listed)

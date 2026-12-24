@@ -32,7 +32,8 @@ gateway only. No IPv6: no router advertisements, and IPv6 frames are dropped.
 
 ## Rules (part 1)
 
-- **Offline**: DHCP without a router or DNS server. Every connection is refused. Commands and file copies
+- **Offline**: DHCP without a router. The gateway is still the DNS server (Ubuntu waits two minutes for one at every start), and
+  knows no name. Every connection is refused. Commands and file copies
   through the guest agent still work, as they don't use the network.
 - **Allowed sites only**: a list of names, `example.com` (that name) or `*.example.com` (names below it).
   - The gateway is the DNS server, and answers every query sent to any address on port 53. Names not on

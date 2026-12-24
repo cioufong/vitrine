@@ -23,7 +23,13 @@ enum AgentRoute {
         if r.stdoutTruncated == true || r.stderrTruncated == true { notes += "\n[output cut at \(AgentOutputLimit.kib) KiB]\n" }
         if r.timedOut == true { notes += "\n[stopped after 10 minutes; `vitrinectl job start` is for longer commands]\n" }
         FileHandle.standardError.write(Data(notes.utf8))
-        return r.timedOut == true ? 124 : Int32(clamping: r.exitCode ?? 1)
+        return r.timedOut == true ? 124 : exitStatus(r.exitCode ?? 1)
+    }
+
+    /// A process's status keeps only 8 bits: a Windows code such as 256 must not become success.
+    static func exitStatus(_ code: Int) -> Int32 {
+        let low = Int32(code & 0xff)
+        return low == 0 && code != 0 ? 1 : low
     }
 
     static func push(_ local: URL, to remote: String, in b: VMBundle) throws -> String {

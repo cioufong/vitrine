@@ -74,6 +74,10 @@ final class CommandChecksTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: item.path))
     }
 
+    func testAFailedCommandNeverEndsAsSuccess() {
+        XCTAssertEqual([0, 7, 255, 256, -1, 0xC000_0005, 0x1_0000].map(AgentRoute.exitStatus), [0, 7, 255, 1, 255, 5, 1])
+    }
+
     func testOnlyAVMBehindAGatewayGoesThroughTheAgentAlone() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".vitrinevm")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

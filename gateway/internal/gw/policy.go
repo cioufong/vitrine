@@ -37,6 +37,11 @@ func ParseNames(list []string) (Names, error) {
 
 func (n Names) Allows(name string) bool {
 	name = canonical(name)
+	// The guest can put any bytes into a query. "::ffff:1.1.1.1%x.example.com" ends like an allowed name, but Go's
+	// resolver takes it for an address.
+	if !isName(name) {
+		return false
+	}
 	if n.exact[name] {
 		return true
 	}

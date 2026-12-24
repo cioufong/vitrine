@@ -57,12 +57,15 @@ What it doesn't do:
   a site that shares an address with an allowed one (large hosting networks) can be reached by a guest that tries.
 - DNS over HTTPS works only if its server is allowed, and then hides nothing from the list: names it answers aren't
   allowed by that.
+- A company network with public addresses that the Mac reaches only by a route, such as a VPN's, isn't recognized as
+  local: an allowed name that points there can be reached.
 - If the Mac runs a proxy that answers DNS with stand-in addresses from 198.18.0.0/15, allowed sites
   can't be reached: those addresses count as private.
 
-Speed, from a server on the Mac itself into Ubuntu 26.04 with 2 CPUs (M-series Mac, 2026-12-24): about 3.7 Gbit/s down and
-2.1 Gbit/s up on Virtualization.framework, 1.5 Gbit/s both ways on QEMU. The gateway takes most of one CPU core at that speed and
-about 50 MB of memory.
+Speed, from a server on the Mac itself into Ubuntu 26.04 with 2 CPUs (MacBook Pro M1 Max under other load, 2026-12-24): 2.9 to
+3.8 Gbit/s down and 1.3 to 2.5 Gbit/s up on Virtualization.framework, 1.4 to 1.5 down and 1.0 to 1.5 up on QEMU. The gateway takes
+most of one CPU core at that speed and 35 to 50 MB of memory. A guest that tries to fill the gateway's memory gets at most a
+few hundred MB: it can have 512 TCP connections at a time.
 
 The gateway's messages are in `gateway.log` in the VM's socket folder. Its source is in `gateway/`; it uses gVisor's
 network stack.

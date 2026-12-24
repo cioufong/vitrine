@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 )
 
 func main() {
+	debug.SetMemoryLimit(384 << 20) // collect garbage sooner rather than grow; what is in use is limited in gw
 	control := os.Stdin
 	in := bufio.NewReader(io.LimitReader(control, 1<<20))
 	line, err := in.ReadBytes('\n')
