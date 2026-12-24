@@ -24,14 +24,14 @@ final class Acceleration3DSettingTests: XCTestCase {
         let c = linux(qemu: false)
         let s = acceleration3DToggleState(config: c)
         XCTAssertFalse(s.enabled)
-        XCTAssertEqual(s.caption, "3D needs the QEMU backend; create the VM on QEMU.")
+        XCTAssertEqual(s.caption, "3D needs the QEMU backend; move the VM to QEMU first.")
     }
 
     /// A running VM that can't have 3D at all is told why, not "shut down to change it".
     func testUnavailableReasonWinsOverLockedCaption() {
         let s = acceleration3DToggleState(config: linux(qemu: false), locked: true)
         XCTAssertFalse(s.enabled)
-        XCTAssertEqual(s.caption, "3D needs the QEMU backend; create the VM on QEMU.")
+        XCTAssertEqual(s.caption, "3D needs the QEMU backend; move the VM to QEMU first.")
         var mac = VMConfig(name: "m", guestOS: .macOS)
         mac.backend = .vz
         XCTAssertEqual(acceleration3DToggleState(config: mac, locked: true).caption, "macOS guests already have Metal acceleration.")

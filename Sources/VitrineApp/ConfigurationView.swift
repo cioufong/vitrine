@@ -305,6 +305,8 @@ private struct HardwarePane: View {
     /// Another process (vitrinectl) runs the VM: its settings are as locked as if it ran here.
     @State private var runsElsewhere = false
     @StateObject private var accel3D = Acceleration3DSwitch()
+    @StateObject private var qemuConversion = QEMUConversion()
+    @State private var confirmsQEMUConversion = false
     @StateObject private var driver3D = Windows3DDriverButton()
 
     var locked: Bool { runsElsewhere || (controller.state != .stopped && controller.state != .error) }
@@ -557,6 +559,24 @@ private struct HardwarePane: View {
             if let error = accel3D.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
+            if let progress = qemuConversion.progress {
+                ProgressView("Moving the VM to QEMU…", value: progress)
+            } else if controller.config.acceleration3DUnavailability == .needsQEMU {
+                Button("Move to QEMU…") { confirmsQEMUConversion = true }
+                    .disabled(acceleration3DBlocked)
+                    .confirmationDialog("Move “\(controller.config.name)” to QEMU?", isPresented: $confirmsQEMUConversion) {
+                        Button("Move to QEMU") { moveToQEMU() }
+                    } message: {
+                        Text(qemuConversionMessage(controller.config))
+                    }
+            }
+        }
+    }
+
+    private func moveToQEMU() {
+        Task { @MainActor in
+            do { try await qemuConversion.run(bundle) } catch { model.report(error, "Could not move the VM to QEMU") }
+            controller.reloadConfig()
         }
     }
 

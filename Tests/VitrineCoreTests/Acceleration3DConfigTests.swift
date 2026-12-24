@@ -35,7 +35,7 @@ final class Acceleration3DConfigTests: XCTestCase {
         XCTAssertEqual(config(.linux, backend: .qemu, arch: .x86_64).acceleration3DUnavailableReason,
                        "3D acceleration needs an Arm (aarch64) guest")
         XCTAssertEqual(config(.linux, backend: .vz).acceleration3DUnavailableReason,
-                       "3D needs the QEMU backend; create the VM on QEMU")
+                       "3D needs the QEMU backend; move the VM to QEMU first (vitrinectl convert)")
         XCTAssertEqual(config(.windows, backend: .qemu, media: "win.iso").acceleration3DUnavailability,
                        .windowsSetup)
         XCTAssertEqual(VMConfig.Acceleration3DUnavailability.windowsSetup.message, "turn 3D on after Windows setup has finished")
@@ -73,7 +73,7 @@ final class Acceleration3DConfigTests: XCTestCase {
         XCTAssertNoThrow(try c.validate())
         c.display.acceleration3D = true
         XCTAssertThrowsError(try c.validate()) {
-            XCTAssertEqual($0 as? VitrineError, .invalidConfig("3D needs the QEMU backend; create the VM on QEMU"))
+            XCTAssertEqual($0 as? VitrineError, .invalidConfig("3D needs the QEMU backend; move the VM to QEMU first (vitrinectl convert)"))
         }
         var ok = config(.linux, backend: .qemu, arch: .aarch64)
         ok.display.acceleration3D = true

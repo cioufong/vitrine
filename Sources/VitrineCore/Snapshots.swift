@@ -25,7 +25,7 @@ public struct SnapshotStore: Sendable {
         self.lockHeldByCaller = false
     }
 
-    init(bundle: VMBundle, lockHeldByCaller: Bool) {
+    public init(bundle: VMBundle, lockHeldByCaller: Bool) {
         self.bundle = bundle
         self.makeFileManager = { .default }
         self.lockHeldByCaller = lockHeldByCaller
@@ -65,6 +65,9 @@ public struct SnapshotStore: Sendable {
     static func pathComponents(_ path: String) -> [String] {
         path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
     }
+
+    /// Whether a disk's path names a file in the VM's bundle.
+    public static func isInBundle(_ path: String) -> Bool { isDiskPath(path) }
 
     static func isDiskPath(_ path: String) -> Bool {
         guard isRelativePath(path), let first = pathComponents(path).first else { return false }

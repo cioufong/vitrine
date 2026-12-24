@@ -50,6 +50,8 @@ VMs
                                          without them, such as an imported one; run install.cmd from it
   drivers <name> --3d                    QEMU Windows with 3D on: install the 3D driver (viogpu3d) in the running guest
   clone <name> <new-name>                Instant APFS clone with a fresh identity
+  convert <name>                         Move a Linux VM from Virtualization.framework to QEMU, which 3D needs.
+                                         Takes a snapshot first; restoring it moves the VM back
   export <name> <file.vitrinebackup> [--password-stdin]
                                          Save a VM that is shut down as one compressed file. Asks for a password in
                                          a terminal; without one, anybody can read the file (no snapshots inside)
@@ -643,6 +645,19 @@ do {
         let newName = args.arg(1, "new-name")
         let out = try VMCloner.clone(src, to: VMLibrary.bundleURL(named: newName), newName: newName)
         print("cloned \(src.name) → \(out.url.path)")
+
+    case "convert":
+        try args.requireKnown(options: [], flags: [])
+        let b = try VMLibrary.find(args.arg(0, "name"))
+        nonisolated(unsafe) var shown = -1
+        let result = try LinuxToQEMU.convert(b) { f in
+            let percent = Int(f * 100)
+            if isatty(STDERR_FILENO) != 0, percent != shown { shown = percent; progressBar(f, "disk") }
+        }
+        if shown >= 0 { fputs("\n", stderr) }
+        print("\(b.name) runs on QEMU now; `vitrinectl set \"\(b.name)\" --3d on` turns 3D acceleration on")
+        for note in result.notes { print("note: \(note.message)") }
+        print("to go back: vitrinectl snapshot restore \"\(b.name)\" \(result.snapshot.id.uuidString.prefix(8))")
 
     case "export":
         try exportBackup(args)

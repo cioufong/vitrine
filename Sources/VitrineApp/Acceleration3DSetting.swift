@@ -1,5 +1,6 @@
 import Foundation
 import VitrineCore
+import VitrineQEMU
 import VitrineVZ
 
 /// What the "3D acceleration" switch shows for a VM: whether it can be flipped, and the caption under it.
@@ -105,7 +106,7 @@ extension VMConfig.Acceleration3DUnavailability {
         switch self {
         case .macOSGuest: String(localized: "macOS guests already have Metal acceleration.")
         case .x86Guest: String(localized: "3D acceleration needs an Arm (aarch64) guest.")
-        case .needsQEMU: String(localized: "3D needs the QEMU backend; create the VM on QEMU.")
+        case .needsQEMU: String(localized: "3D needs the QEMU backend; move the VM to QEMU first.")
         case .windowsSetup: String(localized: "Turn 3D on after Windows setup has finished.")
         case .windowsBasicDisplay: String(localized: "Turn off Basic display after installing the virtio drivers.")
         }
@@ -164,4 +165,44 @@ final class Acceleration3DSwitch: ObservableObject {
 /// Downloads the 3D runtime unless it is already installed.
 func ensureRuntime3DInstalled(progress: @escaping @Sendable (Double) -> Void) async throws {
     _ = try await Runtime3DInstaller.ensureInstalled(progress: progress)
+}
+
+extension VMConfig.QEMUConversionNote {
+    /// `message` in the app's language, as a sentence.
+    var localizedMessage: String {
+        switch self {
+        case .rosettaOff: String(localized: "Rosetta is turned off: x86_64 programs no longer run.")
+        case .nestedVirtualizationOff: String(localized: "Nested virtualization is turned off.")
+        case .sharedFolders: String(localized: "Shared folders have to be mounted one by one in the guest; Options shows the commands.")
+        case .noAddress: String(localized: "The Mac can't reach the VM by its own address any more, only through forwarded ports.")
+        }
+    }
+}
+
+/// What the user is told before a Linux VM is moved to QEMU.
+func qemuConversionMessage(_ config: VMConfig) -> String {
+    let start = String(localized: "The VM keeps its disk, name and settings. Vitrine takes a snapshot first; going back to it undoes the move.")
+    return ([start] + config.qemuConversionNotes.map { "• " + $0.localizedMessage }).joined(separator: "\n")
+}
+
+/// Moves a Linux VM from Virtualization.framework to QEMU, off the main thread: a sparse disk has to be copied.
+@MainActor
+final class QEMUConversion: ObservableObject {
+    /// nil: not under way.
+    @Published private(set) var progress: Double?
+
+    func run(_ bundle: VMBundle) async throws {
+        guard progress == nil else { return }
+        progress = 0
+        defer { progress = nil }
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving a VM to QEMU")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
+        let (values, sink) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let reader = Task { @MainActor [weak self] in for await f in values { self?.progress = f } }
+        defer { reader.cancel() }
+        _ = try await Task.detached(priority: .userInitiated) {
+            defer { sink.finish() }
+            return try LinuxToQEMU.convert(bundle) { sink.yield($0) }
+        }.value
+    }
 }

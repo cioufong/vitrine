@@ -69,7 +69,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 剪貼板 | macOS：文字、RTF、HTML、影像；Linux／Windows：文字與 PNG。透過 Vitrine agent 時，只有虛擬機器視窗（或其無縫模式視窗）在前景時才把 Mac 剪貼板傳給它，客體系統也只能在此時或失焦後 2 秒內改寫 Mac 剪貼板；密碼管理器標為隱藏或暫時的內容一律不分享。未由 Vitrine 安裝 agent 的 VZ 客體系統使用 VZ 的 SPICE 剪貼板，隨時都會共享；Vitrine 裝好 agent 後，下次從磁碟開機（不是從休眠繼續）才會移除 |
 | 把檔案拖進虛擬機器 | macOS 與 Windows 客體系統；Linux 客體系統接收檔案仍在開發藍圖上 |
 | 共享資料夾 | VZ 客體系統用 virtiofs；Windows 客體系統用 Samba |
-| GPU | macOS 客體系統用 Metal。QEMU 上的 Arm（aarch64）Linux 客體系統可自行開啟 3D：OpenGL（virgl）與 Vulkan（Venus），影片編碼／解碼不加速。QEMU 上的 Windows 11 Arm 客體系統也可自行開啟 3D（實驗性）：經 DXMT 的 D3D11，不支援 D3D12。3D 驅動程式（utmapp 的 viogpu3d 0.6）在客體系統執行時透過「安裝 3D 驅動程式」或 `vitrinectl drivers <vm> --3d` 安裝；關閉 3D 時會自動移除。Windows 3D 虛擬機的畫面僅在使用 Vitrine Agent 0.5 或更新版本時才會跟隨視窗大小（採用驅動程式提供的最接近的模式）。在「組態」▸「硬體」▸「圖形」中開啟，或用 `vitrinectl set --3d on`；首次啟用時會下載執行環境（約 28 MB），變更時虛擬機必須先關機，且 3D 虛擬機無法休眠（關閉視窗時會關機，除非關閉動作設為「在背景保持執行」或「詢問要如何處理」；結束 Vitrine 時會關機）。3D 虛擬機以設定的解析度啟動，但 Windows 3D 虛擬機在安裝 3D 驅動程式後以 1024×768 啟動，Vitrine Agent 0.5 或更新版本連線後會切換到驅動程式提供的、最接近視窗大小的模式；要讓畫面跟隨視窗大小，請在 Linux 客體系統中安裝 spice-vdagent。其他客體系統使用 2D 顯示 |
+| GPU | macOS 客體系統用 Metal。QEMU 上的 Arm（aarch64）Linux 客體系統可自行開啟 3D：OpenGL（virgl）與 Vulkan（Venus），影片編碼／解碼不加速。Virtualization.framework 上的 Linux 虛擬機器可用「移到 QEMU」（或 `vitrinectl convert`）改用 QEMU，會先建立快照。QEMU 上的 Windows 11 Arm 客體系統也可自行開啟 3D（實驗性）：經 DXMT 的 D3D11，不支援 D3D12。3D 驅動程式（utmapp 的 viogpu3d 0.6）在客體系統執行時透過「安裝 3D 驅動程式」或 `vitrinectl drivers <vm> --3d` 安裝；關閉 3D 時會自動移除。Windows 3D 虛擬機的畫面僅在使用 Vitrine Agent 0.5 或更新版本時才會跟隨視窗大小（採用驅動程式提供的最接近的模式）。在「組態」▸「硬體」▸「圖形」中開啟，或用 `vitrinectl set --3d on`；首次啟用時會下載執行環境（約 28 MB），變更時虛擬機必須先關機，且 3D 虛擬機無法休眠（關閉視窗時會關機，除非關閉動作設為「在背景保持執行」或「詢問要如何處理」；結束 Vitrine 時會關機）。3D 虛擬機以設定的解析度啟動，但 Windows 3D 虛擬機在安裝 3D 驅動程式後以 1024×768 啟動，Vitrine Agent 0.5 或更新版本連線後會切換到驅動程式提供的、最接近視窗大小的模式；要讓畫面跟隨視窗大小，請在 Linux 客體系統中安裝 spice-vdagent。其他客體系統使用 2D 顯示 |
 | USB 直通 | QEMU 主機 USB；VZ 主機 USB 需要 macOS 27 和 Apple 的受限 entitlement |
 | 客體系統 App 出現在 Mac Dock | Agent 的 App 目錄與 Dock 代理啟動器 |
 | 虛擬機器視窗狀態列 | 由 agent 提供客體系統的 CPU、記憶體、磁碟、開機時間與 IP；網路線、剪貼板、調整顯示大小、相機、藍牙與 USB 的開關（顯示方式 ▸ 顯示狀態列（View ▸ Show Status Bar），⌘/） |
@@ -344,8 +344,6 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
   媒體；在開啟 Secure Boot 的情況下進行 Windows 驗收。
 - Arm 客體系統的 Secure Boot（Homebrew 的 QEMU 沒有附帶支援 Secure Boot 的 Arm 韌體），以及填入內容的
   撤銷清單（dbx；目前為空）。
-- 將 Virtualization.framework 的 Linux 虛擬機轉換為 QEMU，讓既有的 Linux 虛擬機也能使用 3D 加速
-  （[docs/linux-gpu-roadmap.md](docs/linux-gpu-roadmap.md)）。
 - 在 M4 及更新的 Mac 上，讓 Linux 與 Windows 客體系統使用 Apple 的 Scalable Matrix Extension（SME），
   用於本機 AI 推論等大量矩陣運算。Virtualization.framework 與 QEMU 能否提供，仍待確認。
 - 無縫模式中的客體系統選單列；從客體系統把檔案拖到主機。

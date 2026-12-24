@@ -347,6 +347,7 @@ extension VMBackup {
             config.id = original.id
             config.backend = original.backend
             config.architecture = original.architecture
+            config.virtualizationHardware = original.virtualizationHardware
             if original.cpuCount > hooks.hostCPUs {
                 config.cpuCount = hooks.hostCPUs
                 notes.append(.cpusReduced(from: original.cpuCount, to: hooks.hostCPUs))

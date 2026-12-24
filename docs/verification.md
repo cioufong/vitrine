@@ -8,6 +8,22 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Linux VM moved to QEMU (2026-12-24)
+
+Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, moved with `vitrinectl convert`:
+
+| Check | Result |
+|---|---|
+| Raw disk: starts on QEMU, network and guest agent work, disk still `vda`, adapter still `enp0s1` | PASS |
+| Started from the boot entry taken over from the old variables (`BootCurrent` 0003, "ubuntu") | PASS |
+| Without the loader at the fallback path (`EFI/BOOT` renamed), as Debian installs: starts; with an empty variable store instead: "No bootable option or device was found" | PASS |
+| Sparse disk (ASIF, 16 GB with 1.4 GB in it): copied in 8 s to a raw image of the same size on disk, starts | PASS |
+| `set --3d on`: the guest's virtio-gpu reports `+virgl` and a host memory window, `/dev/dri/renderD128` is there | PASS |
+| Snapshot restored: a Virtualization.framework VM again, with its sparse disk and `/mnt/vitrine` | PASS |
+
+Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Fedora and Debian
+themselves, direct kernel boot, and a 3D program in the moved guest (it had none installed).
+
 ## Isolation and sandboxes (2026-12-24)
 
 Ubuntu 26.04, driven through `vitrinectl mcp`: a sandbox of `g1` (Virtualization.framework) and one of `g2` (QEMU), each made from a VM with a

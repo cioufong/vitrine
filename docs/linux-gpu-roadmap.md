@@ -6,8 +6,9 @@ through the downloaded 3D runtime and a Swift SPICE GL client. Windows 3D has sh
 (utmapp viogpu3d 0.6) installed by Install 3D Driver or `vitrinectl drivers <vm> --3d` and removed
 automatically when 3D is turned off; the guest display follows the window with the Vitrine agent 0.5 or
 later (the closest mode the driver offers). Linux was verified on a Debian 13 guest by
-`scripts/smoke-3d.sh`; see [verification.md](verification.md) for both. Still open: converting an
-existing Virtualization.framework Linux VM to QEMU, suspend/resume of 3D VMs (virgl isn't migratable),
+`scripts/smoke-3d.sh`; see [verification.md](verification.md) for both. An existing
+Virtualization.framework Linux VM moves to QEMU with `vitrinectl convert`
+([design](superpowers/specs/2026-12-24-linux-to-qemu-design.md)). Still open: suspend/resume of 3D VMs (virgl isn't migratable),
 D3D12, and video encode/decode. Virtualization.framework itself still gives Linux guests 2D virtio-gpu
 only. Every working macOS-host 3D path depends on unmerged forks; pin exact commits.
 
