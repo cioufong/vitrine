@@ -40,7 +40,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 功能 | Vitrine 支持情况与要求 |
 |---|---|
 | 价格／许可证 | 免费，Apache-2.0 |
-| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
+| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、读取屏幕文字、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
 | 无缝客户机窗口 | macOS、Linux/X11 和 Windows 客户机代理 |
 | 一键安装 macOS | macOS 27 自动配置＋自动安装代理 |
 | 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13、Ubuntu 26.04 LTS 和 Fedora 45（Xfce）|
@@ -75,7 +75,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 - **验证**：哪些功能在全新安装的 Debian、Windows 11 Arm 和 macOS 上测试过、在哪一天和哪个提交上测试，以及显示延迟和已知问题——[docs/verification.md](docs/verification.md)。
 - **日常虚拟机功能**：一次性模式（每次运行都从同一个磁盘开始）、拥有独立 MAC 地址和 DHCP 主机名的 APFS 克隆、NAT／仅主机／带固定地址的命名虚拟机间网络／桥接（通过一个只需安装一次的小型 root 辅助程序，以 root 运行前会先验证其代码签名）／无网络，两种后端均支持 TCP 和 UDP 端口转发（[docs/networking.md](docs/networking.md)）、共享文件夹（VZ 上为 virtiofs，QEMU Linux 上为 9p）、串口控制台（`vitrinectl console`，可脚本化）、QEMU GDB stub、通过 SSH 推送／拉取文件、备份到单个文件并从中恢复、导入 VMware、Parallels、VirtualBox、UTM 的虚拟机和 OVA/OVF 包（或单个 qcow2/VMDK/VHDX/VDI 磁盘）、用于自动化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虚拟机运行期间保持 Mac 不休眠，以及为 x86_64 QEMU 客户机提供使用 Microsoft 密钥的安全启动（已验证 Debian 的签名 shim → GRUB；开启安全启动的 Windows 尚未验证）。
 - **语言**：应用提供英语、繁体中文、简体中文和日语界面，并跟随“系统设置”中设定的语言；如何添加新语言见 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 为英文。
-- **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Ubuntu、Fedora、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕，进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），运行命令和复制文件（有用户登录时通过客户机代理，否则通过 SSH），以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
+- **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Ubuntu、Fedora、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕或读取屏幕上的文字（在 Mac 上识别），进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），运行命令和复制文件（有用户登录时通过客户机代理，否则通过 SSH），以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
 - **客户机代理**：macOS（Swift）、Linux/X11 和 Windows（同一套 Go 代码）。Windows 使用 GDI 捕获和 `SendInput`；其代理默认等待 virtio-serial。TCP 是一种需要显式启用、安全性较弱的兼容性传输方式，不会作为客户机代理的自动回退方案。
 
 > **恢复需要 Mac 处于解锁状态。** Virtualization.framework 使用一个安全隔区（Secure Enclave）密钥加密已保存的虚拟机内存，而 macOS 只有在你已登录且已解锁时才会释放该密钥。在屏幕锁定时尝试恢复会失败；Vitrine 会保留已保存的状态，并提示你解锁后重试（或者通过 **丢弃挂起状态（Discard Suspended State）**／`vitrinectl discard-state` 丢弃它）。
@@ -249,7 +249,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。
 - 加密的虚拟机磁盘：直接加密虚拟磁盘，停止中的虚拟机磁盘无法读取，解锁前也无法启动。试过每台虚拟机一个加密的 APFS 容器，但 Mac 磁盘写满时可能整个损坏，因此放弃（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
-- AI 代理（MCP）：以文本读取客户机屏幕，通过 OCR 或无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
+- AI 代理（MCP）：通过无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）读取客户机屏幕上的控件；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
