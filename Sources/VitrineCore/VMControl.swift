@@ -25,6 +25,9 @@ public enum VMControl {
             case ping, usbList, usbAttach, usbDetach, reloadShares, dropFiles, screenshot, keys, pointer, sample, text
             case requestPermissions
             case exec, pushFile, pullFile
+            /// job: commands that go on in the guest by themselves (`job` says what to do). Only through
+            /// the agent; the answer has `job`, or `agentUnavailable`.
+            case job
             /// displaySize: resize a QEMU 3D VM's display through its owner (`width`, `height`); the
             /// response has the size after the change.
             case displaySize
@@ -54,6 +57,8 @@ public enum VMControl {
         public var command: String?
         /// exec: seconds the command may run (default 600, at most 3600).
         public var timeout: Int?
+        /// job: what to do.
+        public var job: JobCall?
         /// pushFile: the Mac file or folder to send; pullFile: the existing Mac folder to put it in.
         public var localPath: String?
         /// pushFile: where in the guest; pullFile: what to fetch from the guest.
@@ -62,7 +67,9 @@ public enum VMControl {
                     chords: [[String]]? = nil, x: Int? = nil, y: Int? = nil, width: Int? = nil, height: Int? = nil,
                     button: String? = nil, clicks: Int? = nil,
                     portForward: VMConfig.PortForward? = nil, hostPort: Int? = nil, text: String? = nil,
-                    command: String? = nil, timeout: Int? = nil, localPath: String? = nil, guestPath: String? = nil) {
+                    command: String? = nil, timeout: Int? = nil, localPath: String? = nil, guestPath: String? = nil,
+                    job: JobCall? = nil) {
+            self.job = job
             self.portForward = portForward; self.hostPort = hostPort
             self.op = op; self.attachment = attachment; self.id = id; self.paths = paths
             self.chords = chords; self.x = x; self.y = y; self.width = width; self.height = height
@@ -104,11 +111,14 @@ public enum VMControl {
         public var skipped: [String]?
         /// pullFile: where the item landed.
         public var paths: [String]?
+        /// job: the answer.
+        public var job: JobAnswer?
         public init(ok: Bool, error: String? = nil, usb: [AttachedUSB]? = nil, attached: AttachedUSB? = nil,
                     refused: Bool? = nil, width: Int? = nil, height: Int? = nil, color: [Double]? = nil, via: String? = nil,
                     exitCode: Int? = nil, stdout: String? = nil, stderr: String? = nil, stdoutTruncated: Bool? = nil,
                     stderrTruncated: Bool? = nil, timedOut: Bool? = nil, agentUnavailable: Bool? = nil, hint: String? = nil,
-                    paths: [String]? = nil, skipped: [String]? = nil) {
+                    paths: [String]? = nil, skipped: [String]? = nil, job: JobAnswer? = nil) {
+            self.job = job
             self.ok = ok; self.error = error; self.usb = usb; self.attached = attached; self.refused = refused
             self.width = width; self.height = height; self.color = color; self.via = via
             self.exitCode = exitCode; self.stdout = stdout; self.stderr = stderr; self.stdoutTruncated = stdoutTruncated
@@ -116,6 +126,61 @@ public enum VMControl {
             self.hint = hint; self.paths = paths; self.skipped = skipped
         }
         public static func failure(_ error: Error) -> Response { Response(ok: false, error: error.localizedDescription) }
+    }
+
+    /// What to do with a guest's jobs.
+    public struct JobCall: Codable, Equatable, Sendable {
+        public enum Action: String, Codable, Sendable { case start, read, stop, list }
+        public var action: Action
+        /// The job (all but `list`): eight hexadecimal digits, for `start` chosen by the client.
+        public var id: String?
+        /// start: the shell command line.
+        public var command: String?
+        /// read: the byte of the output to begin at (nil: near its end).
+        public var offset: Int64?
+        /// read: seconds to wait for the job to end (at most `maxWait`).
+        public var wait: Int?
+        public init(action: Action, id: String? = nil, command: String? = nil, offset: Int64? = nil, wait: Int? = nil) {
+            self.action = action; self.id = id; self.command = command; self.offset = offset; self.wait = wait
+        }
+        /// Below the minute after which many MCP clients give up on a call.
+        public static let maxWait = 50
+        /// How long a client waits for the answer.
+        public var timeout: TimeInterval { TimeInterval(min(max(wait ?? 0, 0), Self.maxWait) + 40) }
+        public static func newID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
+    }
+
+    public struct Job: Codable, Equatable, Sendable {
+        public var id: String
+        public var command: String
+        /// "running", "ended" or "interrupted" (gone without having ended by itself).
+        public var state: String
+        public var started: Date
+        public var ended: Date?
+        /// nil when the command was stopped or never started (`reason` says why).
+        public var exitCode: Int?
+        public var reason: String?
+        public init(id: String, command: String, state: String, started: Date, ended: Date? = nil, exitCode: Int? = nil,
+                    reason: String? = nil) {
+            self.id = id; self.command = command; self.state = state; self.started = started; self.ended = ended
+            self.exitCode = exitCode; self.reason = reason
+        }
+    }
+
+    public struct JobAnswer: Codable, Equatable, Sendable {
+        /// list: all, newest first; otherwise the one asked for.
+        public var jobs: [Job]
+        /// read: the output from byte `offset` up to `nextOffset`, of `size` so far.
+        public var output: String
+        public var offset: Int64
+        public var nextOffset: Int64
+        public var size: Int64
+        /// The job wrote more than the guest keeps.
+        public var truncated: Bool
+        public init(jobs: [Job], output: String = "", offset: Int64 = 0, nextOffset: Int64 = 0, size: Int64 = 0, truncated: Bool = false) {
+            self.jobs = jobs; self.output = output; self.offset = offset; self.nextOffset = nextOffset
+            self.size = size; self.truncated = truncated
+        }
     }
 
     /// How long clients wait for a `screenshot`, `keys` or `pointer` reply. The owner stops input it

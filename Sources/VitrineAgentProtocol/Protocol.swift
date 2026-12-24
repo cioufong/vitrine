@@ -64,6 +64,9 @@ public enum MessageType: UInt8, Sendable {
     case fileAck = 0x56
     case fileResult = 0x57
     case remoteCancel = 0x58
+    // Jobs: commands that outlive the connection (capability "jobs"; same transports).
+    case jobRequest = 0x59
+    case jobResult = 0x5A
 }
 
 // MARK: - Payload types
@@ -663,6 +666,61 @@ public struct RemoteCancel: Codable, Equatable, Sendable {
     public init(id: UInt32) { self.id = id }
 }
 
+/// host → guest: start, read, stop or list jobs, answered with `jobResult`. `job` is the job's ID,
+/// chosen by the host. For `read`: `offset` is where to read from (nil: the end of the output) and
+/// `waitSeconds` how long to wait for the job to end.
+public struct JobRequest: Codable, Equatable, Sendable {
+    public static let start = "start", read = "read", stop = "stop", list = "list"
+    public var id: UInt32
+    public var action: String
+    public var job: String?
+    public var command: String?
+    public var offset: Int64?
+    public var maxBytes: Int
+    public var waitSeconds: Int
+    public init(id: UInt32, action: String, job: String? = nil, command: String? = nil, offset: Int64? = nil,
+                maxBytes: Int = 0, waitSeconds: Int = 0) {
+        self.id = id; self.action = action; self.job = job; self.command = command; self.offset = offset
+        self.maxBytes = maxBytes; self.waitSeconds = waitSeconds
+    }
+}
+
+/// One job. `started` and `ended` are Unix seconds. `exitCode` is nil when the command was stopped
+/// or never started (`reason` says why). `interrupted`: gone without having ended by itself, as
+/// after a restart of the guest.
+public struct JobInfo: Codable, Equatable, Sendable {
+    public static let running = "running", ended = "ended", interrupted = "interrupted"
+    public var job: String
+    public var command: String
+    public var state: String
+    public var started: Int64
+    public var ended: Int64?
+    public var exitCode: Int?
+    public var reason: String?
+    public init(job: String, command: String, state: String, started: Int64, ended: Int64? = nil, exitCode: Int? = nil,
+                reason: String? = nil) {
+        self.job = job; self.command = command; self.state = state; self.started = started; self.ended = ended
+        self.exitCode = exitCode; self.reason = reason
+    }
+}
+
+/// guest → host: the answer to a `jobRequest`. `output` is what `read` found from `offset` on,
+/// `outputSize` all there is so far, `outputTruncated` that the job wrote more than is kept.
+public struct JobResult: Codable, Equatable, Sendable {
+    public var id: UInt32
+    public var error: String?
+    public var jobs: [JobInfo]
+    public var offset: Int64
+    public var output: Data
+    public var outputSize: Int64
+    public var outputTruncated: Bool
+    public init(id: UInt32, error: String? = nil, jobs: [JobInfo] = [], offset: Int64 = 0, output: Data = Data(),
+                outputSize: Int64 = 0, outputTruncated: Bool = false) {
+        self.id = id; self.error = error; self.jobs = jobs; self.offset = offset; self.output = output
+        self.outputSize = outputSize; self.outputTruncated = outputTruncated
+    }
+}
+
 public enum AgentMessage: Equatable, Sendable {
     case hello(Hello)
     case windowList(WindowList)
@@ -705,6 +763,8 @@ public enum AgentMessage: Equatable, Sendable {
     case fileAck(FileAck)
     case fileResult(FileResult)
     case remoteCancel(RemoteCancel)
+    case jobRequest(JobRequest)
+    case jobResult(JobResult)
 
     public var type: MessageType {
         switch self {
@@ -749,6 +809,8 @@ public enum AgentMessage: Equatable, Sendable {
         case .fileAck: return .fileAck
         case .fileResult: return .fileResult
         case .remoteCancel: return .remoteCancel
+        case .jobRequest: return .jobRequest
+        case .jobResult: return .jobResult
         }
     }
 
@@ -758,6 +820,11 @@ public enum AgentMessage: Equatable, Sendable {
         case .frame(let f): return f.data.count + 64
         case .cameraFrame(let f): return f.data.count + 64
         case .fileChunk(let c): return c.data.count + 64
+        case .jobResult(let r):
+            return r.jobs.reduce(256 + r.output.count) { (total: Int, job) -> Int in
+                let strings: Int = job.command.utf8.count + (job.reason?.utf8.count ?? 0)
+                return total + 128 + strings
+            }
         case .execResult(let r): return r.stdout.count + r.stderr.count + 256 + (r.error?.utf8.count ?? 0)
         case .clipboard(let c): return c.items.reduce(64) { $0 + $1.data.count + $1.type.utf8.count }
         case .windowList(let l):
@@ -819,6 +886,8 @@ public enum AgentCodec {
         case .fileAck(let v): payload = try encoder.encode(v)
         case .fileResult(let v): payload = try encoder.encode(v)
         case .remoteCancel(let v): payload = try encoder.encode(v)
+        case .jobRequest(let v): payload = try encoder.encode(v)
+        case .jobResult(let v): payload = try encoder.encode(v)
         case .fileChunk(let c):
             guard c.data.count <= FileChunk.maxData else { throw AgentProtocolError.malformed("file chunk too large") }
             payload.reserveCapacity(9 + c.data.count)
@@ -930,6 +999,8 @@ public enum AgentCodec {
         case .fileAck: return .fileAck(try decoder.decode(FileAck.self, from: payload))
         case .fileResult: return .fileResult(try decoder.decode(FileResult.self, from: payload))
         case .remoteCancel: return .remoteCancel(try decoder.decode(RemoteCancel.self, from: payload))
+        case .jobRequest: return .jobRequest(try decoder.decode(JobRequest.self, from: payload))
+        case .jobResult: return .jobResult(try decoder.decode(JobResult.self, from: payload))
         case .fileChunk:
             let id = try r.u32(), seq = try r.u32(), flags = try r.u8()
             let data = r.rest()

@@ -46,11 +46,12 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `type_text` | Text into whatever has focus: on the VM's US keyboard, or through the guest agent for characters a US keyboard lacks (`method`: `auto`, `keyboard`, `agent`; see [How input works](#how-input-works)) |
 | `press_keys` | Key combinations such as `ctrl+alt+delete`, `cmd+space`, `alt+tab`, `f5` |
 | `exec`, `push_file`, `pull_file` | Commands (with exit code, and `timeout` up to 3600 s) and file copies, through the guest agent or else SSH; see [Commands and file copies](#commands-and-file-copies) |
+| `start_job`, `read_job`, `stop_job`, `list_jobs` | Commands that go on in the guest by themselves; see [Long commands](#long-commands) |
 | `serial_console` | Send to and read from a Linux guest's serial console, waiting for a regular expression |
 | `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down) |
 
 There is no tool that deletes a VM. Nor can an agent export a VM to a backup or restore one: a backup holds the
-guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, file copies,
+guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, `start_job`, `stop_job`, file copies,
 `serial_console`, `restore_snapshot`, `delete_snapshot`) are marked destructive so clients can ask before running them.
 So are `click`, `type_text` and `press_keys`: keyboard and mouse input can do anything a user at the
 guest could, such as confirm a dialog or run a command in an open terminal. The server itself asks
@@ -119,6 +120,25 @@ This is on for every VM; there is no setting to turn it off. What it means:
   result says where each item landed.
 - Links inside a copied folder that point outside it (such as a Python virtual environment's
   `bin/python3 -> /usr/bin/python3`) are left out, and the result lists them.
+
+## Long commands
+
+`exec` waits for its command, and ends it when the connection breaks: when the client or Vitrine closes, or the guest agent is
+replaced. A job goes on by itself. `start_job` returns its ID at once, `read_job` its state and output, `stop_job` ends it.
+In a terminal: `vitrinectl job start|read|stop|list`.
+
+- Linux and macOS guests with a current Vitrine agent (`vitrinectl agent install NAME` updates it), and only through the agent,
+  never over SSH. Windows guests don't have jobs yet.
+- A job has no time limit. It survives the end of the MCP server, of Vitrine (as long as the VM isn't shut down), and of the guest
+  agent. It goes on after the VM was suspended and resumed. After a restart of the guest it is `interrupted`; it isn't started again.
+- Jobs run like `exec`: as the same guest user, in their home folder, without input. In Linux with systemd each has a unit of its own
+  (`vitrine-job-ID`). Another guest user's jobs aren't shown.
+- Output is stdout and stderr together, in order. `read_job` gives the last 16 KiB, or up to 64 KiB from `offset`, and the offset
+  for the next read. The guest keeps the first 64 MiB of a job's output.
+- `wait` (at most 50 s) answers when the job ends, or after that time.
+- If the connection breaks while a job is being started, the error says so: look with `list_jobs` before starting it again.
+- At most 16 jobs run at once. Ended ones are removed after a week, or once there are more than 50. Their files, with the command
+  and its output, are in `~/.local/state/vitrine/jobs` (macOS: `~/Library/Application Support/Vitrine/jobs`), readable by that user only.
 
 ## Reading the screen
 

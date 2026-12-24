@@ -282,9 +282,9 @@ public final class AgentSession {
             onBluetoothHCI?(packet)
         case .pointer, .key, .windowAction, .setCoherence, .setDisplayMode, .fileDrop, .mountShares, .appIconRequest, .appCatalogRequest, .launchApp, .timeSync,
              .cameraStart, .cameraFrame, .cameraStop, .bluetoothStart, .bluetoothStop, .requestPermissions,
-             .execRequest, .filePush, .filePull, .remoteCancel:
+             .execRequest, .filePush, .filePull, .remoteCancel, .jobRequest:
             break // host-to-guest only
-        case .execResult, .fileHeader, .fileChunk, .fileAck, .fileResult:
+        case .execResult, .fileHeader, .fileChunk, .fileAck, .fileResult, .jobResult:
             onRemoteOp?(message)
         }
     }

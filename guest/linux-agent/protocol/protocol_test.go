@@ -318,6 +318,13 @@ func TestGoldenRemoteOps(t *testing.T) {
 			`{"exitCode":0,"id":1,"stderr":"","stderrTruncated":false,"stdout":"aGkK","stdoutTruncated":false,"timedOut":false}`},
 		{ExecResult{ID: 9, Error: strp("not available over this transport")},
 			`{"error":"not available over this transport","id":9,"stderr":"","stderrTruncated":false,"stdout":"","stdoutTruncated":false,"timedOut":false}`},
+		{JobRequest{ID: 3, Action: JobRead, Job: "0a1b2c3d", Offset: i64p(5), MaxBytes: 65536, WaitSeconds: 10},
+			`{"action":"read","id":3,"job":"0a1b2c3d","maxBytes":65536,"offset":5,"waitSeconds":10}`},
+		{JobRequest{ID: 4, Action: JobStart, Job: "0a1b2c3d", Command: "make"},
+			`{"action":"start","command":"make","id":4,"job":"0a1b2c3d","maxBytes":0,"waitSeconds":0}`},
+		{JobResult{ID: 3, Jobs: []JobInfo{{Job: "0a1b2c3d", Command: "make", State: JobEnded, Started: 100, Ended: i64p(160), ExitCode: intp(2)}},
+			Output: []byte("hi\n"), Offset: 5, OutputSize: 8},
+			`{"id":3,"jobs":[{"command":"make","ended":160,"exitCode":2,"job":"0a1b2c3d","started":100,"state":"ended"}],"offset":5,"output":"aGkK","outputSize":8,"outputTruncated":false}`},
 	}
 	for _, c := range cases {
 		got, err := Encode(c.m)
@@ -361,6 +368,8 @@ func TestRemoteOpsRoundTrip(t *testing.T) {
 		FileResult{ID: 3, OK: true},
 		FileResult{ID: 3, OK: true, Skipped: []string{"venv/bin/python3"}},
 		RemoteCancel{ID: 2},
+		JobRequest{ID: 1, Action: JobList},
+		JobResult{ID: 1, Jobs: []JobInfo{{Job: "0a1b2c3d", Command: "建置", State: JobInterrupted, Started: 1, Reason: strp("gone")}}, Output: []byte{}, OutputTruncated: true},
 	} {
 		b, err := Encode(m)
 		if err != nil {
@@ -388,3 +397,4 @@ func TestFileChunkRejectsOversize(t *testing.T) {
 		t.Error("oversized chunk encoded")
 	}
 }
+func i64p(v int64) *int64 { return &v }

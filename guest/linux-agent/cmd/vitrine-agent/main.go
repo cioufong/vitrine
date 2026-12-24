@@ -17,6 +17,7 @@ import (
 
 	"github.com/cioufong/vitrine/guest/linux-agent/agent"
 	"github.com/cioufong/vitrine/guest/linux-agent/btbridge"
+	"github.com/cioufong/vitrine/guest/linux-agent/jobs"
 	"github.com/cioufong/vitrine/guest/linux-agent/keymap"
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 	"github.com/cioufong/vitrine/guest/linux-agent/transport"
@@ -41,6 +42,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "bluetooth-bridge" {
 		bluetoothBridge(os.Args[2:])
 		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == jobs.SuperviseCommand {
+		os.Exit(jobs.Supervise(os.Args[2]))
 	}
 	var (
 		unixPath   = flag.String("unix", "", "listen on a Unix socket at `PATH` (testing)")

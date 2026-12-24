@@ -62,4 +62,21 @@ final class RemoteOpsProtocolTests: XCTestCase {
         XCTAssertEqual(String(decoding: push.dropFirst(5), as: UTF8.self),
                        #"{"id":3,"kind":"file","mode":420,"name":"a","path":"\/tmp","size":2}"#)
     }
+
+    func testJobMessages() throws {
+        // The same bytes as in TestGoldenRemoteOps of the Go agent.
+        let golden: [(AgentMessage, String)] = [
+            (.jobRequest(JobRequest(id: 3, action: JobRequest.read, job: "0a1b2c3d", offset: 5, maxBytes: 65536, waitSeconds: 10)),
+             #"{"action":"read","id":3,"job":"0a1b2c3d","maxBytes":65536,"offset":5,"waitSeconds":10}"#),
+            (.jobRequest(JobRequest(id: 4, action: JobRequest.start, job: "0a1b2c3d", command: "make")),
+             #"{"action":"start","command":"make","id":4,"job":"0a1b2c3d","maxBytes":0,"waitSeconds":0}"#),
+            (.jobResult(JobResult(id: 3, jobs: [JobInfo(job: "0a1b2c3d", command: "make", state: JobInfo.ended, started: 100, ended: 160, exitCode: 2)],
+                                  offset: 5, output: Data("hi\n".utf8), outputSize: 8)),
+             #"{"id":3,"jobs":[{"command":"make","ended":160,"exitCode":2,"job":"0a1b2c3d","started":100,"state":"ended"}],"offset":5,"output":"aGkK","outputSize":8,"outputTruncated":false}"#),
+        ]
+        for (message, json) in golden {
+            try roundTrip(message)
+            XCTAssertEqual(String(decoding: try AgentCodec.encode(message).dropFirst(5), as: UTF8.self), json)
+        }
+    }
 }

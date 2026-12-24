@@ -3,7 +3,7 @@ import VitrineAgentProtocol
 
 /// Serves one host connection at a time. Main-thread confined.
 final class GuestAgent {
-    static let version = "0.4.0"
+    static let version = "0.5.0"
 
     private let listener: Listener
     private var channel: AgentChannel?
@@ -100,7 +100,7 @@ final class GuestAgent {
         if CameraSink.isBundled { caps.append("camera") }
         if listener.isVsock {
             remote = MacRemoteOps(send: { [weak ch] in ch?.send($0) })
-            caps += ["exec", "fileCopy"]
+            caps += ["exec", "fileCopy", "jobs"]
             if FullDiskAccess.isGranted { caps.append("fullDisk") }
         }
         let v = ProcessInfo.processInfo.operatingSystemVersion
@@ -177,9 +177,11 @@ final class GuestAgent {
             remote?.ack(a)
         case .remoteCancel(let c):
             remote?.cancel(c.id)
+        case .jobRequest(let r):
+            if let remote { remote.job(r) } else { channel?.send(.jobResult(JobResult(id: r.id, error: Self.untrusted))) }
         case .pong, .windowList, .frame, .displayInfo, .log, .mountShares, .appIcon, .appCatalog, .timeSync, .guestNetwork, .guestStats,
              .cameraStatus, .bluetoothStart, .bluetoothHCI, .bluetoothStop, .bluetoothStatus, .setDisplayMode,
-             .execResult, .fileHeader, .fileResult:
+             .execResult, .fileHeader, .fileResult, .jobResult:
             break
         }
     }

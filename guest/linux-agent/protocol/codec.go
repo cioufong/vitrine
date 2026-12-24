@@ -57,7 +57,7 @@ func EncodeParts(m Message) (head, body []byte, err error) {
 	case Hello, WindowList, DisplayInfo, WindowAction, SetCoherence, SetDisplayMode, Clipboard, FileDrop, MountShares,
 		AppIconRequest, AppIcon, AppCatalogRequest, AppCatalog, LaunchApp, TimeSync, GuestNetwork, GuestStats,
 		CameraStart, CameraStatus, BluetoothStatus,
-		ExecRequest, ExecResult, FilePush, FilePull, FileHeader, FileAck, FileResult, RemoteCancel:
+		ExecRequest, ExecResult, FilePush, FilePull, FileHeader, FileAck, FileResult, RemoteCancel, JobRequest, JobResult:
 		if payload, err = json.Marshal(v); err != nil {
 			return nil, nil, err
 		}
@@ -296,6 +296,10 @@ func Decode(t uint8, payload []byte) (Message, error) {
 		return decodeJSON[FileResult](payload)
 	case TypeRemoteCancel:
 		return decodeJSON[RemoteCancel](payload)
+	case TypeJobRequest:
+		return decodeJSON[JobRequest](payload)
+	case TypeJobResult:
+		return decodeJSON[JobResult](payload)
 	case TypeFileChunk:
 		if len(payload) < 9 {
 			return nil, ErrTruncated

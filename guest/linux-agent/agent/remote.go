@@ -33,7 +33,9 @@ type remoteOps struct {
 	mu        sync.Mutex
 	execs     map[uint32]context.CancelFunc
 	transfers map[uint32]*transfer
-	closed    bool
+	// jobRequests are open requests about jobs; ending one never ends a job.
+	jobRequests map[uint32]context.CancelFunc
+	closed      bool
 }
 
 // transfer is one running push or pull.
@@ -126,6 +128,9 @@ func (r *remoteOps) cancel(id uint32) {
 	if t := r.transfers[id]; t != nil {
 		t.cancel()
 	}
+	if c := r.jobRequests[id]; c != nil {
+		c()
+	}
 }
 
 // closeAll kills every running command (the host is gone) and refuses new ones.
@@ -138,6 +143,9 @@ func (r *remoteOps) closeAll() {
 	}
 	for _, t := range r.transfers {
 		t.cancel()
+	}
+	for _, c := range r.jobRequests {
+		c()
 	}
 }
 

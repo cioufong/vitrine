@@ -4,6 +4,12 @@ import VitrineAgentProtocol
 // vitrine-agent — runs inside the macOS guest (as a LaunchAgent in the user's session).
 //   vitrine-agent                 listen on vsock port AgentProtocol.vsockPort
 //   vitrine-agent --unix <path>   listen on a Unix socket (development: mirror the host itself)
+//   vitrine-agent job-run <folder>  run a job to its end (started by the agent, see Jobs.swift)
+
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == Jobs.superviseCommand {
+    signal(SIGPIPE, SIG_IGN)
+    exit(Jobs.supervise(URL(fileURLWithPath: CommandLine.arguments[2])))
+}
 
 var endpoint = Listener.Endpoint.vsock(port: AgentProtocol.vsockPort)
 var verbose = false

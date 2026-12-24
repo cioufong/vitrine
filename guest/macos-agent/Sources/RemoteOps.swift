@@ -17,10 +17,14 @@ final class MacRemoteOps {
     /// How long output is still read after the shell exits (a background child may keep the pipe open).
     static let pipeGrace: TimeInterval = 1
     static let shell = "/bin/sh"
+    /// Open requests about jobs (reads may wait).
+    static let maxJobRequests = 8
 
     private let send: (AgentMessage) -> Void
     private var execs: [UInt32: ProcessGroup] = [:]
     private var transfers: [UInt32: Transfer] = [:]
+    /// Open requests about jobs; ending one ends its wait, never a job.
+    private var jobRequests: [UInt32: Jobs.Wait] = [:]
     private var closed = false
 
     init(send: @escaping (AgentMessage) -> Void) { self.send = send }
@@ -64,6 +68,26 @@ final class MacRemoteOps {
         }
     }
 
+    func job(_ req: JobRequest) {
+        let refusal = closed ? "the host disconnected"
+            : jobRequests[req.id] != nil ? "a request with this id is already open"
+            : jobRequests.count >= Self.maxJobRequests ? "too many job requests at once" : nil
+        if let refusal {
+            send(.jobResult(JobResult(id: req.id, error: refusal)))
+            return
+        }
+        let wait = Jobs.Wait()
+        jobRequests[req.id] = wait
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Jobs.shared.handle(req, wait: wait)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.jobRequests[req.id] = nil
+                self.send(.jobResult(result))
+            }
+        }
+    }
+
     static func failed(_ id: UInt32, _ why: String) -> ExecResult {
         ExecResult(id: id, exitCode: nil, stdout: Data(), stderr: Data(), stdoutTruncated: false,
                    stderrTruncated: false, timedOut: false, error: why)
@@ -71,6 +95,7 @@ final class MacRemoteOps {
 
     func cancel(_ id: UInt32) {
         execs[id]?.cancel()
+        jobRequests[id]?.cancel()
         if let t = transfers[id] { stop(id, t) }
     }
 
@@ -89,6 +114,7 @@ final class MacRemoteOps {
     func closeAll() {
         closed = true
         execs.values.forEach { $0.cancel() }
+        jobRequests.values.forEach { $0.cancel() }
         for (id, t) in transfers { stop(id, t) }
     }
 
@@ -128,6 +154,31 @@ final class MacRemoteOps {
         }
     }
 
+    /// Starts `argv` in the user's home without input. `flags`: POSIX_SPAWN_SETPGROUP or
+    /// POSIX_SPAWN_SETSID. Returns 0, or why it failed (errno).
+    static func spawn(_ argv: [String], stdout: Int32, stderr: Int32, flags: Int32, pid: inout pid_t) -> Int32 {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&actions, stdout, 1)
+        posix_spawn_file_actions_adddup2(&actions, stderr, 2)
+        posix_spawn_file_actions_addchdir_np(&actions, NSHomeDirectory())
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        // Own process group; no other agent descriptors leak in; default signal handling.
+        posix_spawnattr_setflags(&attr, Int16(flags | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        if flags & POSIX_SPAWN_SETPGROUP != 0 { posix_spawnattr_setpgroup(&attr, 0) }
+        var all = sigset_t(), none = sigset_t()
+        sigfillset(&all); sigemptyset(&none)
+        posix_spawnattr_setsigdefault(&attr, &all)
+        posix_spawnattr_setsigmask(&attr, &none)
+        let words: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
+        defer { words.forEach { free($0) } }
+        return posix_spawn(&pid, argv[0], &actions, &attr, words, environ)
+    }
+
     /// Runs `req.command` with sh in the user's home and waits (a blocking call).
     static func run(_ req: ExecRequest, group: ProcessGroup) -> ExecResult {
         let limit = min(max(req.maxOutputBytes, 0), maxOutputBytes)
@@ -139,28 +190,8 @@ final class MacRemoteOps {
             return failed(req.id, "could not start the command: pipe failed")
         }
 
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
-        posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2)
-        posix_spawn_file_actions_addchdir_np(&actions, NSHomeDirectory())
-        var attr: posix_spawnattr_t?
-        posix_spawnattr_init(&attr)
-        defer { posix_spawnattr_destroy(&attr) }
-        // Own process group; no other agent descriptors leak in; default signal handling.
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
-        posix_spawnattr_setpgroup(&attr, 0)
-        var all = sigset_t(), none = sigset_t()
-        sigfillset(&all); sigemptyset(&none)
-        posix_spawnattr_setsigdefault(&attr, &all)
-        posix_spawnattr_setsigmask(&attr, &none)
-
         var pid: pid_t = 0
-        let argv: [UnsafeMutablePointer<CChar>?] = [strdup(shell), strdup("-c"), strdup(req.command), nil]
-        defer { argv.forEach { free($0) } }
-        let rc = posix_spawn(&pid, shell, &actions, &attr, argv, environ)
+        let rc = spawn([shell, "-c", req.command], stdout: outPipe[1], stderr: errPipe[1], flags: POSIX_SPAWN_SETPGROUP, pid: &pid)
         close(outPipe[1]); close(errPipe[1])
         guard rc == 0 else {
             close(outPipe[0]); close(errPipe[0])
