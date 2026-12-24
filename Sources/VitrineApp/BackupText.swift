@@ -119,7 +119,7 @@ enum BackupText {
         case (.bridged, .nat):
             return String(localized: "The VM was bridged to “\(name)” and now uses the shared network (NAT). You can change it under Configuration ▸ Hardware ▸ Network.", bundle: bundle)
         // A restore makes none of these.
-        case (.nat, _), (.hostOnly, _), (.none, _), (.bridged, .none), (_, .hostOnly), (_, .network), (_, .bridged):
+        case (.nat, _), (.hostOnly, _), (.none, _), (.gateway, _), (_, .gateway), (.bridged, .none), (_, .hostOnly), (_, .network), (_, .bridged):
             return String(localized: "The VM has another network now. You can change it under Configuration ▸ Hardware ▸ Network.", bundle: bundle)
         }
     }

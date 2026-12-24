@@ -82,7 +82,8 @@ public enum ConfigurationBuilder {
 
         if config.network.isConnected {
             let net = VZVirtioNetworkDeviceConfiguration()
-            net.attachment = networkAttachment ?? VZNATNetworkDeviceAttachment()
+            // Without its gateway a VM has an unplugged cable, never the Mac's network.
+            net.attachment = networkAttachment ?? (config.network.mode == .gateway ? nil : VZNATNetworkDeviceAttachment())
             if let mac = VZMACAddress(string: config.network.macAddress) { net.macAddress = mac }
             vz.networkDevices = [net]
         }

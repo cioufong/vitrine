@@ -9,9 +9,11 @@ picks what it is plugged into:
 | Host-only | `host-only` | vmnet host mode (macOS 26+) | slirp `restrict=on` | Mac and other host-only VMs (VZ); forwarded ports only (QEMU) |
 | Named network | `network:NAME` | vmnet network (macOS 26+) | relayed into the same vmnet network | other VMs on NAME, Mac, internet if the network is shared |
 | Bridged | `bridged:IF` | file-handle attachment ↔ relay ↔ bridge helper | socket ↔ relay ↔ bridge helper | the LAN the interface is on; own address from its router |
+| Only allowed sites | `allow:example.com,*.example.org` | file-handle attachment ↔ gateway | socket ↔ relay ↔ gateway | the named sites, nothing else |
+| Offline | `offline` | the same, with no way out | the same | nothing |
 | Disconnected | `none` | no adapter | no adapter | nothing |
 
-TCP and UDP port forwards work on every backend and mode except Disconnected. `--ip ADDR` on a named
+TCP and UDP port forwards work on every backend and mode except Disconnected, Offline and Only allowed sites. `--ip ADDR` on a named
 network with DHCP reserves that address for the VM's MAC (`--ip dhcp` clears it).
 
 ```sh
@@ -24,6 +26,49 @@ vitrinectl set web --network bridged:en0
 
 Named networks live in `networks.json` in the library and are edited in Settings ▸ Networks. A
 change applies once every VM on that network has stopped.
+
+## Offline, and only allowed sites
+
+The adapter of such a VM is connected to a program that Vitrine starts for this VM alone, `vitrine-gateway`,
+and to nothing else. The gateway decides which connections are made, and makes them from the Mac. There is no
+other way out: when the gateway stops, the VM has no network, and Vitrine doesn't put the shared network in its
+place. Neither needs an administrator's password or macOS 26.
+
+- `example.com` allows that name only, `*.example.com` every name below it. A site often needs more than one
+  name (for downloads, pictures, sign-in).
+- The gateway answers every DNS query, whichever server the guest asks. Names that aren't allowed "don't
+  exist", and are never sent on to a DNS server. Offline, no name does.
+- Connections are made only to addresses the guest got for an allowed name in the last hour. An address
+  typed in is refused.
+- The Mac itself, the networks it is on, and private addresses are never reachable, even if an allowed name points to them.
+- **Offline** differs from Disconnected in that the guest still has an adapter and an address, which some
+  programs need.
+- IPv4 only, and TCP and UDP only. Only the gateway itself answers a ping.
+
+`vitrinectl exec`, `push`, `pull` and `job` work through the guest agent, which doesn't use the network; `exec` then
+ends with the command's own exit code.
+What needs a connection from the Mac to the guest doesn't work: port forwards, SSH, and shared folders and
+drag and drop for Windows. A VM installed on first start (a Linux desktop, the agent) needs the internet until
+that is done, so limit it afterwards.
+
+What it doesn't do:
+
+- **It limits where connections go, not what they carry.** An allowed site can be used to send data out, and
+  a site that shares an address with an allowed one (large hosting networks) can be reached by a guest that tries.
+- DNS over HTTPS works only if its server is allowed, and then hides nothing from the list: names it answers aren't
+  allowed by that.
+- A company network with public addresses that the Mac reaches only by a route, such as a VPN's, isn't recognized as
+  local: an allowed name that points there can be reached.
+- If the Mac runs a proxy that answers DNS with stand-in addresses from 198.18.0.0/15, allowed sites
+  can't be reached: those addresses count as private.
+
+Speed, from a server on the Mac itself into Ubuntu 26.04 with 2 CPUs (MacBook Pro M1 Max under other load, 2026-12-24): 2.9 to
+3.8 Gbit/s down and 1.3 to 2.5 Gbit/s up on Virtualization.framework, 1.4 to 1.5 down and 1.0 to 1.5 up on QEMU. The gateway takes
+most of one CPU core at that speed and 35 to 50 MB of memory. A guest that tries to fill the gateway's memory gets at most a
+few hundred MB: it can have 512 TCP connections at a time.
+
+The gateway's messages are in `gateway.log` in the VM's socket folder. Its source is in `gateway/`; it uses gVisor's
+network stack.
 
 ## How named networks are shared between processes
 

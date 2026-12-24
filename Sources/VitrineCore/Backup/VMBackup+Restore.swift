@@ -451,6 +451,9 @@ extension VMBackup {
             var network = VMConfig.NetworkConfig()
             switch original.mode {
             case .nat, .hostOnly, .none: network.mode = original.mode
+            case .gateway:
+                network.mode = .gateway
+                network.gateway = original.gateway // `validate` checks it
             case .network, .bridged:
                 // Neither has to exist here, and one that does is this Mac's: a stranger's VM mustn't join it
                 // unasked. Never more network than before: bridged had the internet already, a named network
@@ -468,8 +471,8 @@ extension VMBackup {
             func isLocal(_ forward: VMConfig.PortForward) -> Bool {
                 VMConfig.PortForward.isListenAddress(forward.hostAddress) && (forward.hostAddress == "::1" || forward.hostAddress.hasPrefix("127."))
             }
-            // `validate` refuses forwards without a network.
-            func isKept(_ forward: VMConfig.PortForward) -> Bool { network.isConnected && isLocal(forward) }
+            // `validate` refuses forwards without a network, and behind a gateway.
+            func isKept(_ forward: VMConfig.PortForward) -> Bool { network.isConnected && network.mode != .gateway && isLocal(forward) }
             let kept = original.portForwards.filter(isKept)
             if !kept.isEmpty { notes.append(.portForwardsKept(kept)) }
             let others = original.portForwards.filter { !isKept($0) }.map { forward in

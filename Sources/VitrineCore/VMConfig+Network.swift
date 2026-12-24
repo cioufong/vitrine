@@ -43,6 +43,8 @@ public extension VMBundle {
     /// Best guest IP for `config`: the fixed address on a named network (the host assigned it),
     /// the agent's report, then DHCP leases and the ARP cache.
     func guestIPAddress(_ config: VMConfig) -> String? {
+        // Behind its gateway the guest has an address that is only the gateway's: on the Mac it is another machine's, or nobody's.
+        if config.network.mode == .gateway { return nil }
         if config.network.mode == .network, let fixed = config.network.fixedIPv4 { return fixed }
         if let ip = reportedGuestIP(config) { return ip }
         switch config.network.mode {
@@ -51,6 +53,8 @@ public extension VMBundle {
         case .bridged, .hostOnly:
             // Not in the Mac's DHCP leases; an old NAT lease for this MAC would be on the wrong network.
             return GuestNetwork.arpLookupAll(mac: config.network.macAddress).first
+        case .gateway:
+            return nil
         case .nat, .none:
             return config.guestIPAddress
         }

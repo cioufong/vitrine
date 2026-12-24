@@ -245,6 +245,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
             /// On the Mac's physical network (`bridgeInterface`), with an address from its router.
             /// Needs the Vitrine network helper or socket_vmnet.
             case bridged
+            /// Through a gateway of the VM's own, only where `gateway` allows.
+            case gateway
             /// No network adapter.
             case none
         }
@@ -255,6 +257,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
         public var bridgeInterface: String?
         /// `network` mode: an address reserved for this VM by the network's DHCP server.
         public var fixedIPv4: String?
+        /// `gateway` mode: where the VM may connect.
+        public var gateway: Gateway?
         /// Stable MAC so DHCP leases (and therefore guest IP lookup) survive reboots.
         public var macAddress: String = randomMACAddress()
         /// Ports on the Mac forwarded into the guest.
@@ -292,6 +296,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
             networkName = try c.decodeIfPresent(String.self, forKey: .networkName)
             bridgeInterface = try c.decodeIfPresent(String.self, forKey: .bridgeInterface)
             fixedIPv4 = try c.decodeIfPresent(String.self, forKey: .fixedIPv4)
+            gateway = try c.decodeIfPresent(Gateway.self, forKey: .gateway)
             macAddress = try c.decodeIfPresent(String.self, forKey: .macAddress) ?? randomMACAddress()
             portForwards = try c.decodeIfPresent([PortForward].self, forKey: .portForwards) ?? []
         }
@@ -575,6 +580,12 @@ public extension VMConfig {
             throw VitrineError.invalidConfig("choose which network \(name) joins")
         case .bridged where (network.bridgeInterface ?? "").isEmpty:
             throw VitrineError.invalidConfig("choose the Mac interface to bridge \(name) to")
+        case .gateway:
+            guard let gateway = network.gateway else { throw VitrineError.invalidConfig("choose where \(name) may connect") }
+            try gateway.validate()
+            guard network.portForwards.isEmpty else {
+                throw VitrineError.invalidConfig("port forwards don't work for a VM that is offline or limited to allowed sites; remove them first")
+            }
         default: break
         }
         if let ip = network.fixedIPv4, IPv4Subnet.parse(ip) == nil {

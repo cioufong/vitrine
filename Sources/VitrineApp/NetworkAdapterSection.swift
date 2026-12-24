@@ -10,10 +10,13 @@ struct NetworkAdapterSection: View {
     @State private var interfaces = BridgeInterfaces.list()
     @State private var fixedIP = ""
     @State private var helperBusy = false
+    @State private var sites = ""
+    /// “Only allowed sites” was chosen and no site named yet. Meanwhile the VM is offline.
+    @State private var namingSites = false
 
     /// One Picker tag per choice: the mode plus, for named and bridged, which one.
     enum Source: Hashable {
-        case nat, hostOnly, none
+        case nat, hostOnly, offline, allowedSites, none
         case network(String)
         case bridged(String)
     }
@@ -25,6 +28,7 @@ struct NetworkAdapterSection: View {
         case .nat: return .nat
         case .hostOnly: return .hostOnly
         case .none: return .none
+        case .gateway: return config.network.gateway?.route == .allowlist || namingSites ? .allowedSites : .offline
         case .network: return .network(config.network.networkName ?? "")
         case .bridged: return .bridged(config.network.bridgeInterface ?? "")
         }
@@ -52,6 +56,8 @@ struct NetworkAdapterSection: View {
                     Text("Bridged: \(name) (not available)").tag(source)
                 }
                 Divider()
+                Text("Only allowed sites").tag(Source.allowedSites)
+                Text("Offline").tag(Source.offline)
                 Text("Disconnected").tag(Source.none)
             }
             caption
@@ -64,6 +70,20 @@ struct NetworkAdapterSection: View {
             networks = VirtualNetworks.load()
             interfaces = BridgeInterfaces.list()
             fixedIP = config.network.fixedIPv4 ?? ""
+            sites = (config.network.gateway?.allow ?? []).joined(separator: "\n")
+        }
+        if source == .allowedSites {
+            Section("Allowed sites") {
+                TextEditor(text: $sites).font(.system(.body, design: .monospaced)).frame(minHeight: 90)
+                    .accessibilityLabel(Text("Allowed sites"))
+                HStack {
+                    Text("One on each line: example.com for that name, *.example.com for every name below it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Save", action: saveSites)
+                        .disabled(VMConfig.NetworkConfig.Gateway.sites(in: sites) == config.network.gateway?.allow ?? [])
+                }
+            }
         }
         if case .network(let name) = source, let net = networks.first(where: { $0.name == name }), net.dhcp {
             Section("Address") {
@@ -93,6 +113,14 @@ struct NetworkAdapterSection: View {
                  ? "The VM reaches the other VMs on “\(name)”, this Mac and the internet. Needs macOS 26 or later."
                  : "The VM reaches the other VMs on “\(name)” and this Mac, but not the internet. Needs macOS 26 or later.")
             windowsSharesNote
+        case .offline:
+            note("The VM reaches nothing: not the internet, not this Mac, not other VMs. Commands and files still go through the guest agent.")
+            windowsSharesNote
+        case .allowedSites:
+            note(config.network.gateway?.route == .allowlist
+                 ? "The VM reaches only the sites listed below, never this Mac or your local network. If its gateway stops, the VM is offline."
+                 : "The VM is offline until you save at least one site.")
+            windowsSharesNote
         case .bridged(let name):
             if Entitlement.vmNetworking.isGranted || BridgeSockets.socket(for: name) != nil {
                 note("The VM joins the network \(name) is on and gets its own address from that network's router, like another computer.")
@@ -120,16 +148,33 @@ struct NetworkAdapterSection: View {
     }
 
     private func apply(_ s: Source) {
+        let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
         do {
             try controller.updateConfig { c in
                 switch s {
                 case .nat: c.network.mode = .nat
                 case .hostOnly: c.network.mode = .hostOnly
                 case .none: c.network.mode = .none
+                case .offline: c.network.mode = .gateway; c.network.gateway = .init(route: .offline)
+                case .allowedSites:
+                    c.network.mode = .gateway
+                    c.network.gateway = named.isEmpty ? .init(route: .offline) : .init(route: .allowlist, allow: named)
                 case .network(let name): c.network.mode = .network; c.network.networkName = name
                 case .bridged(let name): c.network.mode = .bridged; c.network.bridgeInterface = name
                 }
             }
+            namingSites = s == .allowedSites && named.isEmpty
+        } catch { model.report(error) }
+    }
+
+    private func saveSites() {
+        let named = VMConfig.NetworkConfig.Gateway.sites(in: sites)
+        do {
+            try controller.updateConfig {
+                $0.network.gateway = named.isEmpty ? .init(route: .offline) : .init(route: .allowlist, allow: named)
+            }
+            namingSites = named.isEmpty
+            sites = named.joined(separator: "\n")
         } catch { model.report(error) }
     }
 

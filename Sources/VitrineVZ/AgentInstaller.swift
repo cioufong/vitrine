@@ -94,6 +94,9 @@ public enum AgentInstaller {
             return Target(host: "127.0.0.1", port: port, username: account.username, password: password,
                           knownHosts: knownHosts, hostKeyAlias: alias)
         }
+        guard config.network.mode != .gateway else {
+            throw VitrineError.unsupported("SSH from the Mac doesn't reach a VM that is offline or limited to allowed sites; it works through the guest agent, once that is installed")
+        }
         guard let ip = bundle.guestIPAddress(config) else {
             throw VitrineError.backend("guest has no IP address bound to its MAC or agent yet — wait for it to finish booting")
         }

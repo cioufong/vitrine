@@ -64,7 +64,8 @@ VMs
   disk add <name> <image> [--ro]         Attach a converted copy of a disk image (VM shut down)
   delete <name>                          Delete a stopped VM
   ip <name> [--ssh]                      Guest IP address (NAT); --ssh: "127.0.0.1 <port>" of a running QEMU user-net guest's SSH forward
-  exec <name> [--] <command…>            Run a command in the guest over SSH
+  exec <name> [--] <command…>            Run a command in the guest over SSH (through the guest
+                                         agent when the VM is offline or limited to allowed sites)
   job start <name> [--] <command…>       Run a command that goes on when the connection ends; prints its ID
   job read <name> <id> [--from BYTE] [--wait SECONDS]
                                          Its output (the end of it without --from) and state; --wait: until it ends, at most 50 s
@@ -88,7 +89,7 @@ VMs
                                          Accessibility for seamless mode; answer the prompts in the VM
 
 Network
-  set <name> --network nat|host-only|none|network:<NAME>|bridged:<INTERFACE>
+  set <name> --network nat|host-only|none|network:<NAME>|bridged:<INTERFACE>|offline|allow:<SITE>[,<SITE>...]
   set <name> --ip <ADDRESS>|dhcp          Fixed address on a named network (DHCP reservation)
   network list                           Named networks (VMs on one reach each other and the Mac)
   network create <NAME> [--kind shared|host-only] [--subnet 192.168.100.0/24] [--dhcp on|off]
@@ -449,12 +450,18 @@ do {
                     guard !interface.isEmpty else { throw VitrineError.invalidConfig("bad --network, want bridged:en0") }
                     c.network.mode = .bridged
                     c.network.bridgeInterface = interface
+                } else if v.lowercased().hasPrefix("allow:") {
+                    c.network.mode = .gateway
+                    c.network.gateway = .init(route: .allowlist, allow: VMConfig.NetworkConfig.Gateway.sites(in: String(v.dropFirst("allow:".count))))
                 } else {
                     switch v.lowercased() {
+                    case "offline":
+                        c.network.mode = .gateway
+                        c.network.gateway = .init(route: .offline)
                     case "nat", "shared": c.network.mode = .nat
                     case "host-only", "hostonly", "host": c.network.mode = .hostOnly
                     case "none", "off": c.network.mode = .none
-                    default: throw VitrineError.invalidConfig("bad --network, want nat, host-only, none, network:<name> or bridged:<interface>")
+                    default: throw VitrineError.invalidConfig("bad --network, want nat, host-only, none, network:<name>, bridged:<interface>, offline or allow:<site>,<site>")
                     }
                 }
             }
@@ -591,6 +598,7 @@ do {
                 print(ip, GuestNetwork.tcpReachable(ip, port: 22, timeoutMs: 500) ? "ssh-reachable" : "-")
             }
         }
+        if c.network.mode == .gateway { die("\(b.name) is behind a gateway of its own: this Mac can't connect to it. Use `vitrinectl exec` through the guest agent.") }
         guard let ip = b.guestIPAddress(c) else {
             die("no DHCP lease for \(c.network.macAddress) yet (is the VM booted?)")
         }
@@ -1067,17 +1075,28 @@ do {
         let local = URL(fileURLWithPath: (args.arg(1, "local-path") as NSString).expandingTildeInPath).standardizedFileURL
         let remote = args.arg(2, "guest-path")
         guard FileManager.default.fileExists(atPath: local.path) else { die("\(local.path) not found") }
+        if try AgentRoute.applies(to: b) {
+            let note = try AgentRoute.push(local, to: remote, in: b)
+            print("copied \(local.lastPathComponent) to \(b.name):\(remote)\(note)")
+            break
+        }
         runAsync { try await AgentInstaller.push(in: b, local: local, remote: remote); print("copied \(local.lastPathComponent) to \(b.name):\(remote)") }
 
     case "pull":
         let b = try VMLibrary.find(args.arg(0, "name"))
         let remote = args.arg(1, "guest-path")
         let local = URL(fileURLWithPath: (args.arg(2, "local-path") as NSString).expandingTildeInPath).standardizedFileURL
+        if try AgentRoute.applies(to: b) {
+            let note = try AgentRoute.pull(remote, to: local, in: b)
+            print("copied \(b.name):\(remote) to \(local.path)\(note)")
+            break
+        }
         runAsync { try await AgentInstaller.pull(in: b, remote: remote, local: local); print("copied \(b.name):\(remote) to \(local.path)") }
 
     case "exec":
         let request = try ExecRequest(argv.dropFirst(2))
         let b = try VMLibrary.find(request.vm)
+        if try AgentRoute.applies(to: b) { exit(try AgentRoute.exec(request.command, in: b)) }
         runAsync { print(try await AgentInstaller.run(in: b, command: request.command), terminator: "") }
 
     case "job":

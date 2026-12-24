@@ -76,7 +76,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | VM window status bar | Guest CPU, memory, disk, uptime and IP from the agent; switches for the network cable, clipboard, display resizing, camera, Bluetooth and USB (View ▸ Show Status Bar, ⌘/) |
 | Mac camera in the guest | Linux guests: the agent turns the Mac's camera into a v4l2loopback webcam while the status-bar switch is on; macOS guests: the agent's *Vitrine Camera* extension, with a team-signed agent; Windows 11 guests: a Media Foundation virtual camera ([docs/camera.md](docs/camera.md)) |
 | Mac Bluetooth in the guest (experimental) | Linux guests get an emulated Bluetooth LE controller (`hci0`) whose scans, connections and GATT traffic go through the Mac's Bluetooth ([docs/bluetooth.md](docs/bluetooth.md)) |
-| Networking | NAT, host-only, named VM-to-VM networks, bridged (root helper), TCP/UDP port forwards — [docs/networking.md](docs/networking.md) |
+| Networking | NAT, host-only, named VM-to-VM networks, bridged (root helper), TCP/UDP port forwards; offline, or only allowed sites, through a gateway of the VM's own — [docs/networking.md](docs/networking.md) |
 | Disk format | ASIF (macOS 26+) or sparse raw |
 | CLI | `vitrinectl` |
 
@@ -228,6 +228,7 @@ vitrinectl set deb --disposable on                        # throw away each run'
 vitrinectl port add deb 2222:22                           # forward host 127.0.0.1:2222 to guest SSH
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # VM-to-VM network
 vitrinectl set deb --network bridged:en0                  # own address on the LAN (docs/networking.md)
+vitrinectl set deb --network allow:example.com,*.example.org   # only these sites; or: offline
 vitrinectl push deb ./notes /home/me/notes                # copy in (pull copies out)
 vitrinectl console deb                                    # serial console; Ctrl-] detaches
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # back up a VM that is shut down; asks for a password
@@ -374,7 +375,7 @@ and scripted agents; they never boot guests.
 - Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
 - AI agents (MCP): read the controls on a guest screen from its accessibility tree (AT-SPI on Linux,
   UI Automation on Windows); command jobs in Windows guests; throwaway
-  sandbox VMs with offline or allow-listed networking.
+  sandbox VMs.
 - Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
 - Distribution: Developer ID signing and notarization, then updates installed from the app.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,

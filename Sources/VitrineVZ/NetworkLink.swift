@@ -11,6 +11,7 @@ import VitrineNet
 /// - VZ bridged: a datagram socket pair (`VZFileHandleNetworkDeviceAttachment`) relayed to the bridge socket.
 /// - QEMU on a vmnet network: `-netdev stream` to a socket here, relayed to a vmnet interface.
 /// - QEMU bridged: `-netdev stream` to a socket here, relayed to the bridge socket.
+/// - Either behind a gateway: a datagram socket pair to the VM's `GatewayProcess`; QEMU's frames are relayed to it.
 /// QEMU host-only stays on user networking with `restrict=on`. Where frames pass through here, a
 /// `GuestAddressWatcher` learns the guest's address from them.
 final class NetworkLink: @unchecked Sendable {
@@ -24,10 +25,11 @@ final class NetworkLink: @unchecked Sendable {
     private var lease: VmnetNetworks.Lease?
     private var port: VmnetPort?
     private var sockets: [FrameSocket] = []
-    /// QEMU bridged through a helper socket: the connection to it.
+    /// QEMU bridged through a helper socket or behind a gateway: the connection to it.
     private var bridge: FrameSocket?
     private var listener: DispatchSourceRead?
     private var listenPath: String?
+    private(set) var gateway: GatewayProcess?
     private let queue = DispatchQueue(label: "vitrine.network-link")
     private let lock = NSLock()
     private var closed = false
@@ -77,13 +79,33 @@ final class NetworkLink: @unchecked Sendable {
             link.watchGuest(bundle: bundle, config: config)
             do {
                 if qemu {
-                    try link.relayQEMU(bundle: bundle, toBridge: path)
+                    let fd = try UnixSocket.connect(path: path)
+                    UnixSocket.enlargeBuffers(fd)
+                    try link.relayQEMU(bundle: bundle, to: FrameSocket(fd: fd, framing: .stream))
                 } else {
                     try link.relayVZ(toBridge: path)
                 }
             } catch {
                 link.close()
                 throw error
+            }
+            return link
+        case .gateway:
+            guard let settings = config.network.gateway else { throw VitrineError.invalidConfig("choose where \(config.name) may connect") }
+            let link = NetworkLink(summary: settings.route == .offline ? "offline, behind its gateway"
+                : "gateway to \(settings.allow?.count ?? 0) allowed site(s)")
+            try FileManager.default.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
+            let (gateway, vmEnd) = try GatewayProcess.start(
+                .init(mac: config.network.macAddress, route: settings.route, allow: settings.allow),
+                log: bundle.socketDirectory.appendingPathComponent("gateway.log"))
+            link.gateway = gateway
+            if qemu {
+                do { try link.relayQEMU(bundle: bundle, to: FrameSocket(fd: vmEnd, framing: .datagram)) } catch {
+                    link.close()
+                    throw error
+                }
+            } else {
+                link.vzAttachment = VZFileHandleNetworkDeviceAttachment(fileHandle: FileHandle(fileDescriptor: vmEnd, closeOnDealloc: true))
             }
             return link
         }
@@ -125,11 +147,8 @@ final class NetworkLink: @unchecked Sendable {
         try listenForQEMU(bundle: bundle) { port.write($0) }
     }
 
-    /// QEMU's frames go to and from the bridge socket.
-    private func relayQEMU(bundle: VMBundle, toBridge path: String) throws {
-        let bridgeFD = try UnixSocket.connect(path: path)
-        UnixSocket.enlargeBuffers(bridgeFD)
-        let bridge = FrameSocket(fd: bridgeFD, framing: .stream)
+    /// QEMU's frames go to and from `bridge`: the bridge helper's socket, or the gateway's.
+    private func relayQEMU(bundle: VMBundle, to bridge: FrameSocket) throws {
         self.bridge = bridge
         bridge.onFrames(queue: DispatchQueue(label: "vitrine.bridge-in"), { [weak self] in self?.toQEMU($0) }, onClose: { [summary] in
             NSLog("Vitrine: bridge connection closed (%@)", summary)
@@ -204,6 +223,8 @@ final class NetworkLink: @unchecked Sendable {
         listener = nil
         if let listenPath { unlink(listenPath) }
         conns.forEach { $0.close() }
+        gateway?.stop()
+        gateway = nil
         port?.stop()
         port = nil
         if let lease { VmnetNetworks.release(lease) }

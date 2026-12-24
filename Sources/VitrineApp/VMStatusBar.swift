@@ -148,14 +148,16 @@ struct VMStatusBar: View {
     private var toggles: some View {
         HStack(spacing: 2) {
             if config.network.isConnected {
-                StatusToggle(label: "Network", isOn: !controller.networkCableDisconnected,
+                StatusToggle(label: "Network", isOn: !controller.networkCableDisconnected && !controller.networkGatewayEnded,
                              on: "network", off: "network.slash",
-                             help: controller.networkCableDisconnected
+                             help: controller.networkGatewayEnded
+                                ? "The VM's gateway stopped, so it has no network. Shut the VM down and start it again."
+                                : controller.networkCableDisconnected
                                 ? "Network cable unplugged — click to plug it back in"
                                 : "Network connected — click to unplug the cable") {
                     setCable(connected: controller.networkCableDisconnected)
                 }
-                .disabled(cableBusy || controller.state != .running)
+                .disabled(cableBusy || controller.state != .running || controller.networkGatewayEnded)
             }
             StatusToggle(label: "Clipboard sharing", isOn: config.features.clipboard, on: "doc.on.clipboard.fill", off: "doc.on.clipboard",
                          help: config.features.clipboard ? "Clipboard shared — click to stop sharing" : "Clipboard not shared — click to share") {

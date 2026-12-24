@@ -52,6 +52,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// The status bar's network switch: the cable is unplugged until it is plugged back in or the
     /// VM stops. Not saved; the next start is connected again.
     @Published public private(set) var networkCableDisconnected = false
+    /// The VM's gateway (`network.mode` gateway) ended by itself. Nothing takes its place: the VM is without network.
+    @Published public private(set) var networkGatewayEnded = false
     /// `agentConnection` in English, for the CLI and logs.
     public var agentStatus: String {
         switch agentConnection {
@@ -208,7 +210,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         networkLink = try await networkOpener(bundle, config, true)
         try attempt.check()
         machine.netdev = networkLink?.qemuNetdev
-        if let link = networkLink { log.write("network: \(link.summary)") }
+        if let link = networkLink { didOpen(link) }
         try await machine.start()
     }
 
@@ -232,7 +234,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                                                                     savedMarker: bundle.savedStateSpiceClipboard)
         networkLink = try await networkOpener(bundle, config, false)
         try attempt.check()
-        if let link = networkLink { log.write("network: \(link.summary)") }
+        if let link = networkLink { didOpen(link) }
         let vzConfig = try ConfigurationBuilder.build(bundle: bundle, config: config, usbController: withUSB,
                                                       spiceClipboard: withSpice,
                                                       networkAttachment: networkLink?.vzAttachment)
@@ -349,7 +351,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Provisioning only takes effect if the first boot gets far enough, so it is marked done only
     /// once there's evidence: SSH answering (remote login), the agent connecting, or — for accounts
-    /// without remote login — three minutes of uptime. Until then every start re-sends it.
+    /// without remote login or behind a gateway — three minutes of uptime. Until then every start re-sends it.
     private func watchProvisioning() {
         guard let account = config.account, !account.provisioned else { return }
         let startedAt = Date()
@@ -361,7 +363,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 } else if account.remoteLogin, let ip = self.bundle.guestIPAddress(self.config) {
                     evidence = await Self.portOpen(ip, 22)
                 } else {
-                    evidence = !account.remoteLogin && Date().timeIntervalSince(startedAt) > 180
+                    let isUnreachable = !account.remoteLogin || self.config.network.mode == .gateway
+                    evidence = isUnreachable && Date().timeIntervalSince(startedAt) > 180
                 }
                 if evidence {
                     self.markProvisioned()
@@ -961,6 +964,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
         session.onGuestNetwork = { [weak self] info in
             guard let self else { return }
+            // Behind a gateway the address means nothing on the Mac, also if the settings change meanwhile.
+            guard self.networkLink?.gateway == nil, self.config.network.mode != .gateway else { return self.bundle.recordGuestIP(nil) }
             // The first IPv4 address of the adapter Vitrine gave the VM, for networks the Mac's
             // DHCP lease file doesn't cover; else what the guest's frames showed.
             self.bundle.recordGuestIP(info.ipv4(forMAC: self.config.network.macAddress)?.first
@@ -1149,6 +1154,17 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         }
     }
 
+    private func didOpen(_ link: NetworkLink) {
+        log.write("network: \(link.summary)")
+        link.gateway?.whenItEnds { [weak self, weak link] in
+            Task { @MainActor in
+                guard let self, let link, self.networkLink === link else { return }
+                self.networkGatewayEnded = true
+                self.log.write("the network gateway ended: the VM has no network until it is started again (\(self.bundle.socketDirectory.appendingPathComponent("gateway.log").path))")
+            }
+        }
+    }
+
     /// Unplugs or plugs back the VM's network cable while it runs: the guest sees its link go down,
     /// as with a pulled Ethernet cable, and keeps its configuration.
     public func setNetworkCable(connected: Bool) async throws {
@@ -1268,6 +1284,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         agentConnection = .notConnected
         guestStats = nil
         networkCableDisconnected = false
+        networkGatewayEnded = false
         vz = nil
         qemu = nil
         if ownsRunLock { endDisposableRun() }

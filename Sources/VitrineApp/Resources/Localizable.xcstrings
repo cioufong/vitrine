@@ -14493,6 +14493,204 @@
           }
         }
       }
+    },
+    "Only allowed sites": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可したサイトのみ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅允许的网站"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只允許的網站"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフライン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離線"
+          }
+        }
+      }
+    },
+    "Allowed sites": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可するサイト"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许的网站"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許的網站"
+          }
+        }
+      }
+    },
+    "One on each line: example.com for that name, *.example.com for every name below it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 行に 1 つ: example.com はその名前だけ、*.example.com はその下のすべての名前です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每行一个：example.com 仅指该名称，*.example.com 指其下的所有名称。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每行一個：example.com 只代表這個名稱，*.example.com 代表它底下的所有名稱。"
+          }
+        }
+      }
+    },
+    "The VM reaches nothing: not the internet, not this Mac, not other VMs. Commands and files still go through the guest agent.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン はどこにも接続できません（インターネット、この Mac、ほかの 仮想マシン のいずれも不可）。コマンドとファイルは引き続きゲストエージェント経由で送れます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机无法连接任何地方：互联网、这台 Mac 和其他虚拟机都不行。命令和文件仍可通过客户机代理传送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器無法連線到任何地方：網際網路、這台 Mac 和其他虛擬機器都不行。指令和檔案仍可透過客體系統 agent 傳送。"
+          }
+        }
+      }
+    },
+    "The VM reaches only the sites listed below, never this Mac or your local network. If its gateway stops, the VM is offline.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン が接続できるのは下のサイトだけで、この Mac やローカルネットワークには接続できません。ゲートウェイが止まると 仮想マシン はオフラインになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机只能连接下面列出的网站，无法连接这台 Mac 或本地网络。如果其网关停止，虚拟机将离线。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器只能連線到下方列出的網站，無法連線到這台 Mac 或區域網路。如果它的閘道停止，虛擬機器就會離線。"
+          }
+        }
+      }
+    },
+    "The VM is offline until you save at least one site.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サイトを 1 つ以上保存するまで、仮想マシン はオフラインです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在您保存至少一个网站之前，虚拟机处于离线状态。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在您儲存至少一個網站之前，虛擬機器會保持離線。"
+          }
+        }
+      }
+    },
+    "The VM's gateway stopped, so it has no network. Shut the VM down and start it again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン のゲートウェイが停止したため、ネットワークがありません。仮想マシン をシステム終了して、もう一度起動してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机的网关已停止，因此没有网络。请将虚拟机关机后重新启动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器的閘道已停止，因此沒有網路。請將虛擬機器關機後重新啟動。"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
