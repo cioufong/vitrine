@@ -501,7 +501,7 @@ enum MCPServer {
             return [text(Jobs.formatRead(try Jobs.ask(call, in: try a.vm())))]
         },
         Tool(name: "stop_job", title: "Stop a job",
-             description: "Stops a job's command and what it started: asks it to end, and kills it after five seconds.",
+             description: "Stops a job's command and what it started (except what moved to a session of its own, such as a daemon): asks them to end, and kills what is left after five seconds.",
              properties: ["name": vmName, "job": jobID], required: ["name", "job"], destructive: true) { a in
             let call = VMControl.JobCall(action: .stop, id: try Jobs.checkedID(try a.string("job")))
             let answer = try Jobs.ask(call, in: try a.vm())

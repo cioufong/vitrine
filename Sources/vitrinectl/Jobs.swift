@@ -58,7 +58,13 @@ enum Jobs {
     }
 
     static func ask(_ call: VMControl.JobCall, in bundle: VMBundle) throws -> VMControl.JobAnswer {
-        let r = try VMControl.send(VMControl.Request(op: .job, job: call), to: bundle, timeout: call.timeout)
+        let r: VMControl.Response
+        do { r = try VMControl.send(VMControl.Request(op: .job, job: call), to: bundle, timeout: call.timeout) } catch let e as VMControl.OwnerUnreachable {
+            throw e
+        } catch where call.action == .start {
+            // Not started again: list the jobs to see.
+            throw VitrineError.backend("\(error.localizedDescription); job \(call.id ?? "") may have started all the same: list the jobs before you start it again")
+        }
         if let answer = r.job, r.ok { return answer }
         // An owner that predates jobs can't decode the request; it says neither `via` nor `agentUnavailable`.
         guard r.via != nil || r.agentUnavailable != nil else {

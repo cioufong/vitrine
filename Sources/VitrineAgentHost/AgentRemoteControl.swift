@@ -67,9 +67,15 @@ public enum AgentRemoteControl {
         let r = try await ops.job(JobRequest(id: 0, action: call.action.rawValue, job: call.id, command: call.command,
                                              offset: call.offset, maxBytes: AgentRemoteOps.maxJobRead,
                                              waitSeconds: min(max(call.wait ?? 0, 0), VMControl.JobCall.maxWait)))
+        // The guest's numbers are only trusted in a range where arithmetic with them can't overflow.
+        guard r.output.count <= AgentRemoteOps.maxJobRead, (0...(1 << 50)).contains(r.outputSize),
+              (0...r.outputSize).contains(r.offset), Int64(r.output.count) <= r.outputSize - r.offset else {
+            throw RemoteOpsError.guest("the guest agent sent an impossible answer")
+        }
+        func date(_ seconds: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(min(max(seconds, 0), 1 << 40))) }
         let jobs = r.jobs.map { j in
-            VMControl.Job(id: j.job, command: j.command, state: j.state, started: Date(timeIntervalSince1970: TimeInterval(j.started)),
-                          ended: j.ended.map { Date(timeIntervalSince1970: TimeInterval($0)) }, exitCode: j.exitCode, reason: j.reason)
+            VMControl.Job(id: j.job, command: j.command, state: j.state, started: date(j.started), ended: j.ended.map(date),
+                          exitCode: j.exitCode, reason: j.reason)
         }
         guard call.action == .read else { return VMControl.JobAnswer(jobs: jobs) }
         let more = r.offset + Int64(r.output.count) < r.outputSize || jobs.first?.state == JobInfo.running

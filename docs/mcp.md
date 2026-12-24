@@ -130,11 +130,14 @@ In a terminal: `vitrinectl job start|read|stop|list`.
 - Linux and macOS guests with a current Vitrine agent (`vitrinectl agent install NAME` updates it), and only through the agent,
   never over SSH. Windows guests don't have jobs yet.
 - A job has no time limit. It survives the end of the MCP server, of Vitrine (as long as the VM isn't shut down), and of the guest
-  agent. It goes on after the VM was suspended and resumed. After a restart of the guest it is `interrupted`; it isn't started again.
+  agent. It goes on after the VM was suspended and resumed. A shutdown or restart of the guest stops it (it
+  is then `ended` with that reason, or `interrupted` after a crash); it isn't started again.
 - Jobs run like `exec`: as the same guest user, in their home folder, without input. In Linux with systemd each has a unit of its own
   (`vitrine-job-ID`). Another guest user's jobs aren't shown.
 - Output is stdout and stderr together, in order. `read_job` gives the last 16 KiB, or up to 64 KiB from `offset`, and the offset
   for the next read. The guest keeps the first 64 MiB of a job's output.
+- `stop_job` asks the command and what it started to end and kills what is left after five seconds; a daemon that moved to a
+  session of its own stays. A job ends with its command: what that left in the background goes on, but its output is no longer kept.
 - `wait` (at most 50 s) answers when the job ends, or after that time.
 - If the connection breaks while a job is being started, the error says so: look with `list_jobs` before starting it again.
 - At most 16 jobs run at once. Ended ones are removed after a week, or once there are more than 50. Their files, with the command

@@ -159,16 +159,65 @@ func TestAJobOutlivesTheAgentThatStartedIt(t *testing.T) {
 	}
 }
 
+func TestStopGivesChildrenTheirTimeWhenTheShellGoesFirst(t *testing.T) {
+	setup(t)
+	begin(t, "00000009", "sh -c 'trap \"sleep 2; echo cleaned up; exit\" TERM; echo ready; while :; do sleep 0.1; done'; echo not reached")
+	for r := ask(protocol.JobRequest{Action: protocol.JobRead, Job: "00000009", MaxBytes: 99}); len(r.Output) == 0; {
+		time.Sleep(poll)
+		r = ask(protocol.JobRequest{Action: protocol.JobRead, Job: "00000009", MaxBytes: 99})
+	}
+	ask(protocol.JobRequest{Action: protocol.JobStop, Job: "00000009"})
+	if j, r := finish(t, "00000009"); !strings.HasSuffix(string(r.Output), "cleaned up\n") || j.Reason == nil || *j.Reason != "stopped" {
+		t.Errorf("%+v output %q", j, r.Output)
+	}
+}
+
+func supervisor(t *testing.T, folder string) int {
+	t.Helper()
+	out, _ := exec.Command("pgrep", "-f", SuperviseCommand+" "+folder).Output()
+	var pid int
+	if fmt.Sscan(string(out), &pid); pid == 0 {
+		t.Fatal("no supervisor found")
+	}
+	return pid
+}
+
+func TestTheCommandEndsWithASupervisorThatIsToldTo(t *testing.T) {
+	setup(t)
+	begin(t, "0000000a", "echo $$; exec sleep 60")
+	time.Sleep(300 * time.Millisecond)
+	syscall.Kill(supervisor(t, mustFolder("0000000a")), syscall.SIGTERM)
+	j, r := finish(t, "0000000a")
+	var pid int
+	fmt.Sscan(string(r.Output), &pid)
+	if j.State != protocol.JobEnded || j.Reason == nil || pid == 0 || syscall.Kill(pid, 0) == nil {
+		t.Errorf("%+v, command %d", j, pid)
+	}
+}
+
+func TestTheEndIsWrittenOnceThereIsRoom(t *testing.T) {
+	setup(t)
+	begin(t, "0000000b", "sleep 1; exit 4")
+	blocked := filepath.Join(mustFolder("0000000b"), endFile+".new")
+	os.Mkdir(blocked, 0o700)
+	time.Sleep(2 * time.Second)
+	if j, _ := inspect(mustFolder("0000000b")); j.State != protocol.JobRunning {
+		t.Errorf("without a written end: %+v", j)
+	}
+	os.Remove(blocked)
+	if j, _ := finish(t, "0000000b"); j.ExitCode == nil || *j.ExitCode != 4 {
+		t.Errorf("%+v", j)
+	}
+	if exists(mustFolder("0000000b"), reserveFile) {
+		t.Error("the reserve stays")
+	}
+}
+
 func TestInterruptedWhenTheSupervisorIsGone(t *testing.T) {
 	setup(t)
 	begin(t, "00000005", "sleep 60")
 	folder := mustFolder("00000005")
-	out, err := exec.Command("pgrep", "-f", SuperviseCommand+" "+folder).Output()
-	var pid int
-	fmt.Sscan(string(out), &pid)
-	if err != nil || pid == 0 {
-		t.Fatalf("no supervisor found: %v", err)
-	}
+	pid := supervisor(t, folder)
 	kids, _ := exec.Command("pgrep", "-P", fmt.Sprint(pid)).Output()
 	syscall.Kill(pid, syscall.SIGKILL)
 	var kid int
@@ -207,8 +256,8 @@ func TestOldEndedJobsGoAndRunningOnesStay(t *testing.T) {
 	made := func(id string, age time.Duration) {
 		folder := filepath.Join(dir, id)
 		os.MkdirAll(folder, 0o700)
-		writeJSON(filepath.Join(folder, jobFile), jobRecord{Command: "x", Started: now.Add(-age).Unix()})
-		writeJSON(filepath.Join(folder, endFile), endRecord{Ended: now.Unix(), ExitCode: &code})
+		writeJSON(filepath.Join(folder, jobFile), jobRecord{Command: "x", Started: now.Add(-age - 30*24*time.Hour).Unix()})
+		writeJSON(filepath.Join(folder, endFile), endRecord{Ended: now.Add(-age).Unix(), ExitCode: &code})
 	}
 	begin(t, "aaaaaaaa", "sleep 60")
 	writeJSON(filepath.Join(dir, "aaaaaaaa", jobFile), jobRecord{Command: "sleep 60", Started: now.Add(-30 * 24 * time.Hour).Unix()})
@@ -216,12 +265,17 @@ func TestOldEndedJobsGoAndRunningOnesStay(t *testing.T) {
 	for i := range keepEnded + 3 {
 		made(fmt.Sprintf("%08x", i), time.Duration(i+1)*time.Minute)
 	}
+	os.MkdirAll(filepath.Join(dir, "cccccccc"), 0o700) // a start that was cut off
+	os.Chtimes(filepath.Join(dir, "cccccccc"), now, now.Add(-2*time.Hour))
 	if n := prune(dir, now); n != 1 {
 		t.Errorf("%d running", n)
 	}
+	if exists(dir, "cccccccc") || exists(dir, "bbbbbbbb") || !exists(dir, "00000000") {
+		t.Error("the wrong ones went")
+	}
 	left := list(dir)
-	if len(left) != keepEnded+1 || left[len(left)-1].Job != "aaaaaaaa" || left[0].Job != "00000000" {
-		t.Errorf("%d left, last %s", len(left), left[len(left)-1].Job)
+	if len(left) != keepEnded+1 {
+		t.Errorf("%d left", len(left))
 	}
 }
 

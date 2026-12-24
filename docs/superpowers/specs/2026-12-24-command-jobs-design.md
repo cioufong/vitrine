@@ -29,11 +29,13 @@ downloads take longer than that, and `exec` ends after an hour at most.
 - Folder `~/.local/state/vitrine/jobs/ID` (macOS: `~/Library/Application Support/Vitrine/jobs/ID`), mode 0700: `job.json`
   (command, start), `output` (stdout and stderr together, in order), `end.json` (exit code or reason, time), `lock`, `stop`.
 - The supervisor holds a lock on `lock` while it lives. So: `end.json` there: ended. Lock held: running. Neither: interrupted
-  (the guest restarted, or the supervisor was killed). No process IDs that another process could have by then.
+  (the guest crashed, or the supervisor was killed). The lock file appears already locked, so that a free one always means this. No process IDs that another process could have by then.
 - Linux: `systemd-run --user` gives the job its own unit, as systemd ends everything in the agent's when that restarts.
   Without systemd, and on macOS, a new session is enough.
 - The Mac chooses the ID, so a job whose start was cut off can be found with `list_jobs`; nothing is started twice.
-- Stopping creates `stop`; the supervisor sends SIGTERM to the process group and SIGKILL five seconds later.
+- Stopping creates `stop`; the supervisor sends SIGTERM to the process group and SIGKILL to what is left after five seconds. It does
+  the same when it is told to end itself (SIGTERM, as when the guest shuts down), so a command never runs without a supervisor.
+- A command that fills the disk: a reserved file makes room for `end.json`, and the supervisor tries for ten minutes.
 - `output` keeps the first 64 MiB; the rest is dropped and the result says so. The command never blocks on it.
 - `read_job` returns up to 64 KiB from `offset` and the offset for the next call, or the last 16 KiB without one. `wait`
   (at most 50 s) waits for the command to end.
@@ -44,4 +46,4 @@ downloads take longer than that, and `exec` ends after an hour at most.
 ## Tested by
 
 Unit tests on both sides, then Fedora on Virtualization.framework and QEMU: a job survives the agent's restart, a login and
-logout at the desktop, and Vitrine's end and restart with the VM (suspend); it is reported as interrupted after a restart.
+logout at the desktop, and Vitrine's end and restart with the VM (suspend); it is reported as stopped after a restart of the guest.

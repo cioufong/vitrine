@@ -142,6 +142,28 @@ final class AgentRemoteControlTests: XCTestCase {
         XCTAssertEqual(r.job?.jobs.first?.started, Date(timeIntervalSince1970: 100))
     }
 
+    func testImpossibleJobAnswersAreRefused() async throws {
+        let read = VMControl.Request(op: .job, job: .init(action: .read, id: "0a1b2c3d"))
+        for (offset, size) in [(Int64.max, Int64.max), (-1, 5), (Int64.min, 0), (4, 5), (0, -1)] {
+            let g = ScriptedGuest(capabilities: ["jobs"])
+            g.onMessage = { m in
+                if case .jobRequest(let r) = m { g.send(.jobResult(JobResult(id: r.id, offset: offset, output: Data("ab".utf8), outputSize: size))) }
+            }
+            try await g.waitReady()
+            let r = await AgentRemoteControl.handle(read, ops: AgentRemoteOps(session: g.session))
+            XCTAssertFalse(r.ok, "\(offset) of \(size)")
+        }
+        let g = ScriptedGuest(capabilities: ["jobs"])
+        g.onMessage = { m in
+            guard case .jobRequest(let r) = m else { return }
+            g.send(.jobResult(JobResult(id: r.id, jobs: [JobInfo(job: "x", command: "", state: "ended", started: .min, ended: .max)])))
+        }
+        try await g.waitReady()
+        let r = await AgentRemoteControl.handle(read, ops: AgentRemoteOps(session: g.session))
+        let job = try XCTUnwrap(r.job?.jobs.first)
+        XCTAssertNotNil(Int(exactly: job.ended!.timeIntervalSince(job.started).rounded()))
+    }
+
     func testWholeCharacters() {
         func cut(_ b: [UInt8], _ middle: Bool = false, _ more: Bool = true) -> [Int] {
             let r = AgentRemoteControl.wholeCharacters(Data(b), fromMiddle: middle, more: more)

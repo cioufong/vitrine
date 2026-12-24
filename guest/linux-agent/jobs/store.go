@@ -32,14 +32,18 @@ const (
 	lockFile   = "lock" // held by the supervisor while it lives
 	stopFile   = "stop" // its presence asks the supervisor to stop the command
 	cutFile    = "cut"  // its presence says that output was dropped
+	// reserveFile only takes up space until the end is written.
+	reserveFile = "reserve"
 )
 
 const (
 	poll = 100 * time.Millisecond
 	// startWait is how long a supervisor may take to come up.
-	startWait = 15 * time.Second
-	keepEnded = 50
-	keepFor   = 7 * 24 * time.Hour
+	startWait = 10 * time.Second
+	// comingUpFor is how long a job without a supervisor counts as starting (longer than a start takes).
+	comingUpFor = 20 * time.Second
+	keepEnded   = 50
+	keepFor     = 7 * 24 * time.Hour
 )
 
 type jobRecord struct {
@@ -208,7 +212,7 @@ func inspect(folder string) (protocol.JobInfo, bool) {
 // comingUp: started a moment ago, and the supervisor has yet to take the lock.
 func comingUp(folder string, job jobRecord) bool {
 	age := time.Since(time.Unix(job.Started, 0))
-	return !exists(folder, lockFile) && age >= -startWait && age < startWait
+	return !exists(folder, lockFile) && age >= -comingUpFor && age < comingUpFor
 }
 
 // locked says whether a supervisor holds the folder's lock.
@@ -242,17 +246,42 @@ func list(dir string) []protocol.JobInfo {
 	return jobs
 }
 
-// prune removes old jobs that aren't running and returns how many are.
+// prune removes jobs that ended long ago and returns how many are running.
 func prune(dir string, now time.Time) int {
-	running, others := 0, 0
-	for _, j := range list(dir) {
-		if j.State == protocol.JobRunning {
-			running++
+	type past struct {
+		folder string
+		ended  time.Time
+	}
+	var ended []past
+	running := 0
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if !validID.MatchString(e.Name()) {
 			continue
 		}
-		others++
-		if others > keepEnded || now.Sub(time.Unix(j.Started, 0)) > keepFor {
-			os.RemoveAll(filepath.Join(dir, j.Job))
+		folder := filepath.Join(dir, e.Name())
+		job, ok := inspect(folder)
+		switch {
+		case !ok: // its start was cut off
+			if st, err := os.Stat(folder); err == nil && now.Sub(st.ModTime()) > time.Hour {
+				os.RemoveAll(folder)
+			}
+		case job.State == protocol.JobRunning:
+			running++
+		case job.Ended != nil:
+			ended = append(ended, past{folder, time.Unix(*job.Ended, 0)})
+		default: // interrupted: about when it last wrote something
+			at := time.Unix(job.Started, 0)
+			if st, err := os.Stat(filepath.Join(folder, outputFile)); err == nil && st.ModTime().After(at) {
+				at = st.ModTime()
+			}
+			ended = append(ended, past{folder, at})
+		}
+	}
+	slices.SortStableFunc(ended, func(a, b past) int { return b.ended.Compare(a.ended) })
+	for i, j := range ended {
+		if i >= keepEnded || now.Sub(j.ended) > keepFor {
+			os.RemoveAll(j.folder)
 		}
 	}
 	return running

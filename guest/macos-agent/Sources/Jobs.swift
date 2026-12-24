@@ -18,7 +18,11 @@ final class Jobs {
     /// How long a stopped command has to end by itself.
     static let stopGrace: TimeInterval = 5
     /// How long a supervisor may take to come up.
-    static let startWait: TimeInterval = 15
+    static let startWait: TimeInterval = 10
+    /// How long a job without a supervisor counts as starting (longer than a start takes).
+    static let comingUpFor: TimeInterval = 20
+    /// How often, a second apart, writing the end down is tried on a full disk.
+    static let endTries = 600
     static let poll: useconds_t = 100_000
 
     static let shared = Jobs(folder: FileManager.default.homeDirectoryForCurrentUser
@@ -51,6 +55,8 @@ final class Jobs {
         static let lock = "lock"
         /// Their presence says: stop the command; output was dropped.
         static let stop = "stop", cut = "cut"
+        /// Only takes up space until the end is written.
+        static let reserve = "reserve"
     }
 
     private struct Record: Codable { var command: String; var started: Int64 }
@@ -173,7 +179,7 @@ final class Jobs {
 
     /// Started a moment ago, and the supervisor has yet to take the lock.
     private static func comingUp(_ job: URL, _ record: Record) -> Bool {
-        abs(Date().timeIntervalSince1970 - TimeInterval(record.started)) < startWait && !exists(job, File.lock)
+        abs(Date().timeIntervalSince1970 - TimeInterval(record.started)) < comingUpFor && !exists(job, File.lock)
     }
 
     static func isLocked(_ job: URL) -> Bool {
@@ -194,16 +200,27 @@ final class Jobs {
             .sorted { $0.started > $1.started }
     }
 
-    /// Removes old jobs that aren't running and returns how many are.
+    /// Removes jobs that ended long ago and returns how many are running.
     @discardableResult
     func prune(now: Date) -> Int {
-        var running = 0, others = 0
-        for job in list() {
-            if job.state == JobInfo.running { running += 1; continue }
-            others += 1
-            if others > Self.keepEnded || now.timeIntervalSince1970 - TimeInterval(job.started) > Self.keepFor {
-                try? FileManager.default.removeItem(at: folder.appendingPathComponent(job.job))
+        let fm = FileManager.default
+        func modified(_ url: URL) -> Date? { (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
+        var running = 0, ended: [(folder: URL, at: Date)] = []
+        for name in ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() where Self.isID(name) {
+            let job = folder.appendingPathComponent(name)
+            guard let info = Self.inspect(job) else { // its start was cut off
+                if let at = modified(job), now.timeIntervalSince(at) > 3600 { try? fm.removeItem(at: job) }
+                continue
             }
+            if info.state == JobInfo.running { running += 1; continue }
+            var at = Date(timeIntervalSince1970: TimeInterval(info.ended ?? info.started))
+            // Interrupted: about when it last wrote something.
+            if info.ended == nil, let written = modified(job.appendingPathComponent(File.output)) { at = max(at, written) }
+            ended.append((job, at))
+        }
+        for (i, job) in ended.sorted(by: { $0.at > $1.at }).enumerated()
+        where i >= Self.keepEnded || now.timeIntervalSince(job.at) > Self.keepFor {
+            try? fm.removeItem(at: job.folder)
         }
         return running
     }
@@ -221,7 +238,11 @@ final class Jobs {
     }
 
     static func shorten(_ command: String) -> String {
-        command.count > 500 ? command.prefix(500) + "…" : command
+        var cut = 500 // bytes, not characters: one of those has no limit
+        guard command.utf8.count > cut else { return command }
+        let bytes = Array(command.utf8)
+        while cut > 0, bytes[cut] & 0xC0 == 0x80 { cut -= 1 }
+        return String(decoding: bytes[..<cut], as: UTF8.self) + "…"
     }
 
     private static func read<T: Decodable>(_ job: URL, _ name: String) -> T? {
@@ -233,27 +254,61 @@ final class Jobs {
 
     // MARK: Supervisor
 
+    /// Makes the folder's lock file, already locked: a reader that finds it free knows that its
+    /// supervisor is gone. Fails (-1) when there was one before.
+    private static func takeLock(_ job: URL) -> Int32 {
+        let path = job.appendingPathComponent("\(File.lock).\(getpid())").path
+        let fd = open(path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return -1 }
+        defer { unlink(path) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0, link(path, job.appendingPathComponent(File.lock).path) == 0 else {
+            close(fd)
+            return -1
+        }
+        return fd
+    }
+
     /// Runs the job in `job` to its end; returns the supervisor's own exit code.
     static func supervise(_ job: URL) -> Int32 {
-        let lock = open(job.appendingPathComponent(File.lock).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let lock = takeLock(job)
         guard lock >= 0 else { return 1 }
         defer { close(lock) }
-        // Somebody who looks whether the lock is taken holds it for a moment.
-        var tries = 0
-        while flock(lock, LOCK_EX | LOCK_NB) != 0 {
-            tries += 1
-            if tries > 100 { return 1 } // the job has a supervisor
-            usleep(20_000)
-        }
-        guard !exists(job, File.end) else { return 1 }
+        // Room to write the end down when the command fills the disk.
+        let reserve = job.appendingPathComponent(File.reserve)
+        try? Data(repeating: 0x76, count: 64 << 10).write(to: reserve)
         var end = run(job)
         end.ended = Int64(Date().timeIntervalSince1970)
-        do { try write(end, job, File.end) } catch { return 1 }
-        return 0
+        try? FileManager.default.removeItem(at: reserve)
+        for _ in 0...endTries {
+            if (try? write(end, job, File.end)) != nil { return 0 }
+            sleep(1)
+        }
+        return 1
+    }
+
+    /// Signals that would end the supervisor and leave its command running, as at a shutdown.
+    private final class Told {
+        private let lock = NSLock()
+        private var received = false
+        private var sources: [DispatchSourceSignal] = []
+        init() {
+            for s in [SIGTERM, SIGINT, SIGHUP] {
+                signal(s, SIG_IGN) // the command gets the defaults back
+                let source = DispatchSource.makeSignalSource(signal: s, queue: .global())
+                source.setEventHandler { [weak self] in
+                    guard let self else { return }
+                    self.lock.lock(); self.received = true; self.lock.unlock()
+                }
+                source.resume()
+                sources.append(source)
+            }
+        }
+        var toStop: Bool { lock.lock(); defer { lock.unlock() }; return received }
     }
 
     private static func run(_ job: URL) -> End {
         func failed(_ why: String) -> End { End(ended: 0, exitCode: nil, reason: why) }
+        let told = Told()
         guard let record: Record = read(job, File.job) else { return failed("could not start the command: \(File.job) is unreadable") }
         guard !exists(job, File.stop) else { return failed("stopped before it started") }
         let output = open(job.appendingPathComponent(File.output).path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
@@ -277,25 +332,30 @@ final class Jobs {
             read.signal()
         }
 
-        var status: Int32 = 0, stopped: Date?, killed = false
-        while waitpid(pid, &status, WNOHANG) != pid {
-            if stopped == nil, exists(job, File.stop) {
-                stopped = Date()
-                kill(-pid, SIGTERM)
-            }
-            if let since = stopped, !killed, Date().timeIntervalSince(since) > stopGrace {
-                killed = true
-                kill(-pid, SIGKILL)
-            }
-            usleep(poll / 2)
-        }
         // What the command left in the background may keep the pipe open.
-        _ = read.wait(timeout: .now() + MacRemoteOps.pipeGrace)
-        copying.finish()
-        if stopped != nil {
-            kill(-pid, SIGKILL) // what ignored the first signal and outlived the shell
-            return failed("stopped")
+        func drain() {
+            _ = read.wait(timeout: .now() + MacRemoteOps.pipeGrace)
+            copying.finish()
         }
+        var status: Int32 = 0
+        while waitpid(pid, &status, WNOHANG) != pid {
+            let why = exists(job, File.stop) ? "stopped" : told.toStop ? "stopped with its supervisor, as when the guest shuts down" : nil
+            guard let why else { usleep(poll / 2); continue }
+            // All of the group has the time to end, not only the shell, which often goes first.
+            kill(-pid, SIGTERM)
+            let deadline = Date().addingTimeInterval(stopGrace)
+            var shellGone = false
+            while Date() < deadline {
+                if !shellGone { shellGone = waitpid(pid, &status, WNOHANG) == pid }
+                if shellGone, kill(-pid, 0) != 0, errno == ESRCH { break }
+                usleep(poll / 5)
+            }
+            kill(-pid, SIGKILL)
+            if !shellGone { while waitpid(pid, &status, 0) == -1 && errno == EINTR {} }
+            drain()
+            return failed(why)
+        }
+        drain()
         let signal = status & 0x7f
         return signal == 0 ? End(ended: 0, exitCode: Int((status >> 8) & 0xff), reason: nil) : failed("the command was killed by signal \(signal)")
     }

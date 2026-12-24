@@ -59,6 +59,24 @@ final class MacJobsTests: XCTestCase {
         XCTAssertEqual(kill(child, 0), -1)
     }
 
+    func testStopGivesChildrenTheirTimeWhenTheShellGoesFirst() {
+        start("00000009", "sh -c 'trap \"sleep 2; echo cleaned up; exit\" TERM; echo ready; while :; do sleep 0.1; done'; echo not reached")
+        while read("00000009", wait: 0).output.isEmpty { usleep(50_000) }
+        XCTAssertEqual(jobs.handle(JobRequest(id: 1, action: "stop", job: "00000009")).jobs.first?.reason, "stopped")
+        XCTAssertTrue(String(decoding: read("00000009").output, as: UTF8.self).hasSuffix("cleaned up\n"))
+    }
+
+    func testTheCommandEndsWithASupervisorThatIsToldTo() throws {
+        start("0000000a", "echo $PPID $$; exec sleep 60")
+        while read("0000000a", wait: 0).output.isEmpty { usleep(50_000) }
+        let pids = String(decoding: read("0000000a", wait: 0).output, as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+        XCTAssertEqual(pids.count, 2)
+        kill(pids[0], SIGTERM)
+        let job = read("0000000a").jobs.first
+        XCTAssertEqual(job?.state, JobInfo.ended); XCTAssertNotNil(job?.reason)
+        XCTAssertEqual(kill(pids[1], 0), -1)
+    }
+
     /// launchd ends the agent's process group with the agent: the supervisor and command are in others.
     func testRunsOutsideTheAgentsSessionAndIsInterruptedWithItsSupervisor() throws {
         start("00000004", "echo $PPID; sleep 60")
@@ -92,14 +110,15 @@ final class MacJobsTests: XCTestCase {
         func made(_ id: String, age: TimeInterval) throws {
             let f = tmp.appendingPathComponent(id)
             try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
-            let started = Int64(now.timeIntervalSince1970 - age)
+            let ended = Int64(now.timeIntervalSince1970 - age), started = ended - 30 * 24 * 3600
             try Data(#"{"command":"x","started":\#(started)}"#.utf8).write(to: f.appendingPathComponent("job.json"))
-            try Data(#"{"ended":\#(started),"exitCode":0}"#.utf8).write(to: f.appendingPathComponent("end.json"))
+            try Data(#"{"ended":\#(ended),"exitCode":0}"#.utf8).write(to: f.appendingPathComponent("end.json"))
         }
         try made("bbbbbbbb", age: 8 * 24 * 3600)
         for i in 0..<(Jobs.keepEnded + 3) { try made(String(format: "%08x", i), age: TimeInterval(i + 1) * 60) }
         XCTAssertEqual(jobs.prune(now: now), 0)
-        XCTAssertEqual(jobs.list().count, Jobs.keepEnded); XCTAssertEqual(jobs.list().first?.job, "00000000")
+        let left = Set(jobs.list().map(\.job))
+        XCTAssertEqual(left.count, Jobs.keepEnded); XCTAssertTrue(left.contains("00000000")); XCTAssertFalse(left.contains("bbbbbbbb"))
     }
 
     func testOutputIsCapped() throws {

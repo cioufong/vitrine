@@ -3,10 +3,13 @@
 package jobs
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -18,6 +21,8 @@ const (
 	stopGrace = 5 * time.Second
 	// pipeGrace is how long output is still read after the shell exits.
 	pipeGrace = time.Second
+	// endTries is how often, a second apart, writing the end down is tried on a full disk.
+	endTries = 600
 )
 
 // cappedFile keeps the first limit bytes and drops the rest, so the command
@@ -46,32 +51,50 @@ func (c *cappedFile) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// takeLock makes the folder's lock file, already locked: a reader that finds it
+// free knows that its supervisor is gone. It fails when there was one before.
+func takeLock(folder string) (*os.File, error) {
+	path := filepath.Join(folder, fmt.Sprintf("%s.%d", lockFile, os.Getpid()))
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(path)
+	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		err = os.Link(path, filepath.Join(folder, lockFile))
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // Supervise runs the job in folder to its end; its result is the exit code of
 // the supervisor process.
 func Supervise(folder string) int {
-	lock, err := os.OpenFile(filepath.Join(folder, lockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := takeLock(folder)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vitrine-agent: job:", err)
 		return 1
 	}
 	defer lock.Close()
-	// Somebody who looks whether the lock is taken holds it for a moment.
-	for tries := 0; syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; tries++ {
-		if tries == 100 {
-			return 1 // the job has a supervisor
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if exists(folder, endFile) {
-		return 1
-	}
+	// Room to write the end down when the command fills the disk.
+	reserve := filepath.Join(folder, reserveFile)
+	os.WriteFile(reserve, bytes.Repeat([]byte("vitrine\n"), 8<<10), 0o600)
 	end := runJob(folder)
 	end.Ended = time.Now().Unix()
-	if err := writeJSON(filepath.Join(folder, endFile), end); err != nil {
-		fmt.Fprintln(os.Stderr, "vitrine-agent: job:", err)
-		return 1
+	os.Remove(reserve)
+	for tries := 0; ; tries++ {
+		if err = writeJSON(filepath.Join(folder, endFile), end); err == nil {
+			return 0
+		}
+		if tries == endTries {
+			fmt.Fprintln(os.Stderr, "vitrine-agent: job:", err)
+			return 1
+		}
+		time.Sleep(time.Second)
 	}
-	return 0
 }
 
 func runJob(folder string) endRecord {
@@ -79,6 +102,9 @@ func runJob(folder string) endRecord {
 		why := fmt.Sprintf(format, args...)
 		return endRecord{Reason: &why}
 	}
+	// As when the guest shuts down: the command must not go on without its supervisor.
+	told := make(chan os.Signal, 1)
+	signal.Notify(told, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	var job jobRecord
 	if err := readJSON(filepath.Join(folder, jobFile), &job); err != nil {
 		return failed("could not start the command: %v", err)
@@ -90,42 +116,51 @@ func runJob(folder string) endRecord {
 	if err != nil {
 		return failed("could not start the command: %v", err)
 	}
-	defer f.Close()
+	r, w, err := os.Pipe() // one for both streams, so the order stays
+	if err != nil {
+		return failed("could not start the command: %v", err)
+	}
 	cmd := exec.Command("/bin/sh", "-c", job.Command)
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
 	}
-	out := &cappedFile{f: f, left: MaxOutput, marker: filepath.Join(folder, cutFile)}
-	cmd.Stdout, cmd.Stderr = out, out // one pipe, so the order stays
-	cmd.WaitDelay = pipeGrace
+	cmd.Stdout, cmd.Stderr = w, w
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
 		return failed("could not start the command: %v", err)
+	}
+	read := make(chan struct{})
+	go func() {
+		io.Copy(&cappedFile{f: f, left: MaxOutput, marker: filepath.Join(folder, cutFile)}, r)
+		close(read)
+	}()
+	// What the command left in the background may keep the pipe open.
+	drain := func() {
+		select {
+		case <-read:
+		case <-time.After(pipeGrace):
+		}
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	stopped := false
-	var kill <-chan time.Time
+	group := -cmd.Process.Pid
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	for {
+		why := ""
 		select {
 		case <-tick.C:
-			if !stopped && exists(folder, stopFile) {
-				stopped = true
-				syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-				kill = time.After(stopGrace)
+			if exists(folder, stopFile) {
+				why = "stopped"
 			}
-		case <-kill:
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		case <-told:
+			why = "stopped with its supervisor, as when the guest shuts down"
 		case err := <-done:
-			if stopped {
-				// What ignored the first signal and outlived the shell.
-				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-				return failed("stopped")
-			}
+			drain()
 			var exitErr *exec.ExitError
-			if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) {
+			if err != nil && !errors.As(err, &exitErr) {
 				return failed("%v", err)
 			}
 			if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
@@ -134,5 +169,27 @@ func runJob(folder string) endRecord {
 			code := cmd.ProcessState.ExitCode()
 			return endRecord{ExitCode: &code}
 		}
+		if why == "" {
+			continue
+		}
+		// All of the group has the time to end, not only the shell, which often goes first.
+		syscall.Kill(group, syscall.SIGTERM)
+		shellGone := false
+		for deadline := time.Now().Add(stopGrace); time.Now().Before(deadline); time.Sleep(poll / 5) {
+			select {
+			case <-done:
+				shellGone = true
+			default:
+			}
+			if shellGone && errors.Is(syscall.Kill(group, 0), syscall.ESRCH) {
+				break
+			}
+		}
+		syscall.Kill(group, syscall.SIGKILL)
+		if !shellGone {
+			<-done
+		}
+		drain()
+		return failed("%s", why)
 	}
 }

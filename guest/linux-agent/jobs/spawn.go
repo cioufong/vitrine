@@ -3,10 +3,12 @@
 package jobs
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // spawnSupervisor starts the supervisor so that it outlives the agent. systemd
@@ -19,8 +21,12 @@ func spawnSupervisor(folder string) error {
 	}
 	if run, err := exec.LookPath("systemd-run"); err == nil {
 		// KillMode: what the command left in the background goes on after it, as with exec.
-		cmd := exec.Command(run, "--user", "--quiet", "--collect", "--unit=vitrine-job-"+filepath.Base(folder),
-			"--property=KillMode=process", "--", exe, SuperviseCommand, folder)
+		// OOMPolicy: when the kernel ends one process of a build, the build decides what that means.
+		// A supervisor that comes up after the time is over finds the other one's lock and ends.
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, run, "--user", "--quiet", "--collect", "--unit=vitrine-job-"+filepath.Base(folder),
+			"--property=KillMode=process", "--property=OOMPolicy=continue", "--", exe, SuperviseCommand, folder)
 		if cmd.Run() == nil {
 			return nil
 		}
