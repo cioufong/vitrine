@@ -8,6 +8,27 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Offline VMs and allowed sites (2026-12-24)
+
+Ubuntu 26.04 (server image, agent 0.7.0) on macOS 27.2, once on Virtualization.framework and once on QEMU, allowed `example.com` and
+`*.ubuntu.com`. Both gave the same results.
+
+| Check | Result |
+|---|---|
+| HTTPS to `example.com`, HTTP to `ports.ubuntu.com` | PASS |
+| `github.com`, `www.example.com` (not listed), `http://1.1.1.1` | refused |
+| DNS query for `github.com` sent to 8.8.8.8 | answered by the gateway: no such name |
+| The Mac's LAN address, the router, ping to 1.1.1.1, IPv6 | not reachable |
+| Internet sockets of the VM's own processes (`lsof`) | none; only the gateway has any |
+| Gateway killed during a download | the download stops, nothing connects any more, no other gateway starts, the VM's log says so |
+| Offline | nothing reachable but the gateway's own address; DNS says no such name |
+| Offline start | agent after 14 s. Before the gateway offered a DNS server, 129 s: Ubuntu waits two minutes for one |
+| Suspend and resume while offline | PASS, still offline |
+| `exec` with exit code and stderr, `push`, `pull` | PASS, through the agent |
+| Speed | see [networking.md](networking.md#offline-and-only-allowed-sites) |
+
+Not tested: Windows and macOS guests in these modes, and a packet capture on the Mac (it needs an administrator).
+
 ## Commands that outlive the connection (2026-12-24)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/command-jobs`, debug build of `vitrinectl`, throwaway

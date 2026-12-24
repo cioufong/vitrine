@@ -261,7 +261,7 @@ func target(id stack.TransportEndpointID) netip.AddrPort {
 
 func (g *Gateway) tcp(r *tcp.ForwarderRequest) {
 	to := target(r.ID())
-	dns := g.names != nil && to.Port() == 53
+	dns := to.Port() == 53
 	if !dns && !g.allows(to.Addr()) {
 		r.Complete(true)
 		return
@@ -324,7 +324,7 @@ func join(a, b net.Conn) {
 // udp must not block: it runs in the frames' loop. False makes the stack say "port unreachable".
 func (g *Gateway) udp(r *udp.ForwarderRequest) bool {
 	to := target(r.ID())
-	dns := g.names != nil && to.Port() == 53
+	dns := to.Port() == 53
 	if !dns && !g.allows(to.Addr()) {
 		return false
 	}

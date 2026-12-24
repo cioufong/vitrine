@@ -37,7 +37,7 @@ place. Neither needs an administrator's password or macOS 26.
 - `example.com` allows that name only, `*.example.com` every name below it. A site often needs more than one
   name (for downloads, pictures, sign-in).
 - The gateway answers every DNS query, whichever server the guest asks. Names that aren't allowed "don't
-  exist", and are never sent on to a DNS server.
+  exist", and are never sent on to a DNS server. Offline, no name does.
 - Connections are made only to addresses the guest got for an allowed name in the last hour. An address
   typed in is refused.
 - The Mac itself, the networks it is on, and private addresses are never reachable, even if an allowed name points to them.
@@ -45,7 +45,8 @@ place. Neither needs an administrator's password or macOS 26.
   programs need.
 - IPv4 only, and TCP and UDP only. Only the gateway itself answers a ping.
 
-`vitrinectl exec`, file copies and `vitrinectl job` work through the guest agent, which doesn't use the network.
+`vitrinectl exec`, `push`, `pull` and `job` work through the guest agent, which doesn't use the network; `exec` then
+ends with the command's own exit code.
 What needs a connection from the Mac to the guest doesn't work: port forwards, SSH, and shared folders and
 drag and drop for Windows. A VM installed on first start (a Linux desktop, the agent) needs the internet until
 that is done, so limit it afterwards.
@@ -58,6 +59,10 @@ What it doesn't do:
   allowed by that.
 - If the Mac runs a proxy that answers DNS with stand-in addresses from 198.18.0.0/15, allowed sites
   can't be reached: those addresses count as private.
+
+Speed, from a server on the Mac itself into Ubuntu 26.04 with 2 CPUs (M-series Mac, 2026-12-24): about 3.7 Gbit/s down and
+2.1 Gbit/s up on Virtualization.framework, 1.5 Gbit/s both ways on QEMU. The gateway takes most of one CPU core at that speed and
+about 50 MB of memory.
 
 The gateway's messages are in `gateway.log` in the VM's socket folder. Its source is in `gateway/`; it uses gVisor's
 network stack.

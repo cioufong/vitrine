@@ -75,7 +75,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 虛擬機器視窗狀態列 | 由 agent 提供客體系統的 CPU、記憶體、磁碟、開機時間與 IP；網路線、剪貼板、調整顯示大小、相機、藍牙與 USB 的開關（顯示方式 ▸ 顯示狀態列（View ▸ Show Status Bar），⌘/） |
 | 在客體系統中使用 Mac 相機 | Linux 客體系統：狀態列開關開啟時，agent 會把 Mac 的相機變成 v4l2loopback 網路攝影機；macOS 客體系統：agent 的 *Vitrine Camera* 延伸功能，需搭配團隊簽署的 agent；Windows 11 客體系統：Media Foundation 虛擬相機（[docs/camera.md](docs/camera.md)） |
 | 在客體系統中使用 Mac 藍牙（實驗性） | Linux 客體系統會得到一個模擬的低功耗藍牙控制器（`hci0`），它的掃描、連線與 GATT 流量都經由 Mac 的藍牙進行（[docs/bluetooth.md](docs/bluetooth.md)） |
-| 網路 | NAT、僅限主機、具名的虛擬機器互連網路、橋接（root 輔助程式）、TCP/UDP 連接埠轉送——[docs/networking.md](docs/networking.md) |
+| 網路 | NAT、僅限主機、具名的虛擬機器互連網路、橋接（root 輔助程式）、TCP/UDP 連接埠轉送；透過虛擬機器專屬閘道達成離線或只允許指定網站——[docs/networking.md](docs/networking.md) |
 | 磁碟格式 | ASIF（macOS 26 以上）或稀疏 raw |
 | CLI | `vitrinectl` |
 
@@ -222,6 +222,7 @@ vitrinectl set deb --disposable on                        # 丟棄每次執行�
 vitrinectl port add deb 2222:22                           # 把主機 127.0.0.1:2222 轉送到客體系統的 SSH
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # 虛擬機器互連網路
 vitrinectl set deb --network bridged:en0                  # 在區域網路上擁有自己的位址（docs/networking.md）
+vitrinectl set deb --network allow:example.com,*.example.org   # 只有這些網站；或 offline
 vitrinectl push deb ./notes /home/me/notes                # 複製進去（pull 則是複製出來）
 vitrinectl console deb                                    # 序列主控台；Ctrl-] 中斷連接
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 備份已關機的虛擬機器；會詢問密碼
@@ -354,7 +355,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
   試過每台虛擬機器一個加密的 APFS 容器，但 Mac 磁碟寫滿時可能整個毀損，因此放棄（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客體系統：接收拖放到虛擬機器視窗的檔案（macOS 與 Windows 客體系統已支援）。
 - AI agent（MCP）：透過無障礙樹（Linux 的 AT-SPI、Windows 的 UI Automation）
-  讀取客體系統畫面上的控制項；在 Windows 客體系統中支援斷線後仍繼續執行的指令；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
+  讀取客體系統畫面上的控制項；在 Windows 客體系統中支援斷線後仍繼續執行的指令；用完即丟的沙盒虛擬機器。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。

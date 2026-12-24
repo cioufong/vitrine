@@ -64,7 +64,8 @@ VMs
   disk add <name> <image> [--ro]         Attach a converted copy of a disk image (VM shut down)
   delete <name>                          Delete a stopped VM
   ip <name> [--ssh]                      Guest IP address (NAT); --ssh: "127.0.0.1 <port>" of a running QEMU user-net guest's SSH forward
-  exec <name> [--] <command…>            Run a command in the guest over SSH
+  exec <name> [--] <command…>            Run a command in the guest over SSH (through the guest
+                                         agent when the VM is offline or limited to allowed sites)
   job start <name> [--] <command…>       Run a command that goes on when the connection ends; prints its ID
   job read <name> <id> [--from BYTE] [--wait SECONDS]
                                          Its output (the end of it without --from) and state; --wait: until it ends, at most 50 s
@@ -1074,17 +1075,28 @@ do {
         let local = URL(fileURLWithPath: (args.arg(1, "local-path") as NSString).expandingTildeInPath).standardizedFileURL
         let remote = args.arg(2, "guest-path")
         guard FileManager.default.fileExists(atPath: local.path) else { die("\(local.path) not found") }
+        if try AgentRoute.applies(to: b) {
+            let note = try AgentRoute.push(local, to: remote, in: b)
+            print("copied \(local.lastPathComponent) to \(b.name):\(remote)\(note)")
+            break
+        }
         runAsync { try await AgentInstaller.push(in: b, local: local, remote: remote); print("copied \(local.lastPathComponent) to \(b.name):\(remote)") }
 
     case "pull":
         let b = try VMLibrary.find(args.arg(0, "name"))
         let remote = args.arg(1, "guest-path")
         let local = URL(fileURLWithPath: (args.arg(2, "local-path") as NSString).expandingTildeInPath).standardizedFileURL
+        if try AgentRoute.applies(to: b) {
+            let note = try AgentRoute.pull(remote, to: local, in: b)
+            print("copied \(b.name):\(remote) to \(local.path)\(note)")
+            break
+        }
         runAsync { try await AgentInstaller.pull(in: b, remote: remote, local: local); print("copied \(b.name):\(remote) to \(local.path)") }
 
     case "exec":
         let request = try ExecRequest(argv.dropFirst(2))
         let b = try VMLibrary.find(request.vm)
+        if try AgentRoute.applies(to: b) { exit(try AgentRoute.exec(request.command, in: b)) }
         runAsync { print(try await AgentInstaller.run(in: b, command: request.command), terminator: "") }
 
     case "job":

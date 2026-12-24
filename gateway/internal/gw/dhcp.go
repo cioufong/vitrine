@@ -18,7 +18,8 @@ const (
 var dhcpMagic = []byte{99, 130, 83, 99}
 
 // dhcpReply answers one DHCP message (a UDP payload) from the guest, or returns nil. The guest is always
-// offered guestIP. A router and a DNS server are named only if there is a way out.
+// offered guestIP. A router is named only if there is a way out. A DNS server always is, though offline it knows
+// no name: Ubuntu waits two minutes at every start for a network that has one.
 func dhcpReply(q []byte, mac [6]byte, wayOut bool) []byte {
 	if len(q) < 240 || q[0] != 1 || q[1] != 1 || q[2] != 6 || !bytes.Equal(q[28:34], mac[:]) || !bytes.Equal(q[236:240], dhcpMagic) {
 		return nil
@@ -84,8 +85,8 @@ func dhcpReply(q []byte, mac [6]byte, wayOut bool) []byte {
 		option(1, 255, 255, 255, 0)
 		if wayOut {
 			option(3, gw[:]...)
-			option(6, gw[:]...)
 		}
+		option(6, gw[:]...)
 	}
 	r = append(r, 255)
 	for len(r) < 300 {

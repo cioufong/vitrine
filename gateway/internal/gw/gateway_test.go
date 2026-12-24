@@ -373,11 +373,16 @@ func TestTypedAddressesAreRefused(t *testing.T) {
 
 func TestOffline(t *testing.T) {
 	g := boot(t, Config{Route: "offline"})
-	for _, to := range []string{"93.184.216.34:443", "8.8.8.8:53", "10.88.0.1:53", "10.88.0.1:22"} {
+	for _, to := range []string{"93.184.216.34:443", "8.8.8.8:123", "10.88.0.1:22"} {
 		g.refused(to)
 	}
-	if asked, _ := g.net.seen(); asked != "" {
-		t.Fatal(asked)
+	for _, server := range []string{"10.88.0.1:53", "8.8.8.8:53"} {
+		if code, a := g.ask(server, "example.com", dnsmessage.TypeA); code != dnsmessage.RCodeNameError || a != nil {
+			t.Fatal(server, code, a)
+		}
+	}
+	if asked, dialed := g.net.seen(); asked != "" || dialed != "" {
+		t.Fatal(asked, dialed)
 	}
 }
 
@@ -437,7 +442,7 @@ func TestDHCP(t *testing.T) {
 		t.Fatal("no router or DNS server")
 	}
 	r = dhcpReply(dhcp(dhcpRequest, 50, 4, 10, 88, 0, 2, 54, 4, 10, 88, 0, 1), guestMAC, false)
-	if r[242] != dhcpAck || has(r, "\x03\x04\x0a\x58") || has(r, "\x06\x04\x0a\x58") {
+	if r[242] != dhcpAck || has(r, "\x03\x04\x0a\x58") || !has(r, "\x06\x04\x0a\x58\x00\x01") {
 		t.Fatal("offline, but with a way out:", r)
 	}
 	if r = dhcpReply(dhcp(dhcpRequest, 50, 4, 192, 168, 64, 5), guestMAC, true); r[242] != dhcpNak {

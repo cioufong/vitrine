@@ -92,7 +92,8 @@ no SSH server for them. That needs the VM running in Vitrine or `vitrinectl run`
 socket the server talks to), a user logged in to the guest (the agent runs in their session; in Linux guests it runs from the start) and an
 agent new enough to offer it. Otherwise they use the guest's SSH account, as before. Each result says
 which was used (`via agent` or `via SSH`). Once the agent has been asked, a failure is reported as
-is and not retried over SSH, so a command never runs twice.
+is and not retried over SSH, so a command never runs twice. A VM that is offline or limited to allowed sites
+([networking.md](networking.md)) has no SSH from the Mac: there only the agent works.
 
 This is on for every VM; there is no setting to turn it off. What it means:
 
