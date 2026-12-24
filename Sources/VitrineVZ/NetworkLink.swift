@@ -92,7 +92,8 @@ final class NetworkLink: @unchecked Sendable {
             return link
         case .gateway:
             guard let settings = config.network.gateway else { throw VitrineError.invalidConfig("choose where \(config.name) may connect") }
-            let start = try GatewayProcess.Settings(settings, mac: config.network.macAddress, secret: GatewaySecrets.secret(for: config))
+            var start = try GatewayProcess.Settings(settings, mac: config.network.macAddress, secret: GatewaySecrets.secret(for: config))
+            start.granted = GatewayMemory.load(for: config, in: bundle)
             let link = NetworkLink(summary: settings.summary)
             try FileManager.default.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
             let (gateway, vmEnd) = try GatewayProcess.start(

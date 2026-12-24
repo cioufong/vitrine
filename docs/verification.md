@@ -51,7 +51,7 @@ Debug build of `vitrinectl` at 0.5.0; for the VPN and proxy rows it kept its sec
 | Check | Result |
 |---|---|
 | Only `example.com` allowed | PASS: it opens; `github.com`, `www.example.com`, `http://1.1.1.1`, the Mac's LAN address, the router, 10.0.2.2 and 10.0.2.4 don't; a DNS query to 8.8.8.8 gets "no such name" |
-| Suspended and resumed with allowed sites | **FAIL**: the allowed site is refused until Windows forgets its address (up to a minute) or `ipconfig /flushdns`. The new gateway doesn't know what the old one had answered |
+| Suspended and resumed with allowed sites | PASS after a fix. Before it, the allowed site was refused until Windows forgot its address (up to a minute): the new gateway didn't know what the old one had answered |
 | Gateway killed | nothing connects any more, no other gateway starts, the VM's log says so |
 | Offline | nothing reachable |
 | WireGuard | PASS: sites, DNS and UDP; the Mac's and the VPN's private addresses are refused; no socket but WireGuard's. Server stopped: no connection. Server frozen and continued: online again by itself. Suspend and resume: PASS |
@@ -60,8 +60,11 @@ Debug build of `vitrinectl` at 0.5.0; for the VPN and proxy rows it kept its sec
 | Isolated, on the shared network | PASS: no shared folder (`Z:` is there without isolation) and nothing on 10.0.2.4; `drop` and `usb attach` refused; a folder shared while it runs isn't seen. Services on the Mac's 127.0.0.1 answer at 10.0.2.2, as documented |
 | Sandbox through `vitrinectl mcp`, one site, disposable | PASS: that site only, no share, a file is gone after a restart, `delete_sandbox` refuses the original. Agent after about 40 s, once more than 70 s |
 | `exec` with exit code and stderr, `push` and `pull` of a folder with Chinese names | PASS |
-| `exec`: Chinese output of Windows' own commands | **FAIL**: unreadable. They write in the system's code page (950), which is taken for UTF-8 |
+| `exec`: Chinese output of Windows' own commands | PASS after a fix, through agent 0.7.1 and over SSH. Before it, their text in the system's code page (950) was taken for UTF-8 |
 | `read-screen` | reads the desktop and taskbar, with a few characters wrong |
+
+The fix of the first was also tried with Ubuntu 26.04 on Virtualization.framework, suspended and resumed again and again with one allowed site. That showed another fault,
+also fixed: a guest that connected before it asked for a name got no answer from the new gateway, which concerned VPNs and proxies too.
 
 Windows shows such a VM as without internet when only some sites are allowed, because its own test site isn't. Once, on the first start after the change from allowed sites back to the
 shared network, SSH took about three minutes to answer; two later starts took 13 and 18 s, and the cause wasn't found.

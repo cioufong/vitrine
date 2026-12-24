@@ -460,11 +460,11 @@ func TestGrantsEnd(t *testing.T) {
 	first := netip.MustParseAddr("8.0.0.0")
 	a := first
 	for range maxGrants {
-		g.add(a)
+		g.add(a, grantTime)
 		now = now.Add(time.Millisecond)
 		a = a.Next()
 	}
-	g.add(a)
+	g.add(a, grantTime)
 	if g.has(first) || !g.has(first.Next()) || !g.has(a) || len(g.until) != maxGrants {
 		t.Fatal("the oldest should have gone, and only it")
 	}
@@ -638,4 +638,66 @@ func FuzzReceive(f *testing.F) {
 		q := append(make([]byte, 0, 240+len(rest)), dhcp(dhcpDiscover)[:240]...)
 		dhcpReply(append(q, rest...), guestMAC, true)
 	})
+}
+
+// A guest that was suspended still knows the addresses it was told, and its new gateway must too.
+func TestGrantsOutliveASuspend(t *testing.T) {
+	c := Config{Route: "allowlist", Allow: []string{"example.com"}}
+	g := boot(t, c)
+	if code, a := g.ask("10.88.0.1:53", "example.com", dnsmessage.TypeA); code != 0 || len(a) != 1 {
+		t.Fatal(code, a)
+	}
+	c.Granted = append(g.g.Granted(), netip.MustParseAddr("192.168.1.1"))
+	if len(c.Granted) != 2 {
+		t.Fatal(c.Granted)
+	}
+	g = boot(t, c)
+	g.refused("1.1.1.1:443")
+	g.refused("192.168.1.1:443") // whatever the list says
+	conn, err := g.dial(c.Granted[0].String() + ":443")
+	if err != nil {
+		t.Fatal("the address it was told is refused:", err)
+	}
+	echoes(t, conn, 1000)
+	g.g.grants.mu.Lock()
+	g.g.grants.now = func() time.Time { return time.Now().Add(resumedGrantTime) }
+	g.g.grants.mu.Unlock()
+	if conn, err := g.dial(c.Granted[0].String() + ":443"); err == nil {
+		conn.Close()
+		t.Error("still granted")
+	}
+}
+
+// A resumed guest knows the gateway already and may connect before it asks for anything. The answer must come at
+// once: Linux doesn't tell its hardware address to a gateway that asks for it in the name of a site.
+func TestFirstFrameOfAResumedGuestIsAnswered(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := wire{make(chan []byte, 16), make(chan []byte, 16)}
+	g, err := New(ctx, Config{MAC: testMAC, Route: "offline"}, w, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go g.Run()
+
+	f := make([]byte, 14+20+20)
+	copy(f, gatewayMAC[:])
+	copy(f[6:], guestMAC[:])
+	f[12] = 0x08
+	from, to := tcpip.AddrFrom4(guestIP.As4()), tcpip.AddrFrom4([4]byte{1, 1, 1, 1})
+	ip := header.IPv4(f[14:])
+	ip.Encode(&header.IPv4Fields{TotalLength: 40, TTL: 64, Protocol: uint8(header.TCPProtocolNumber), SrcAddr: from, DstAddr: to})
+	ip.SetChecksum(^ip.CalculateChecksum())
+	syn := header.TCP(f[34:])
+	syn.Encode(&header.TCPFields{SrcPort: 50000, DstPort: 443, SeqNum: 1, DataOffset: 20, Flags: header.TCPFlagSyn, WindowSize: 65535})
+	syn.SetChecksum(^syn.CalculateChecksum(header.PseudoHeaderChecksum(header.TCPProtocolNumber, from, to, 20)))
+	w.in <- f
+	select {
+	case a := <-w.out:
+		if [6]byte(a[:6]) != guestMAC || a[12] != 0x08 || a[13] != 0 {
+			t.Fatalf("not an answer: % x", a)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no answer")
+	}
 }

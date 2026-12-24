@@ -28,3 +28,5 @@ func (t *processTree) start(cmd *exec.Cmd) error {
 func (t *processTree) kill() { syscall.Kill(-t.pgid, syscall.SIGKILL) }
 
 func (t *processTree) close() {}
+
+func text(b []byte, _ bool) []byte { return b }

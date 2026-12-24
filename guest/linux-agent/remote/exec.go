@@ -94,8 +94,8 @@ func Exec(ctx context.Context, req protocol.ExecRequest) protocol.ExecResult {
 	}
 	tree.close()
 
-	res.Stdout, res.StdoutTruncated = stdout.bytes(), stdout.truncated
-	res.Stderr, res.StderrTruncated = stderr.bytes(), stderr.truncated
+	res.Stdout, res.StdoutTruncated = text(stdout.bytes(), stdout.truncated), stdout.truncated
+	res.Stderr, res.StderrTruncated = text(stderr.bytes(), stderr.truncated), stderr.truncated
 	switch {
 	case ctx.Err() != nil:
 		msg := "cancelled"

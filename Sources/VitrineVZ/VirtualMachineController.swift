@@ -398,6 +398,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             try? FileManager.default.removeItem(at: bundle.savedStateURL)
             try? FileManager.default.removeItem(at: bundle.savedStateUSBMarkerURL)
             try? FileManager.default.removeItem(at: bundle.savedStateSpiceMarkerURL)
+            try? FileManager.default.removeItem(at: bundle.suspendedGatewayURL)
             log.write("resumed from saved state")
         } catch let stopped as StoppedWhileStarting {
             throw stopped
@@ -531,6 +532,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 throw error
             }
             do {
+                await rememberGateway()
                 try await q.suspend()
                 // Forced off meanwhile: `forceStop` has ended the run, and another may have begun.
                 guard qemu === q else { return }
@@ -575,6 +577,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 guard self.vz === vz else { throw VitrineError.backend("\(bundle.name) was forced off while it was being suspended") }
             }
             if vm.state == .running { try await vm.pause() }
+            await rememberGateway()
             try checkCurrent()
             try await vm.saveMachineStateTo(url: bundle.savedStateURL)
             try checkCurrent()
@@ -619,6 +622,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             lastError = "Suspend failed: \(error.localizedDescription)"
             throw error
         }
+    }
+
+    /// Keeps what the VM's gateway knows for the one that takes its place when the VM is resumed.
+    private func rememberGateway() async {
+        let gateway = networkLink?.gateway, config = config, bundle = bundle
+        await Task.detached { GatewayMemory.save(gateway?.granted(), for: config, in: bundle) }.value
     }
 
     /// Deletes what a suspend has written that failed after its run was forced off, unless there has been

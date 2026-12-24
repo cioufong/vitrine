@@ -16,6 +16,8 @@ final class GatewayProcess: @unchecked Sendable {
         let mac: String
         let route: VMConfig.NetworkConfig.Gateway.Route
         let allow: [String]?
+        /// What `granted()` of the gateway before a suspend returned.
+        var granted: [String]?
         var wireguard: WireGuard?
         var socks5: SOCKS5?
 
@@ -154,6 +156,25 @@ final class GatewayProcess: @unchecked Sendable {
         }
         let text = String(decoding: answer.dropLast(), as: UTF8.self)
         guard text == "ready" else { throw VitrineError.backend("the VM's network gateway: \(text)") }
+    }
+
+    /// The addresses the guest was told for allowed sites; nil if the gateway doesn't answer. Waits up to 2 seconds.
+    func granted() -> [String]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !ended, !stopped else { return nil }
+        var limit = timeval(tv_sec: 2, tv_usec: 0)
+        setsockopt(control, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        let ask = Array("granted\n".utf8)
+        guard send(control, ask, ask.count, 0) == ask.count else { return nil }
+        var answer = Data(), chunk = [UInt8](repeating: 0, count: 4096)
+        while answer.last != UInt8(ascii: "\n"), answer.count < 1 << 20 {
+            let n = read(control, &chunk, chunk.count)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { return nil }
+            answer.append(contentsOf: chunk[..<n])
+        }
+        return try? JSONDecoder().decode([String].self, from: answer)
     }
 
     /// Calls `body` once if the gateway ends by itself, also if it already has.

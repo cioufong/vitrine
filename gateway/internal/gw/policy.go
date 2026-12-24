@@ -128,10 +128,12 @@ type grants struct {
 
 const (
 	grantTime = time.Hour // programs keep an address longer than its TTL
-	maxGrants = 4096
+	// After a suspend, however long: enough for what the guest remembers to run out, not for the address to be another's.
+	resumedGrantTime = 10 * time.Minute
+	maxGrants        = 4096
 )
 
-func (g *grants) add(a netip.Addr) {
+func (g *grants) add(a netip.Addr, d time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -144,8 +146,23 @@ func (g *grants) add(a netip.Addr) {
 		}
 		delete(g.until, first)
 	}
-	g.until[a] = now.Add(grantTime)
+	g.until[a] = now.Add(d)
 }
+
+func (g *grants) list() []netip.Addr {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]netip.Addr, 0, len(g.until))
+	for a, t := range g.until {
+		if g.now().Before(t) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Granted are the addresses the guest may use now because it was told them for allowed names.
+func (g *Gateway) Granted() []netip.Addr { return g.grants.list() }
 
 func (g *grants) has(a netip.Addr) bool {
 	g.mu.Lock()

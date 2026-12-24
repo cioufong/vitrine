@@ -2,7 +2,8 @@
 // its own. Vitrine starts one for each such VM.
 //
 // Standard input is a socket: Vitrine sends the settings on it as one line of JSON, and gets one line back,
-// "ready" or "error: …". The gateway ends when it closes. Standard output is a datagram socket, one
+// "ready" or "error: …". From then on it answers the line "granted" with the addresses the guest was told for
+// allowed names, as a JSON list, for the gateway after a suspend. The gateway ends when it closes. Standard output is a datagram socket, one
 // Ethernet frame for each datagram. Messages for people go to standard error.
 package main
 
@@ -26,7 +27,7 @@ import (
 func main() {
 	debug.SetMemoryLimit(384 << 20) // collect garbage sooner rather than grow; what is in use is limited in gw
 	control := os.Stdin
-	in := bufio.NewReader(io.LimitReader(control, 1<<20))
+	in := bufio.NewReader(control)
 	line, err := in.ReadBytes('\n')
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vitrine-gateway: no settings; Vitrine starts this program")
@@ -42,7 +43,15 @@ func main() {
 		os.Exit(1)
 	}
 	go func() {
-		io.Copy(io.Discard, control) // until Vitrine closes it, or ends
+		for { // until Vitrine closes it, or ends
+			line, err := in.ReadString('\n')
+			if err != nil {
+				break
+			}
+			if line == "granted\n" {
+				json.NewEncoder(control).Encode(g.Granted())
+			}
+		}
 		cancel()
 		os.Exit(0)
 	}()

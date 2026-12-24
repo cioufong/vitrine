@@ -68,6 +68,18 @@ final class GatewayProcessTests: XCTestCase {
         }
     }
 
+    func testGrantedAddressesGoToTheNextGateway() throws {
+        var settings = GatewayProcess.Settings(mac: mac, route: .allowlist, allow: ["example.com"])
+        for granted in [nil, ["93.184.216.34"]] {
+            settings.granted = granted
+            let (gateway, fd) = try GatewayProcess.start(settings, log: log)
+            defer { close(fd) }
+            for _ in 0..<2 { XCTAssertEqual(gateway.granted(), granted ?? []) }
+            gateway.stop()
+            XCTAssertNil(gateway.granted())
+        }
+    }
+
     func testAnEndByItselfIsTold() throws {
         let (gateway, fd) = try GatewayProcess.start(.init(mac: mac, route: .offline, allow: nil), log: log)
         defer { close(fd); gateway.stop() }

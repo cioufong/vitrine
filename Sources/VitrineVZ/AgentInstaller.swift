@@ -53,6 +53,8 @@ public enum AgentInstaller {
         /// different machine answering on a recycled IP is refused instead of receiving the password.
         public var knownHosts: URL? = nil
         public var hostKeyAlias: String? = nil
+        /// Windows' own commands write in the system's code page.
+        var isWindows = false
 
         /// A username ssh can't read as an option or a different destination: ASCII letters,
         /// digits, '_', '.', '-', not starting with '-'.
@@ -92,7 +94,7 @@ public enum AgentInstaller {
         // the guest has its own address like a VZ guest.
         if config.effectiveBackend == .qemu, let port = QEMUMachine.sshPort(for: bundle) {
             return Target(host: "127.0.0.1", port: port, username: account.username, password: password,
-                          knownHosts: knownHosts, hostKeyAlias: alias)
+                          knownHosts: knownHosts, hostKeyAlias: alias, isWindows: config.guestOS == .windows)
         }
         guard config.network.mode != .gateway else {
             throw VitrineError.unsupported("SSH from the Mac doesn't reach a VM that is offline or limited to allowed sites; it works through the guest agent, once that is installed")
@@ -101,7 +103,7 @@ public enum AgentInstaller {
             throw VitrineError.backend("guest has no IP address bound to its MAC or agent yet — wait for it to finish booting")
         }
         guard Target.isSafeHost(ip) else { throw VitrineError.backend("unusable guest address \(ip.debugDescription)") }
-        return Target(host: ip, username: account.username, password: password, knownHosts: knownHosts, hostKeyAlias: alias)
+        return Target(host: ip, username: account.username, password: password, knownHosts: knownHosts, hostKeyAlias: alias, isWindows: config.guestOS == .windows)
     }
 
     static let installScript = #"""
@@ -625,9 +627,19 @@ public enum AgentInstaller {
             }
             collected.append(chunk)
         }
-        let output = String(decoding: collected, as: UTF8.self)
         ssh.waitUntilExit()
+        let output = GuestText.decode(collected) { t.isWindows ? codePage(of: t) : nil }
         return (ssh.terminationStatus, output)
+    }
+
+    /// The code page a Windows guest's console programs write in, such as 950.
+    private static func codePage(of t: Target) -> UInt32? {
+        var plain = t
+        plain.isWindows = false // the answer is ASCII
+        let query = #"reg query HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage /v OEMCP"#
+        guard let (status, output) = try? sshStatus(plain, tool: "/usr/bin/ssh", runArguments(plain, command: query), stdin: nil, timeout: 15),
+              status == 0 else { return nil }
+        return output.split(whereSeparator: \.isWhitespace).last.flatMap { UInt32($0) }
     }
 
     public enum SSHError: LocalizedError {
