@@ -429,7 +429,9 @@ final class BackupRestoreTests: XCTestCase {
         let tunnel = VMConfig.NetworkConfig.Gateway(wireguard: .init(
             address: "10.9.0.2", dns: ["10.9.0.1"], publicKey: Data(repeating: 7, count: 32).base64EncodedString(), endpoint: "vpn.example.com:1"))
         try pack(linux { $0.network.mode = .gateway; $0.network.gateway = tunnel; $0.features.timeZone = "Asia/Tokyo" })
-        let tunneled = try restore().bundle.loadConfig()
+        let second = try restore()
+        let tunneled = try second.bundle.loadConfig()
+        try fm.removeItem(at: second.bundle.url)
         XCTAssertEqual(tunneled.network.gateway, tunnel)
         XCTAssertEqual(tunneled.features.timeZone, "Asia/Tokyo")
 
