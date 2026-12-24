@@ -46,6 +46,7 @@ private struct VMWindowContent: View {
                     VMDisplayView(virtualMachine: vm,
                                   autoResize: controller.config.display.autoResize && !model.coherenceActive.contains(bundle.url.path),
                                   swapCommandOption: controller.config.features.swapCommandOption,
+                                  acceptsDrops: !controller.config.features.isolated,
                                   onDrop: { urls in controller.dropFiles(urls) })
                     if controller.state == .paused { PausedOverlay { model.togglePause(bundle) } }
                 } else {
@@ -190,6 +191,7 @@ struct VMDisplayView: NSViewRepresentable {
     let virtualMachine: VZVirtualMachine
     let autoResize: Bool
     var swapCommandOption = false
+    var acceptsDrops = true
     var onDrop: ([URL]) -> Void = { _ in }
 
     func makeNSView(context: Context) -> FileDropContainer<GuestDisplayView> {
@@ -199,6 +201,7 @@ struct VMDisplayView: NSViewRepresentable {
         v.automaticallyReconfiguresDisplay = autoResize
         v.virtualMachine = virtualMachine
         let container = FileDropContainer(content: v, onDrop: onDrop)
+        container.acceptsDrops = acceptsDrops
         DispatchQueue.main.async { v.window?.makeFirstResponder(v) }
         if ProcessInfo.processInfo.environment["VITRINE_DEBUG_LAYERS"] == "1" {
             Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
@@ -213,6 +216,7 @@ struct VMDisplayView: NSViewRepresentable {
         v.swapCommandOption = swapCommandOption
         if v.virtualMachine !== virtualMachine { v.virtualMachine = virtualMachine }
         v.automaticallyReconfiguresDisplay = autoResize
+        c.acceptsDrops = acceptsDrops
         c.onDrop = onDrop
     }
 }
@@ -220,6 +224,7 @@ struct VMDisplayView: NSViewRepresentable {
 /// Hosts a display view and accepts files dragged from Finder (drag and drop).
 final class FileDropContainer<Content: NSView>: NSView {
     let content: Content
+    var acceptsDrops = true
     var onDrop: ([URL]) -> Void
     private let highlight = CALayer()
 
@@ -247,7 +252,7 @@ final class FileDropContainer<Content: NSView>: NSView {
         info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !urls(sender).isEmpty else { return [] }
+        guard acceptsDrops, !urls(sender).isEmpty else { return [] }
         highlight.borderWidth = 4
         return .copy
     }

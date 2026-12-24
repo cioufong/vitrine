@@ -23,6 +23,7 @@ enum AgentProbe {
         guard config.effectiveBackend == .qemu else {
             throw VitrineError.unsupported("agent probe requires a QEMU guest; use Vitrine.app to check a Virtualization.framework guest")
         }
+        if config.features.isolated { throw VMConfig.isolated(bundle.name, "the probe tests the clipboard and seamless mode") }
         if let editorTitle, editorTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw VitrineError.invalidConfig("--editor needs a non-empty window title for a disposable editor document")
         }

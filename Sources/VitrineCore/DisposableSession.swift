@@ -73,10 +73,8 @@ public struct DisposableSession {
             return false
         }
         if marker.restored != true {
-            // Isolation switched on after a crashed run holds for the next one, which the baseline knows nothing of.
-            let isolated = (try? bundle.loadConfig())?.features.isolated == true
-            try store.restore(marker.snapshot)
-            if isolated { try bundle.updateConfig { $0.features.isolated = true } }
+            // Not the guest but the user changed what the VM may reach, perhaps after a run that crashed: that stays.
+            try store.restore(marker.snapshot, access: .asNowAfterRun)
             // Recovery must not need the snapshot once cleanup starts deleting it.
             marker.restored = true
             try JSONEncoder().encode(marker).write(to: markerURL, options: .atomic)

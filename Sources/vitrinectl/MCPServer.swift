@@ -606,16 +606,11 @@ enum MCPServer {
             return [text("created snapshot \(s.name) (\(s.id.uuidString.prefix(8)))\(s.includesMemory ? " with memory state" : "")")]
         },
         Tool(name: "restore_snapshot", title: "Restore snapshot",
-             description: "Rolls the VM back to a snapshot (by name or id); everything changed since is lost. The VM must be shut down. Refused if the snapshot's settings would give the VM more access to the Mac or the network than it has now.",
+             description: "Rolls the VM back to a snapshot (by name or id); everything changed since is lost. The VM must be shut down. Its network, isolation and sharing with the Mac stay as they are now.",
              properties: ["name": vmName, "snapshot": ["type": "string"]], required: ["name", "snapshot"], destructive: true) { a in
-            let b = try a.vm()
-            let store = SnapshotStore(bundle: b)
+            let store = SnapshotStore(bundle: try a.vm())
             let s = try store.resolve(try a.string("snapshot"))
-            let opens = try store.config(of: s.id).opens(comparedTo: try b.loadConfig())
-            guard opens.isEmpty else {
-                throw VitrineError.invalidConfig("the settings in \(s.name) would give \(b.name) more access than it has now (\(opens.joined(separator: ", "))); only the user can restore it: vitrinectl snapshot restore, or in the app")
-            }
-            try store.restore(s.id)
+            try store.restore(s.id, access: .asNow)
             return [text("restored \(s.name)")]
         },
         Tool(name: "delete_snapshot", title: "Delete snapshot",

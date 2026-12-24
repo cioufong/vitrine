@@ -5865,24 +5865,24 @@
         }
       }
     },
-    "Each run starts from the state the VM had when it was last started in this mode. Disks, settings and firmware variables revert; shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.": {
+    "Each run starts from the state the VM had when it was last started in this mode. Disks, other settings and firmware variables revert; its network and what it shares with the Mac stay as you set them. Shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "毎回、このモードで最後に起動したときの仮想マシンの状態から開始します。ディスク、設定、ファームウェア変数は元に戻りますが、Mac 上の共有フォルダには影響しません。使い捨ての仮想マシンはサスペンドせずにシステム終了します。"
+            "value": "毎回、このモードで最後に起動したときの仮想マシンの状態から開始します。ディスク、その他の設定、ファームウェア変数は元に戻り、ネットワークと Mac との共有は設定したとおりに残ります。Mac 上の共有フォルダには影響しません。使い捨ての仮想マシンはサスペンドせずにシステム終了します。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每次运行都会从虚拟机上次以此模式启动时的状态开始。磁盘、设置和固件变量都会还原；Mac 上的共享文件夹不受影响。一次性虚拟机会关机而不是挂起。"
+            "value": "每次运行都会从虚拟机上次以此模式启动时的状态开始。磁盘、其他设置和固件变量都会还原；网络以及与 Mac 的共享保持你的设置。Mac 上的共享文件夹不受影响。一次性虚拟机会关机而不是挂起。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "每次執行都會從虛擬機器上次以此模式啟動時的狀態開始。磁碟、設定與韌體變數都會還原；Mac 上的共享資料夾不受影響。用後即棄的虛擬機器會直接關機而非休眠。"
+            "value": "每次執行都會從虛擬機器上次以此模式啟動時的狀態開始。磁碟、其他設定與韌體變數都會還原；網路以及與 Mac 的共享維持你的設定。Mac 上的共享資料夾不受影響。用後即棄的虛擬機器會直接關機而非休眠。"
           }
         }
       }
@@ -15127,7 +15127,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此虛擬機已隔離"
+            "value": "此虛擬機器已隔離"
           }
         }
       }
@@ -15149,7 +15149,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無縫模式會讓它的視窗與 Mac 的視窗混在一起。虛擬機關機時，可在設定中關閉隔離。"
+            "value": "無縫模式會讓它的視窗與 Mac 的視窗混在一起。虛擬機器關機時，可在組態中關閉隔離。"
           }
         }
       }
@@ -15237,7 +15237,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "將此虛擬機與 Mac 隔離"
+            "value": "將此虛擬機器與 Mac 隔離"
           }
         }
       }
@@ -15259,7 +15259,29 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "不共享任何內容：無論各項如何設定，剪貼板、共享資料夾、拖放檔案、USB 裝置、相機、麥克風、藍牙和無縫模式都不可用。虛擬機關機時才能更改。網路需另外設定：請在「網路」中選擇離線或只允許的網站。"
+            "value": "不共享任何內容：無論各項如何設定，剪貼板、共享資料夾、拖放檔案、USB 裝置、相機、麥克風、藍牙和無縫模式都不可用。虛擬機器關機時才能更改。網路需另外設定：請在「網路」中選擇離線或只允許的網站。"
+          }
+        }
+      }
+    },
+    "This VM is isolated: it gets no USB devices.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このVMは隔離されているため、USBデバイスは接続できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虚拟机已隔离，无法连接 USB 设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虛擬機器已隔離，無法連接 USB 裝置。"
           }
         }
       }

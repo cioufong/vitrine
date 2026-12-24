@@ -42,12 +42,17 @@ final class ConfigWriteTests: XCTestCase {
     func testIsolationOnlyChangesWhileShutDown() async throws {
         let bundle = try makeBundle()
         let controller = try VirtualMachineController(bundle: bundle)
-        try controller.updateConfig { $0.features.isolated = true }
+        XCTAssertThrowsError(try controller.updateConfig { $0.features.isolated = true }, "not without the lock")
+        try controller.setIsolated(true)
+        XCTAssertTrue(controller.config.features.isolated)
+        try bundle.acquireRunLock()
+        XCTAssertThrowsError(try controller.setIsolated(false), "it runs")
+        bundle.releaseRunLock()
         XCTAssertThrowsError(try controller.setClipboardSharing(true))
         XCTAssertThrowsError(try controller.sendFiles([root]))
         XCTAssertFalse(controller.acceptsFileDrops)
         try Data().write(to: bundle.savedStateURL)
-        XCTAssertThrowsError(try controller.updateConfig { $0.features.isolated = false })
+        XCTAssertThrowsError(try controller.setIsolated(false))
         try controller.updateConfig { $0.notes = "still editable" }
         XCTAssertTrue(try bundle.loadConfig().features.isolated)
     }

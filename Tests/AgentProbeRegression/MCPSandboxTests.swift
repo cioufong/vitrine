@@ -64,12 +64,10 @@ final class MCPSandboxTests: XCTestCase {
         let vm = try VMLibrary.findByName("base")
         try call("create_snapshot", ["name": "base", "snapshot": "open"])
         try vm.updateConfig { $0.features.isolated = true }
-        XCTAssertThrowsError(try call("restore_snapshot", ["name": "base", "snapshot": "open"]))
-        XCTAssertTrue(try config("base").features.isolated)
-        try call("create_snapshot", ["name": "base", "snapshot": "closed"])
-        try call("restore_snapshot", ["name": "base", "snapshot": "closed"])
-        try vm.updateConfig { $0.features.isolated = false }
+        try vm.updateConfig { $0.shares = [] }
         try call("restore_snapshot", ["name": "base", "snapshot": "open"])
+        XCTAssertTrue(try config("base").features.isolated)
+        XCTAssertEqual(try config("base").shares, [])
     }
 
     func testNoToolSetsIsolationOrNetwork() {

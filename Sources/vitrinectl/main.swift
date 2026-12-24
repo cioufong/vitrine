@@ -867,7 +867,7 @@ do {
         case "restore", "delete":
             let key = args.arg(2, "snapshot")
             let s = try store.resolve(key)
-            if sub == "restore" { try store.restore(s.id); print("restored \(s.name)") }
+            if sub == "restore" { try store.restore(s.id); print("restored \(s.name)\(try b.loadConfig().features.isolated ? "; \(b.name) is isolated" : "")") }
             else { try store.delete(s.id); print("deleted snapshot \(s.name)") }
         default: die("unknown snapshot subcommand \(sub)")
         }

@@ -249,11 +249,54 @@ public struct SnapshotStore: Sendable {
         }
     }
 
+    /// What a restored VM reaches of the Mac and the network.
+    public enum Access {
+        /// As when the snapshot was taken, but a VM that is isolated now stays isolated.
+        case asInSnapshot
+        /// As now, for a restore that an AI agent makes. Refused if the snapshot can't do without more.
+        case asNow
+        /// As now, for a disposable run that ends. Never refused, or the VM couldn't start again: discs of the Mac
+        /// that were removed since stay removed.
+        case asNowAfterRun
+    }
+
+    /// The configuration to restore. Memory can't be changed to fit: it has what the guest was given.
+    private func restored(_ old: VMConfig, _ access: Access, memory: Bool) throws -> VMConfig {
+        var new = old
+        switch access {
+        case .asInSnapshot:
+            // A VM whose configuration is damaged can still be repaired with a snapshot.
+            guard let now = try? bundle.loadConfig() else { return old }
+            if now.features.isolated { new.features.isolated = true }
+            if !now.features.sandbox { new.features.sandbox = false }
+            if memory, new.features.isolated != old.features.isolated {
+                throw VitrineError.invalidConfig("this snapshot has the memory of a run in which \(now.name) wasn't isolated; turn its isolation off to restore it")
+            }
+        case .asNow:
+            let now = try bundle.loadConfig()
+            new.takeAccess(from: now)
+            if memory, new != old {
+                throw VitrineError.invalidConfig("this snapshot has the memory of a run with other network or sharing settings than \(now.name) has now; only the user can restore it")
+            }
+            if let file = old.hostFiles.subtracting(now.hostFiles).sorted().first {
+                throw VitrineError.invalidConfig("with this snapshot \(now.name) would read \(file) on the Mac, which it doesn't now; only the user can restore it")
+            }
+        case .asNowAfterRun:
+            let now = try bundle.loadConfig()
+            new.takeAccess(from: now)
+            let removed = old.hostFiles.subtracting(now.hostFiles)
+            if let disc = new.installMedia, removed.contains(disc) { new.installMedia = nil }
+            if let disc = new.driverMedia, removed.contains(disc) { new.driverMedia = nil }
+            if let discs = new.extraMedia, discs.contains(where: removed.contains) { new.extraMedia = discs.filter { !removed.contains($0) } }
+        }
+        return new
+    }
+
     /// Reverts the VM to a snapshot; current state is discarded. Current files are moved aside
     /// first and put back on failure. If rollback also fails, retain recovery files and report
     /// their location rather than deleting the only original copy. If this is cut short altogether,
     /// the next lock on the bundle undoes it (SnapshotRecovery).
-    public func restore(_ id: UUID) throws {
+    public func restore(_ id: UUID, access: Access = .asInSnapshot) throws {
         try locked {
             let fm = makeFileManager()
             // Taking the lock already undid whatever could be undone.
@@ -282,6 +325,8 @@ public struct SnapshotStore: Sendable {
                 try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try DiskImage.clone(dir.appendingPathComponent(file), to: dst)
             }
+            let old = try VMBundle(url: staged).loadConfig(), new = try restored(old, access, memory: snap.includesMemory)
+            if new != old { try VMBundle(url: staged).saveConfig(new) }
             // 2. Move every current state file aside: the snapshot's files, plus saved RAM (and
             //    TPM/EFI state) the snapshot doesn't have, which must not survive the restore.
             let toReplace = Set(snap.files).union(staleState.filter { fm.fileExists(atPath: bundle.resolve($0).path) })
@@ -370,9 +415,6 @@ public struct SnapshotStore: Sendable {
 
     /// The one snapshot `key` means: its ID, its name, or the start of its ID (8 hex digits or
     /// more). Restoring and deleting can't be undone, so anything ambiguous is refused.
-    /// The configuration that restoring the snapshot brings back.
-    public func config(of id: UUID) throws -> VMConfig { try VMBundle(url: directory(for: id)).loadConfig() }
-
     public func resolve(_ key: String) throws -> Snapshot {
         let all = list(), lower = key.lowercased()
         if let exact = all.first(where: { $0.id.uuidString.lowercased() == lower }) { return exact }

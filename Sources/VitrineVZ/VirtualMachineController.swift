@@ -150,11 +150,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     public func start(recovery: Bool = false) async throws {
         guard state == .stopped || state == .suspended || state == .error, starting == nil else { return }
         lastError = nil
-        config = try bundle.loadConfig()
         try bundle.acquireRunLock()
         ownsRunLock = true
         runs += 1
         do {
+            config = try bundle.loadConfig() // with the lock, so that nobody isolates the VM behind this run's back
             try beginDisposableRunIfNeeded()
         } catch {
             releaseRunLock()
@@ -757,20 +757,27 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         config = new
     }
 
+    /// Only while the VM is shut down, here and in every other process: a guest that runs or is suspended keeps what it was given.
+    public func setIsolated(_ on: Bool) throws {
+        let bundle = bundle
+        config = try bundle.withExclusiveLock {
+            guard !bundle.hasSavedState else {
+                throw VitrineError.invalidConfig("shut \(bundle.name) down (not suspend) before changing its isolation")
+            }
+            return try bundle.updateConfig { $0.features.isolated = on }
+        }
+    }
+
     /// Changes the saved configuration (loaded fresh, see `VMBundle.updateConfig`), validated
     /// unless `validating` is false, and adopts the result as `config`. Decide inside `change`,
     /// on the configuration it is given, not on `config`, which may be out of date.
     @discardableResult
     public func updateConfig(validating: Bool = true, _ change: (inout VMConfig) throws -> Void) throws -> VMConfig {
         let bundle = bundle
-        // It may also be another process (vitrinectl) that runs it.
-        let running = state != .stopped && state != .error || bundle.hasSavedState || bundle.runningPID() != nil
         let updated = try bundle.updateConfig { c in
             let isolated = c.features.isolated
             try change(&c)
-            if running, c.features.isolated != isolated {
-                throw VitrineError.invalidConfig("shut \(bundle.name) down (not suspend) before changing its isolation")
-            }
+            guard c.features.isolated == isolated else { throw VitrineError.backend("isolation is changed with setIsolated") }
             if validating { try c.validate(bundle: bundle) }
         }
         config = updated

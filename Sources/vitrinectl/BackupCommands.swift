@@ -57,7 +57,7 @@ func importBackup(_ url: URL, _ args: Args) throws {
     let b = restored.bundle, c = try b.loadConfig()
     print("imported \(url.lastPathComponent) as \(b.name) (\(c.guestOS.rawValue), \(c.effectiveArchitecture.rawValue), \(c.effectiveBackend.rawValue)) → \(b.url.path)")
     for n in restored.notes { note(text(of: n, vm: b.name)) }
-    if c.features.clipboard {
+    if c.forRun.features.clipboard {
         note("clipboard sharing is on: while the VM's window is in front, its guest can read what you copy on this Mac. If the backup comes from someone else, you can turn off \"Share clipboard\" in Vitrine, in the VM's configuration under Options")
     }
     if c.display.acceleration3D {

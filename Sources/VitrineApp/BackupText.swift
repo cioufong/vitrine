@@ -72,7 +72,7 @@ enum BackupText {
     static func notes(for restored: VMBackup.Restored, bundle: Bundle = .main) -> [String] {
         var out = restored.notes.flatMap { lines(for: $0, vm: restored.bundle.name, bundle: bundle) }
         let config = try? restored.bundle.loadConfig()
-        if config?.features.clipboard == true { out.append(clipboardNote(bundle: bundle)) }
+        if config?.forRun.features.clipboard == true { out.append(clipboardNote(bundle: bundle)) }
         if config?.display.acceleration3D == true { out.append(acceleration3DNote(bundle: bundle)) }
         return out
     }

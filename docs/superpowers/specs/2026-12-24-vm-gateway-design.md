@@ -90,7 +90,9 @@ and "the Mac's things" are separate wishes, and the network has its own setting.
 
 For AI agents (MCP): `create_sandbox` clones a VM, isolated, offline or with a list of sites, and never with more network than the
 original. `features.sandbox` marks it, and `delete_sandbox` deletes nothing else; the mark goes with isolation. There is no tool that
-sets the network or isolation, and `restore_snapshot` refuses settings that open more than the present ones (`VMConfig.opens`).
+sets the network or isolation, and what an agent restores keeps the present network, isolation and sharing (`VMConfig.takeAccess`). The same holds when a
+disposable run is rolled back, which `start_vm` does after a crash. For the user, a snapshot brings its settings back as before, except
+that it never turns isolation off.
 Not covered: an agent that may run `vitrinectl set` on the Mac.
 
 Not taken: a tool that isolates an existing VM (an agent would change the user's VM), and limits on `create_vm` (it makes an

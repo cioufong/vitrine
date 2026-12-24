@@ -143,12 +143,14 @@ private struct OptionsPane: View {
                 }
                 Toggle("Disposable: discard all changes when the VM stops", isOn: binding(\.features.disposable))
                 if controller.config.features.disposable {
-                    Text("Each run starts from the state the VM had when it was last started in this mode. Disks, settings and firmware variables revert; shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.")
+                    Text("Each run starts from the state the VM had when it was last started in this mode. Disks, other settings and firmware variables revert; its network and what it shares with the Mac stay as you set them. Shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Isolation") {
-                Toggle("Isolate this VM from the Mac", isOn: binding(\.features.isolated))
+                Toggle("Isolate this VM from the Mac", isOn: Binding(get: { controller.config.features.isolated }, set: { on in
+                    do { try controller.setIsolated(on) } catch { model.report(error) }
+                }))
                     .disabled(controller.state != .stopped && controller.state != .error)
                 Text("Nothing is shared: no clipboard, shared folders, dropped files, USB devices, camera, microphone, Bluetooth or seamless mode, whatever is set for them. Can be changed while the VM is shut down. The network is set apart: under Network, choose Offline or Only allowed sites.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -460,7 +462,9 @@ private struct HardwarePane: View {
                     Text("Keep it on the Mac").tag(VMConfig.USBConnectPolicy.keepOnMac)
                 }
                 .disabled(controller.config.features.isolated)
-                Text("Applies while this VM is running and its window is in front. Devices can always be connected or disconnected from Devices → USB.")
+                Text(controller.config.features.isolated
+                     ? "This VM is isolated: it gets no USB devices."
+                     : "Applies while this VM is running and its window is in front. Devices can always be connected or disconnected from Devices → USB.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Connected now") {

@@ -49,7 +49,7 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `exec`, `push_file`, `pull_file` | Commands (with exit code, and `timeout` up to 3600 s) and file copies, through the guest agent or else SSH; see [Commands and file copies](#commands-and-file-copies) |
 | `start_job`, `read_job`, `stop_job`, `list_jobs` | Commands that go on in the guest by themselves; see [Long commands](#long-commands) |
 | `serial_console` | Send to and read from a Linux guest's serial console, waiting for a regular expression |
-| `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down, and is refused when the snapshot's settings would give the VM more access than it has now) |
+| `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down, and leaves its network, isolation and sharing with the Mac as they are now) |
 
 There is no tool that deletes a VM, except the sandboxes made with `create_sandbox`. Nor can an agent export a VM to a backup or restore one: a backup holds the
 guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, `start_job`, `stop_job`, file copies,
@@ -100,7 +100,8 @@ shut down (`name`) under `new_name`:
 `exec`, jobs, `push_file` and `pull_file` work through the guest agent, so the VM needs one; `create_vm` installs it. Those are the way
 in and out: a file leaves the sandbox when the agent, or you, pull it.
 
-No tool changes the network or isolation of a VM, and `restore_snapshot` refuses a snapshot that would open it up. You can, with
+No tool changes the network or isolation of a VM. `restore_snapshot` keeps both, and what the VM shares, as they are now; it refuses a
+snapshot with the memory of a run that had other settings, or with a file of the Mac attached that the VM doesn't have now. You can, with
 `vitrinectl set` or in the app. An agent that can also run commands on your Mac can do the same: what keeps it from that is its own
 permissions, not this server.
 

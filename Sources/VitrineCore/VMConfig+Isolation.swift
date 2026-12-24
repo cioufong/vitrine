@@ -52,24 +52,24 @@ public extension VMConfig {
         wide == site || wide.hasPrefix("*.") && site.hasSuffix(wide.dropFirst())
     }
 
-    /// What this configuration opens that `now` keeps closed. An AI agent may not bring that back with an old snapshot.
-    func opens(comparedTo now: VMConfig) -> [String] {
-        let new = forRun, old = now.forRun
-        var out: [String] = []
-        if !features.isolated, now.features.isolated { out.append("no isolation") }
-        if features.sandbox, !now.features.sandbox { out.append("an agent's right to delete it") }
-        let closed = new.network.mode == .none || new.network.mode == .gateway && new.network.gateway?.route == .offline
-        let same = new.network.mode == old.network.mode && new.network.gateway == old.network.gateway
-            && new.network.networkName == old.network.networkName && new.network.bridgeInterface == old.network.bridgeInterface
-        if !closed, !same { out.append("another network") }
-        if !new.network.portForwards.allSatisfy(old.network.portForwards.contains) { out.append("other forwarded ports") }
-        let had = old.shares.map { [$0.hostPath, "\($0.readOnly)"] }
-        if new.shares.contains(where: { s in !had.contains([s.hostPath, "\(s.readOnly)"]) && !had.contains([s.hostPath, "false"]) }) {
-            out.append("other shared folders")
-        }
-        if new.features.clipboard, !old.features.clipboard { out.append("clipboard sharing") }
-        if new.features.microphone, !old.features.microphone { out.append("the microphone") }
-        if new.features.usbConnect == .connect, old.features.usbConnect != .connect { out.append("new USB devices") }
-        return out
+    /// Takes over from `now` all that decides what the VM reaches of the Mac and the network. An older state of the VM
+    /// must not bring back access that was taken away since.
+    internal mutating func takeAccess(from now: VMConfig) {
+        network = now.network
+        shares = now.shares
+        features.clipboard = now.features.clipboard
+        features.coherence = now.features.coherence
+        features.microphone = now.features.microphone
+        features.usbConnect = now.features.usbConnect
+        features.gdbPort = now.features.gdbPort
+        features.isolated = now.features.isolated
+        features.sandbox = now.features.sandbox
+    }
+
+    /// Files of the Mac outside the bundle that the VM reads.
+    internal var hostFiles: Set<String> {
+        var paths = disks.map(\.path) + (extraMedia ?? []) + [installMedia, driverMedia].compactMap { $0 }
+        if case .kernel(let kernel, let initrd, _)? = boot { paths += [kernel, initrd].compactMap { $0 } }
+        return Set(paths.filter { !SnapshotStore.isRelativePath($0) })
     }
 }

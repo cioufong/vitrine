@@ -79,32 +79,74 @@ final class IsolationTests: XCTestCase {
         }
     }
 
-    func testWhatOldSettingsWouldOpen() throws {
-        var isolated = shared()
-        isolated.features.isolated = true
-        XCTAssertEqual(shared().opens(comparedTo: shared()), [])
-        XCTAssertEqual(isolated.opens(comparedTo: shared()), [], "closing is fine")
-        XCTAssertTrue(shared().opens(comparedTo: isolated).contains("no isolation"))
+    private func makeVM(_ c: VMConfig) throws -> VMBundle {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-isolation-\(UUID())")
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let vm = try VMBundle.create(at: root.appendingPathComponent("vm.vitrinevm"), config: c)
+        try Data("disk".utf8).write(to: vm.resolve("disk.img"))
+        return vm
+    }
 
-        var sandbox = shared()
-        try sandbox.becomeSandbox(sites: ["example.com"])
-        XCTAssertEqual(sandbox.opens(comparedTo: sandbox), [])
-        var offline = sandbox
-        offline.network.gateway = .init(route: .offline)
-        XCTAssertEqual(offline.opens(comparedTo: sandbox), [])
-        XCTAssertEqual(sandbox.opens(comparedTo: offline), ["another network"])
+    private func close(_ c: inout VMConfig) {
+        c.network.mode = .gateway
+        c.network.gateway = .init(route: .offline)
+        c.network.portForwards = []
+        c.shares = []
+        c.features.clipboard = false
+        c.features.coherence = false
+        c.features.microphone = false
+        c.features.usbConnect = .keepOnMac
+        c.features.gdbPort = nil
+    }
 
-        var changed = shared()
-        changed.shares[0].readOnly = true
-        XCTAssertEqual(changed.opens(comparedTo: shared()), [])
-        XCTAssertEqual(shared().opens(comparedTo: changed), ["other shared folders"])
-        changed = shared()
-        changed.features.clipboard = false
-        changed.network.portForwards = []
-        XCTAssertEqual(shared().opens(comparedTo: changed), ["other forwarded ports", "clipboard sharing"])
-        changed = sandbox
-        changed.features.sandbox = false
-        XCTAssertEqual(sandbox.opens(comparedTo: changed), ["an agent's right to delete it"])
+    func testAnAgentsRestoreKeepsTheAccessOfNow() throws {
+        for isolated in [false, true] {
+            var c = shared()
+            c.features.isolated = isolated
+            c.features.sandbox = isolated
+            let vm = try makeVM(c), store = SnapshotStore(bundle: vm), snap = try store.create(name: "open")
+            try vm.updateConfig { self.close(&$0); $0.features.sandbox = false; $0.notes = "later" }
+            try store.restore(snap.id, access: .asNow)
+            var expected = c
+            close(&expected)
+            expected.features.sandbox = false
+            XCTAssertEqual(try vm.loadConfig(), expected)
+            // The user's own restore brings them back.
+            try store.restore(snap.id)
+            c.features.sandbox = false
+            XCTAssertEqual(try vm.loadConfig(), c)
+        }
+    }
+
+    func testAnAgentsRestoreAttachesNoOtherFileOfTheMac() throws {
+        var c = shared()
+        c.installMedia = "/Users/ann/private.iso"
+        let vm = try makeVM(c), store = SnapshotStore(bundle: vm), snap = try store.create(name: "with")
+        try store.restore(snap.id, access: .asNow)
+        try vm.updateConfig { $0.installMedia = nil }
+        XCTAssertThrowsError(try store.restore(snap.id, access: .asNow))
+        XCTAssertNil(try vm.loadConfig().installMedia)
+        try store.restore(snap.id)
+        XCTAssertNotNil(try vm.loadConfig().installMedia)
+    }
+
+    func testNoRestoreTurnsIsolationOff() throws {
+        let vm = try makeVM(shared()), store = SnapshotStore(bundle: vm)
+        let cold = try store.create(name: "cold")
+        try Data("memory".utf8).write(to: vm.savedStateURL)
+        let warm = try store.create(name: "warm")
+        XCTAssertTrue(warm.includesMemory)
+        try store.restore(warm.id, access: .asNow)
+        try vm.discardSavedState()
+        try vm.updateConfig { $0.features.isolated = true }
+        for access in [SnapshotStore.Access.asInSnapshot, .asNow] {
+            XCTAssertThrowsError(try store.restore(warm.id, access: access), "its memory has what the guest was given")
+            try store.restore(cold.id, access: access)
+            XCTAssertTrue(try vm.loadConfig().features.isolated)
+        }
+        try vm.updateConfig { $0.features.isolated = false }
+        try store.restore(warm.id)
+        XCTAssertFalse(try vm.loadConfig().features.isolated)
     }
 
     func testCopiesAreNoSandboxesAndAFailedChangeLeavesNothing() throws {
@@ -126,18 +168,43 @@ final class IsolationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: failed.path))
     }
 
-    /// Isolation switched on after a run that crashed must hold for the next one.
-    func testDiscardingACrashedRunKeepsIsolationOn() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("vitrine-isolation-\(UUID())")
-        defer { try? FileManager.default.removeItem(at: root) }
+    /// The next start, which an agent can make, discards a run that crashed. What the user closed since stays closed.
+    func testDiscardingACrashedRunKeepsTheAccessOfNow() throws {
         var c = shared()
         c.features.disposable = true
-        let vm = try VMBundle.create(at: root.appendingPathComponent("vm.vitrinevm"), config: c)
-        try Data("disk".utf8).write(to: vm.resolve("disk.img"))
+        let vm = try makeVM(c)
         try vm.withExclusiveLock { try DisposableSession(bundle: vm).begin() }
-        try vm.updateConfig { $0.features.isolated = true; $0.notes = "of the run" }
+        try vm.updateConfig { self.close(&$0); $0.features.isolated = true; $0.notes = "of the run" }
+        try vm.withExclusiveLock { XCTAssertTrue(try DisposableSession(bundle: vm).end()) }
+        close(&c)
+        c.features.isolated = true
+        XCTAssertEqual(try vm.loadConfig(), c)
+    }
+
+    func testARemovedDiscDoesNotKeepARunFromBeingDiscarded() throws {
+        var c = shared()
+        c.features.disposable = true
+        c.installMedia = "/Users/ann/private.iso"
+        c.extraMedia = ["seed.iso", "/Users/ann/extra.iso"]
+        let vm = try makeVM(c)
+        try vm.withExclusiveLock { try DisposableSession(bundle: vm).begin() }
+        try vm.updateConfig { $0.installMedia = nil; $0.extraMedia = ["seed.iso"] }
+        try Data("changed".utf8).write(to: vm.resolve("disk.img"))
+        try vm.withExclusiveLock { XCTAssertTrue(try DisposableSession(bundle: vm).end()) }
+        XCTAssertNil(try vm.loadConfig().installMedia)
+        XCTAssertEqual(try vm.loadConfig().extraMedia, ["seed.iso"])
+        XCTAssertEqual(try Data(contentsOf: vm.resolve("disk.img")), Data("disk".utf8))
+    }
+
+    func testDiscardingACrashedRunGivesNoAgentTheVMBack() throws {
+        var c = shared()
+        try c.becomeSandbox(sites: nil)
+        c.features.disposable = true
+        let vm = try makeVM(c)
+        try vm.withExclusiveLock { try DisposableSession(bundle: vm).begin() }
+        try vm.updateConfig { $0.features.isolated = false }
         try vm.withExclusiveLock { _ = try DisposableSession(bundle: vm).end() }
-        XCTAssertTrue(try vm.loadConfig().features.isolated)
-        XCTAssertEqual(try vm.loadConfig().notes, "")
+        XCTAssertFalse(try vm.loadConfig().features.isolated)
+        XCTAssertFalse(try vm.loadConfig().features.sandbox)
     }
 }
