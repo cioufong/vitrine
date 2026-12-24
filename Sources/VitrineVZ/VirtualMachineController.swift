@@ -290,6 +290,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// At a stop after setup got as far as the agent: eject the media setup's power-off would have.
     private func ejectMediaIfSetupDone() {
+        guard !DisposableSession(bundle: bundle).isPending else { return } // The rollback failed; it is tried again and needs them.
         var ejected: [String] = []
         _ = try? updateConfig(validating: false) { c in
             guard WindowsSetup(c) == .agentSeen else { return }
