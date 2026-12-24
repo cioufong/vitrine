@@ -8,6 +8,84 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Ubuntu and Fedora desktops round (2026-12-23)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, with other work running on the Mac. Branch
+`feat/ubuntu-fedora-desktops`, debug build of `vitrinectl`, throwaway library, one VM at a time, 4 GB of memory, 32 GB disk, agent
+0.5.1, everything on Virtualization.framework. Ubuntu 26.04.1 LTS, Fedora 45 (Cloud 1.4) and Debian 13.8, each with Xfce, each installed
+from nothing and left alone until it was done. Account `John.Doe`; in Fedora and Debian also a full name with Chinese, quotes, `$HOME` and
+backslashes.
+
+- The branch changed during the round. Its commits aren't named here because it is merged as one. The undisturbed Ubuntu was created through
+  MCP with the script as it was before its last fix, which changed one line (the group of the Xfce settings); the undisturbed Fedora with
+  `vitrinectl` right after that fix; Debian and the runs that were cut or had no network once Debian's text size and power button were
+  fixed too, which changed only Debian's settings.
+- `vitrinectl` can't set a Retina display while creating, and Debian's cached image was older than the published list. For
+  Retina, for Debian and for the unreachable mirrors a separate build had a temporary patch of the installer (pixels per inch, no
+  checksum for the cached image, mirrors pointed at 127.0.0.1). It was not committed.
+
+| Check | Ubuntu 26.04 | Fedora 45 | Debian 13 |
+|---|---|---|---|
+| Time from the start of the VM until the desktop is ready | 377 s (from `create_vm`) | 165 s | 772 s |
+| Space of the VM on the Mac; used in the guest | 4.7 GB; 4.4 GB | 2.7 GB; 1.9 GB | 5.3 GB; 4.7 GB |
+| Automatic login, X11 session, `sudo`, network, no failed service | PASS | PASS | PASS |
+| `sudo vitrine-install-desktop` by hand in the first seconds | PASS: refused with a reason (exit 75); the first boot's own run went on | PASS: the same | N/A: cloud-init installs the desktop |
+| The notes at login and on the console are gone afterwards; the command then says "installed already" | PASS | PASS | N/A |
+| Shared folder both ways, Chinese folder name | PASS | PASS | PASS |
+| Agent installed by Vitrine itself, `exec` as the account | PASS, over the agent | PASS, over SSH | PASS, over SSH |
+| Clipboard both ways, Chinese and emoji; window list, resize and focus (a test program speaking the agent's protocol in the guest) | PASS | PASS | PASS |
+| Retina (3024×1890): Xfce at 2× with text of normal size, the agent reports scale 2 | PASS (in the VM with the power cuts; Xfce's settings, not the agent's report) | PASS | PASS, also seen on a screenshot |
+| `stop` 5, 7 and 10 s after the desktop appeared, and after 3 minutes | PASS: off within 8 s each time, logind shuts down | PASS: within 7 s | PASS: within 7 s |
+| `systemd-inhibit`: Xfce's power manager leaves the power button to logind | PASS | PASS | PASS |
+| Second boot: desktop, share, agent, settings | PASS | PASS | PASS |
+| SELinux | N/A | PASS: enforcing, no denial from Vitrine's settings. One of `plymouthd` about `/var`, which Vitrine doesn't touch | N/A |
+| Power cut before the install started | PASS: the next boot installs the desktop by itself | PASS: the same | — |
+| Power cut in the middle of the packages, then `sudo vitrine-install-desktop` | PASS: automatic login, 2×, power button and share are there; `dpkg-query` works after the cut | PASS: the same; `rpm -qa` works after the cut | N/A |
+| The same command while the desktop is in use | PASS: the session goes on, it asks for a restart, and wrong Xfce settings are right at once and after the restart | PASS: the same | N/A |
+| Mirrors out of reach during the first boot | PASS: stops with apt's reason, the note stays, a later run installs the desktop. Lost for 8 s only: goes on by itself | — | — |
+| Package lists locked for 45 s by another program | PASS: says once that it waits, then goes on | N/A | N/A |
+| Headless | — | PASS: `mcp-create-e2e.py`, `exec` answers after 18 s | PASS: ready after 48 s, 2.6 GB |
+
+Debian's text was four times too large on Retina displays in VMs made with 0.4.2 and earlier, and `stop` cut its power after half a minute. Both are fixed for
+newly created VMs only. Existing Debian VMs keep their settings; with the old text size (192 dpi, set by hand in the new VM) the agent
+still reports scale 2.
+
+Checked afterwards (once `create_status` told the desktop's state and the agent the right window names, through `vitrinectl mcp`, two VMs at a time):
+
+- MCP's `create_status`, polled every one to two seconds, in Ubuntu and Fedora: `installing` from the first SSH login on and `done` at the end, nothing
+  else in between; after a restart no answer first, then `done`; mirrors out of reach and (Ubuntu) a power cut among the packages: `stopped`, then
+  `installing` during `sudo vitrine-install-desktop` and `done`. No `desktop` field in a headless Fedora.
+- Fedora: Thunar's windows are called "Thunar File Manager" (they were "Bulk Rename"). Read with a test program that uses the agent's own code.
+
+**Known**:
+
+- When Xfce's power settings were changed in the running session, `stop` right after a repair still cut the power after 30 to 35 s: the
+  running power manager keeps the old values until the restart. With the settings Vitrine writes it stopped cleanly.
+- Debian's network icon in the panel shows "disconnected" although the network works, because NetworkManager doesn't manage it there.
+- `create_status` says "done" for a Debian desktop from the guest's packages and `/etc/fstab`. That was only tested with stand-ins, not in a
+  real Debian guest.
+
+| Suite | State | Result |
+|---|---|---|
+| `swift test --no-parallel` | the branch's final code | 1036 passed, 0 failed, 2 skipped (they start a real Virtualization.framework VM and need its entitlement) |
+| `go test`, `go vet` (Linux and Windows guest agents) | the same, with the fix of the window names | 10 packages ok |
+
+**In the app's window** (test build from before the fix of the window names, Fedora):
+
+- Assistant: all seven choices fit, the buttons stay visible at the smallest height (488 pt), the suggested name and the memory follow the
+  choice, and a name typed by hand is kept.
+- A VM created with the Create button had its desktop, automatic login and the agent after about 2.5 minutes; `stop` took 1.9 s.
+- The display followed the window from 896×388 to 784×388 and 1920×988. With windows open, Xfce's auto-hiding dock stayed at its old place
+  until they were closed.
+- Seamless windows: Terminal and Thunar each had their own window, with a Chinese title shown correctly. Thunar was still called
+  "Bulk Rename" in this build. Leaving seamless mode was not tried.
+
+**Not tested**:
+
+- Debian from the image published today; the cached one was used.
+- Fedora without a network with this version of the script, and a guest with its network adapter off (only the mirrors were unreachable).
+- macOS 14 and 15 as the host. Swift 6.2.4, which CI uses, was not tried here.
+
 ## Backup and restore round (2026-12-23)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, Homebrew QEMU 11.2.0, with other builds running on

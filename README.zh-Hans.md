@@ -9,7 +9,7 @@
 
 Vitrine 通过 Apple 的 Virtualization.framework 以原生速度运行虚拟机（macOS 和 Linux 客户机）；在 Apple 的框架无法胜任时（Windows 11、x86_64 模拟）则改用 QEMU。采用 Apache-2.0 许可证。
 
-- **面向 AI 智能体**：`vitrinectl mcp` 是一个 [Model Context Protocol](docs/mcp.md) 服务器。智能体可以通过无人值守安装创建 Windows 11 或 Debian 虚拟机（在 macOS 27 主机上也可以创建 macOS），然后查看它的屏幕、点按、以任意语言输入文字、通过客户机代理（或 SSH）运行命令和复制文件，并为它拍摄快照或克隆：一台干净的机器，可用来测试应用、复现 bug，或让智能体在里面工作，而不是直接在你的 Mac 上操作。一切都在本地运行，不会发送到任何云服务。
+- **面向 AI 智能体**：`vitrinectl mcp` 是一个 [Model Context Protocol](docs/mcp.md) 服务器。智能体可以通过无人值守安装创建 Windows 11 或 Linux 虚拟机（在 macOS 27 主机上也可以创建 macOS），然后查看它的屏幕、点按、以任意语言输入文字、通过客户机代理（或 SSH）运行命令和复制文件，并为它拍摄快照或克隆：一台干净的机器，可用来测试应用、复现 bug，或让智能体在里面工作，而不是直接在你的 Mac 上操作。一切都在本地运行，不会发送到任何云服务。
 - **面向你**：那些人们愿意付费购买的集成功能：客户机应用作为普通窗口出现在你的桌面上（无缝模式）、共享剪贴板、共享文件夹、即时快照、挂起／恢复以及一键安装。
 
 ![Windows 11 的记事本、文件资源管理器和计算器以独立窗口显示在 Mac 上，旁边是 Vitrine 的控制中心](docs/images/seamless-windows.png)
@@ -40,10 +40,10 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 功能 | Vitrine 支持情况与要求 |
 |---|---|
 | 价格／许可证 | 免费，Apache-2.0 |
-| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Windows 11、macOS）、克隆、启动／停止、屏幕截图、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
+| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
 | 无缝客户机窗口 | macOS、Linux/X11 和 Windows 客户机代理 |
 | 一键安装 macOS | macOS 27 自动配置＋自动安装代理 |
-| 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13 Xfce |
+| 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13、Ubuntu 26.04 LTS 和 Fedora 45（Xfce）|
 | Windows 11 on Arm／x64 | QEMU＋HVF／实验性 TCG 模拟 |
 | 快照 | 对虚拟机包内磁盘进行 APFS 克隆，可选保存内存状态；参见下文“快照安全” |
 | 备份 | 把已关机的虚拟机导出为单个压缩的 `.vitrinebackup` 文件，可设置密码；可在这台或另一台 Mac 上恢复为新的虚拟机。参见[备份与恢复](#备份与恢复) |
@@ -68,14 +68,14 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 已在运行 macOS 27 的 M1 Max 上完成端到端验证：
 
 - **macOS 客户机**：下载 IPSW → 安装 → 首次启动时创建你的账户（不经过设置助理），启用 SSH，Vitrine 自动安装其代理；无缝模式下窗口以 1:1 Retina 清晰显示，支持鼠标、键盘（包括快捷键和合成文本输入）、双向剪贴板；可从访达把文件拖到虚拟机上（文件会出现在客户机桌面）；挂起／恢复；APFS 快照。
-- **Linux 客户机（VZ）**：UEFI＋ISO 安装、直接内核启动（gzip 和 EFI-zboot 内核会自动解包）、通过 cloud-init 一键安装 **Debian 13 Xfce**（用户、SSH、桌面、自动登录、virtiofs 挂载）、通过 Rosetta 运行 x86_64 二进制文件、串口控制台日志。
+- **Linux 客户机（VZ）**：UEFI＋ISO 安装、直接内核启动（gzip 和 EFI-zboot 内核会自动解包）、通过 cloud-init 一键安装 **Debian 13、Ubuntu 26.04 和 Fedora 45（Xfce）**（用户、SSH、桌面、自动登录、virtiofs 挂载）、通过 Rosetta 运行 x86_64 二进制文件、串口控制台日志。
 - **QEMU 后端**：基于 HVF 的 aarch64 和 x86_64 模拟（TCG）、UEFI、NVMe、USB 安装介质、为 Windows 11 提供的 TPM 2.0（swtpm）、应用内置的 VNC 显示（使用原始扫描码）、QMP 控制、通过迁移实现挂起／恢复（期间会热拔出 USB 音频，因此连 Windows on Arm 也能挂起）。
 - **Windows 11 on Arm（QEMU＋HVF）**：已用官方 26H2 ISO（版本 26300.9457）验证——完全无人值守安装（账户、自动登录、virtio 驱动程序、OpenSSH、Vitrine 代理），代理在首次登录时即连接；键盘（包括 Unicode 文本）、焦点、窗口列表、画面捕获和双向剪贴板均通过 `vitrinectl agent probe`；挂起／恢复（6 GB 内存映像，约 50 秒）以及从已安装磁盘冷启动。安装阶段运行在 ramfb 上；之后 Windows 以 1920×1080 使用 virtio-gpu（viogpudo），Vitrine 会自行完成收尾工作（弹出安装介质、删除含密码的种子文件、再次启动）。
 - **Windows 11 x64（TCG 模拟）**——实验性。2026-10-18 记录的验收运行中，在 M1 Max 上用 1 小时 53 分钟完成了无人值守安装，包括 SSH 和代理。离线安装和预置的 OpenSSH 避免了早先在 OOBE／Windows 更新阶段卡住的问题。完整的 x64 模拟仍比 Windows on Arm 慢得多；参见[实测结果](docs/benchmarks.md)。这些是该配置下记录的结果，并非针对所有 Windows ISO 或主机的验收测试。
 - **验证**：哪些功能在全新安装的 Debian、Windows 11 Arm 和 macOS 上测试过、在哪一天和哪个提交上测试，以及显示延迟和已知问题——[docs/verification.md](docs/verification.md)。
 - **日常虚拟机功能**：一次性模式（每次运行都从同一个磁盘开始）、拥有独立 MAC 地址和 DHCP 主机名的 APFS 克隆、NAT／仅主机／带固定地址的命名虚拟机间网络／桥接（通过一个只需安装一次的小型 root 辅助程序，以 root 运行前会先验证其代码签名）／无网络，两种后端均支持 TCP 和 UDP 端口转发（[docs/networking.md](docs/networking.md)）、共享文件夹（VZ 上为 virtiofs，QEMU Linux 上为 9p）、串口控制台（`vitrinectl console`，可脚本化）、QEMU GDB stub、通过 SSH 推送／拉取文件、备份到单个文件并从中恢复、导入 VMware、Parallels、VirtualBox、UTM 的虚拟机和 OVA/OVF 包（或单个 qcow2/VMDK/VHDX/VDI 磁盘）、用于自动化的 `vitrine://start|show|suspend|stop?vm=NAME` URL、虚拟机运行期间保持 Mac 不休眠，以及为 x86_64 QEMU 客户机提供使用 Microsoft 密钥的安全启动（已验证 Debian 的签名 shim → GRUB；开启安全启动的 Windows 尚未验证）。
 - **语言**：应用提供英语、繁体中文、简体中文和日语界面，并跟随“系统设置”中设定的语言；如何添加新语言见 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 为英文。
-- **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕，进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），运行命令和复制文件（有用户登录时通过客户机代理，否则通过 SSH），以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
+- **AI 智能体（MCP）**：`vitrinectl mcp` 让 MCP 客户端可以创建无人值守安装 Debian、Ubuntu、Fedora、Windows 11 或 macOS 的虚拟机，克隆它们，启动和停止它们，查看它们的屏幕，进行输入和点按（作为虚拟机自己的键盘和指针，因此在登录界面和安装程序中也可以使用），运行命令和复制文件（有用户登录时通过客户机代理，否则通过 SSH），以及拍摄快照——参见 [docs/mcp.md](docs/mcp.md)。美式键盘无法输入的文本（重音字符、中日韩文字、emoji）会通过客户机代理输入。迄今已完全通过 MCP 端到端创建的有：无头 Debian 13、Windows 11 Arm 和 macOS 27；Unicode 输入已在 Debian Xfce 终端、Windows PowerShell 和 macOS 终端中逐字节核对（在代理不能输入时通过客户机剪贴板粘贴）（[验证](docs/verification.md)）。
 - **客户机代理**：macOS（Swift）、Linux/X11 和 Windows（同一套 Go 代码）。Windows 使用 GDI 捕获和 `SendInput`；其代理默认等待 virtio-serial。TCP 是一种需要显式启用、安全性较弱的兼容性传输方式，不会作为客户机代理的自动回退方案。
 
 > **恢复需要 Mac 处于解锁状态。** Virtualization.framework 使用一个安全隔区（Secure Enclave）密钥加密已保存的虚拟机内存，而 macOS 只有在你已登录且已解锁时才会释放该密钥。在屏幕锁定时尝试恢复会失败；Vitrine 会保留已保存的状态，并提示你解锁后重试（或者通过 **丢弃挂起状态（Discard Suspended State）**／`vitrinectl discard-state` 丢弃它）。
@@ -120,9 +120,11 @@ ad-hoc 构建不需要 Apple 账户。VZ 自带的桥接网络、VZ USB 直通�
 使用 **文件 → 新建…**（File → New…，即安装助理）：
 
 - **下载 macOS**——你的 Mac 支持的最新版本。
-- **Debian 13 (Xfce)**——现成的桌面，自动完成配置。
+- **Debian 13**、**Ubuntu 26.04 LTS** 或 **Fedora 45 (Xfce)**——现成的桌面，自动完成配置。
 - **Linux**——任意 arm64 安装 ISO（Ubuntu、Fedora、Debian……）。
 - **Windows 11**——选择一个 Microsoft ISO；可选 Arm64（推荐——x64 应用通过 Prism 运行）或 x64（完全模拟，实验性）。
+
+现成的 Linux 桌面会在首次启动时下载软件包，因此需要网络。在我们的测试中，Fedora 约需 3 分钟、Ubuntu 约 7 分钟、Debian 约 13 分钟。Ubuntu 或 Fedora 若中途被打断，请在虚拟机中运行 `sudo vitrine-install-desktop`。这两者不含网页浏览器。Fedora 每个版本约支持 13 个月，要安装下一版需先更新 Vitrine。不提供 GNOME：它在 Ubuntu 和 Fedora 中只能在 Wayland 上运行，而 Vitrine 的 Linux 代理需要 X11 才能提供无缝模式、剪贴板和显示大小调整。
 
 要在 macOS 虚拟机中使用无缝模式，请在虚拟机窗口顶部的横栏中点按一次 **允许…**（或选择 *操作 ▸ 允许 Vitrine Agent 控制…*），并在虚拟机内允许两个提示（录屏和辅助功能），然后按 **⌃⌘C**（或点按工具栏按钮）。由 `vitrinectl run` 运行的虚拟机则通过 `vitrinectl agent permissions <vm>` 发起请求。在你这样做之前，代理不会请求任何权限，因此只从主机端操控的虚拟机永远不会显示这些提示。Linux 和 Windows 代理不需要任何权限：按 **⌃⌘C** 即可；选择 *操作 ▸ 退出无缝模式*（或再按一次 ⌃⌘C）可以恢复虚拟机窗口。
 
@@ -131,7 +133,7 @@ ad-hoc 构建不需要 Apple 账户。VZ 自带的桥接网络、VZ USB 直通�
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS 虚拟机
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # 或 ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任意 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 无人值守安装 Windows 11
 vitrinectl set win --eject                                # 安装完成后：卸下安装介质和种子介质
@@ -247,7 +249,6 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。
 - 加密的虚拟机磁盘：每台虚拟机一个加密的 APFS sparse bundle，密钥存放在钥匙串中并由触控 ID 保护；停止中的虚拟机磁盘无法读取，解锁前也无法启动（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
-- 一键安装 Ubuntu 和 Fedora 桌面，与现有的 Debian 13 Xfce 并列。和 Debian 镜像一样，按需下载并显示进度条，不内置于应用，因此安装包保持小巧。
 - AI 代理（MCP）：以文本读取客户机屏幕，通过 OCR 或无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）；断开连接和代理重启后仍持续运行的命令任务；离线或仅允许特定网络的一次性沙盒虚拟机。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。

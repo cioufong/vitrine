@@ -3,6 +3,8 @@
 package x11
 
 import (
+	"fmt"
+
 	"github.com/jezek/xgb/xproto"
 
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
@@ -18,11 +20,14 @@ func (b *Backend) rootSize() (int, int, error) {
 	return int(g.Width), int(g.Height), nil
 }
 
-// detectScale reads Xft.dpi from RESOURCE_MANAGER: HiDPI desktops set 192
-// (2×). Points are pixels / scale.
+// detectScale reads the desktop's window scaling (Xfce at 2×), or Xft.dpi from
+// RESOURCE_MANAGER: HiDPI desktops set 192 (2×). Points are pixels / scale.
 func (b *Backend) detectScale() float64 {
 	if b.opts.Scale > 0 {
 		return b.opts.Scale
+	}
+	if b.windowScaling() >= 2 {
+		return 2
 	}
 	r, err := xproto.GetProperty(b.conn, false, b.root, xproto.AtomResourceManager, xproto.AtomString, 0, maxPropLongs).Reply()
 	if err != nil {
@@ -32,6 +37,20 @@ func (b *Backend) detectScale() float64 {
 		return 2
 	}
 	return 1
+}
+
+// windowScaling is Gdk/WindowScalingFactor of the running settings manager (0 if there is none).
+func (b *Backend) windowScaling() int32 {
+	selection := fmt.Sprintf("_XSETTINGS_S%d", b.conn.DefaultScreen)
+	o, err := xproto.GetSelectionOwner(b.conn, b.atoms.get(selection)).Reply()
+	if err != nil || o.Owner == xproto.WindowNone {
+		return 0
+	}
+	r, err := b.getProp(o.Owner, "_XSETTINGS_SETTINGS").Reply()
+	if err != nil || r.Format != 8 {
+		return 0
+	}
+	return xsettingsInt(r.Value, "Gdk/WindowScalingFactor")
 }
 
 // DisplayInfo implements agent.Backend.

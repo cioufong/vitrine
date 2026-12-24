@@ -17,12 +17,10 @@ struct InstallationAssistantView: View {
     @State private var step: Step = .chooseSource
     @State private var source: Source = .latestMacOS
     @State private var latest: RestoreImages.Info?
-    @State private var name = "macOS"
+    @State private var settings = NewVMSettings()
     /// Starting point for the processor stepper; compared against to tell "user left it alone".
     static let defaultCPUs = max(2, ProcessInfo.processInfo.processorCount / 2)
     @State private var cpus = InstallationAssistantView.defaultCPUs
-    @State private var memoryGB = 8
-    @State private var diskGB = 80
     @State private var fullName = NSFullUserName()
     @State private var username = NSUserName()
     @State private var password = ""
@@ -48,7 +46,9 @@ struct InstallationAssistantView: View {
             Divider()
             footer
         }
-        .frame(width: 720, height: 520)
+        .frame(width: AssistantWindow.width)
+        .frame(minHeight: AssistantWindow.minHeight, idealHeight: AssistantWindow.height, maxHeight: AssistantWindow.height)
+        .background(WindowAccessor { AssistantWindow.fit($0) })
         .navigationTitle("Installation Assistant")
         .task { if latest == nil { latest = try? await RestoreImages.latestSupported() } }
     }
@@ -56,6 +56,18 @@ struct InstallationAssistantView: View {
     // MARK: Step 1 — source tiles
 
     var chooseSource: some View {
+        ScrollViewReader { page in
+            ScrollView { sources.id("sources") }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: source, initial: true) {
+                    // What a Windows or Linux image needs is below the tiles; it is there after this update.
+                    guard isWindows || isLinux else { return }
+                    DispatchQueue.main.async { page.scrollTo("sources", anchor: .bottom) }
+                }
+        }
+    }
+
+    private var sources: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Create New").font(.largeTitle.weight(.semibold))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 14)], spacing: 14) {
@@ -63,6 +75,7 @@ struct InstallationAssistantView: View {
                            subtitle: latest.map { "macOS \($0.osVersion) · \($0.buildVersion)" } ?? String(localized: "Latest version from Apple"),
                            badge: String(localized: "Recommended"), selected: source == .latestMacOS) {
                     source = .latestMacOS
+                    settings.suggestMacOS()
                 }
                 SourceTile(icon: "doc.zipper", title: String(localized: "Install from Image File"),
                            subtitle: { if case .ipswFile(let u) = source { return u.lastPathComponent } else { return String(localized: "Choose a .ipsw restore image") } }(),
@@ -73,8 +86,7 @@ struct InstallationAssistantView: View {
                     SourceTile(icon: "shippingbox", title: d.name, subtitle: String(localized: "Ready-made desktop · set up automatically"),
                                badge: String(localized: "Free"), selected: source == .cloud(d)) {
                         source = .cloud(d)
-                        if name == "macOS" { name = d.id.capitalized }
-                        memoryGB = 4; diskGB = 32
+                        settings.suggest(name: d.id.capitalized, memoryGB: 4, diskGB: 32)
                     }
                 }
                 SourceTile(icon: "terminal", title: "Linux",
@@ -117,7 +129,6 @@ struct InstallationAssistantView: View {
                 }
                 .font(.callout)
             }
-            Spacer()
         }
         .padding(28)
     }
@@ -132,8 +143,7 @@ struct InstallationAssistantView: View {
         if panel.runModal() == .OK, let url = panel.url {
             let arch: VMConfig.Architecture = url.lastPathComponent.lowercased().contains("x64") ? .x86_64 : .aarch64
             source = .windowsISO(url, arch)
-            if name == "macOS" { name = "Windows 11" }
-            memoryGB = 8; diskGB = 80
+            settings.suggest(name: "Windows 11", memoryGB: 8, diskGB: 80)
         }
     }
 
@@ -142,9 +152,8 @@ struct InstallationAssistantView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .diskImage, .diskImage]
         if panel.runModal() == .OK, let url = panel.url {
             source = .linuxISO(url)
-            if name == "macOS" { name = url.deletingPathExtension().lastPathComponent.components(separatedBy: "-").first?.capitalized ?? "Linux" }
-            memoryGB = 4
-            diskGB = 64
+            let file: String = url.deletingPathExtension().lastPathComponent
+            settings.suggest(name: file.components(separatedBy: "-").first?.capitalized ?? "Linux", memoryGB: 4, diskGB: 64)
         }
     }
 
@@ -160,7 +169,7 @@ struct InstallationAssistantView: View {
             .padding(.top, 30)
             Form {
                 Section("Name and Location") {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $settings.name.value)
                     LabeledContent("Saved in", value: VMLibrary.root.path).font(.caption)
                     if nameTaken { Text("A VM with this name already exists.").foregroundStyle(.red).font(.caption) }
                 }
@@ -170,19 +179,22 @@ struct InstallationAssistantView: View {
                         TextField("Account name", text: $username)
                         SecureField("Password", text: $password)
                     } header: { Text("Your account in the VM") } footer: {
-                        Text(isWindows ? "Windows installs unattended with this local account, skips the out-of-box setup and signs in automatically."
-                             : "Created on first boot — no Setup Assistant. Logs in automatically and enables SSH so Vitrine can install the Vitrine Agent.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(isWindows ? "Windows installs unattended with this local account, skips the out-of-box setup and signs in automatically."
+                                 : "Created on first boot — no Setup Assistant. Logs in automatically and enables SSH so Vitrine can install the Vitrine Agent.")
+                            if isCloud { Text("The first boot downloads the desktop: it needs a network and takes some minutes.") }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Toggle("Customize settings before installation", isOn: $customize)
                 if customize {
                     Section("Hardware") {
                         ValueSlider("Processors", selection: $cpus, values: Array(2...max(2, ProcessInfo.processInfo.processorCount))) { "\($0)" }
-                        ValueSlider("Memory", selection: $memoryGB, values: Array(4...max(4, Int(ProcessInfo.processInfo.physicalMemory >> 30)))) {
+                        ValueSlider("Memory", selection: $settings.memoryGB.value, values: Array(4...max(4, Int(ProcessInfo.processInfo.physicalMemory >> 30)))) {
                             String(localized: "\($0) GB")
                         }
-                        ValueSlider("Disk (grows as needed)", selection: $diskGB,
+                        ValueSlider("Disk (grows as needed)", selection: $settings.diskGB.value,
                                     values: [40, 64, 80, 100, 128, 160, 200, 256, 320, 400, 512, 768, 1024, 1536, 2048]) {
                             $0 >= 1024 && $0 % 1024 == 0 ? String(localized: "\($0 / 1024) TB") : String(localized: "\($0) GB")
                         }
@@ -206,6 +218,13 @@ struct InstallationAssistantView: View {
     }
 
     func failed(_ msg: String) -> some View {
+        ViewThatFits(in: .vertical) {
+            failure(msg)
+            ScrollView { failure(msg).padding(28).frame(maxWidth: .infinity) }
+        }
+    }
+
+    private func failure(_ msg: String) -> some View {
         VStack(spacing: 14) {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 48)).foregroundStyle(.orange)
             Text("Installation failed").font(.title2.weight(.semibold))
@@ -244,10 +263,10 @@ struct InstallationAssistantView: View {
         }
     }
 
-    var nameTaken: Bool { FileManager.default.fileExists(atPath: VMLibrary.bundleURL(named: name.trimmingCharacters(in: .whitespaces)).path) }
+    var nameTaken: Bool { FileManager.default.fileExists(atPath: VMLibrary.bundleURL(named: settings.name.value.trimmingCharacters(in: .whitespaces)).path) }
 
     var detailsValid: Bool {
-        let n = name.trimmingCharacters(in: .whitespaces)
+        let n = settings.name.value.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, !n.contains("/"), !nameTaken else { return false }
         if ((provisioningAvailable && !isLinux && !isWindows) || isCloud || isWindows) && (username.isEmpty || password.count < 4) { return false }
         return true
@@ -256,17 +275,20 @@ struct InstallationAssistantView: View {
     func chooseIPSW() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "ipsw") ?? .data]
-        if panel.runModal() == .OK, let url = panel.url { source = .ipswFile(url) }
+        if panel.runModal() == .OK, let url = panel.url {
+            source = .ipswFile(url)
+            settings.suggestMacOS()
+        }
     }
 
     func create() {
         if case .linuxISO(let iso) = source { createLinux(iso: iso); return }
         if case .cloud(let distro) = source { createCloud(distro); return }
         if case .windowsISO(let iso, let arch) = source { createWindows(iso: iso, arch: arch); return }
-        var opts = MacInstaller.Options(name: name.trimmingCharacters(in: .whitespaces))
+        var opts = MacInstaller.Options(name: settings.name.value.trimmingCharacters(in: .whitespaces))
         opts.cpuCount = cpus
-        opts.memoryMiB = UInt64(memoryGB) << 10
-        opts.diskBytes = UInt64(diskGB) << 30
+        opts.memoryMiB = UInt64(settings.memoryGB.value) << 10
+        opts.diskBytes = UInt64(settings.diskGB.value) << 30
         if let screen = NSScreen.main {
             let px = CoherenceDisplay.pixels(for: screen)
             opts.display = VMConfig.DisplayConfig(widthPixels: px.width, heightPixels: px.height, pixelsPerInch: px.ppi)
@@ -313,14 +335,14 @@ struct InstallationAssistantView: View {
 
 extension InstallationAssistantView {
     func createWindows(iso: URL, arch: VMConfig.Architecture) {
-        var o = WindowsCreator.Options(name: name.trimmingCharacters(in: .whitespaces), installISO: iso)
+        var o = WindowsCreator.Options(name: settings.name.value.trimmingCharacters(in: .whitespaces), installISO: iso)
         o.architecture = arch
         // The stepper starts at half the cores, which is the right default for native Arm guests but
         // leaves an emulated x64 guest slow (TCG throughput scales with vCPU count). Use the
         // architecture's default unless the user moved the stepper away from its initial value.
         o.cpuCount = cpus == Self.defaultCPUs ? WindowsCreator.Options.defaultCPUCount(for: arch) : cpus
-        o.memoryMiB = UInt64(memoryGB) << 10
-        o.diskBytes = UInt64(diskGB) << 30
+        o.memoryMiB = UInt64(settings.memoryGB.value) << 10
+        o.diskBytes = UInt64(settings.diskGB.value) << 30
         o.account = (fullName, username, password)
         o.agentExecutable = AgentInstaller.windowsAgentExecutable(arch: arch)
         step = .working
@@ -354,12 +376,12 @@ extension InstallationAssistantView {
     }
 
     func createCloud(_ distro: CloudImageInstaller.Distro) {
-        var o = CloudImageInstaller.Options(name: name.trimmingCharacters(in: .whitespaces), fullName: fullName,
+        var o = CloudImageInstaller.Options(name: settings.name.value.trimmingCharacters(in: .whitespaces), fullName: fullName,
                                             username: username, password: password)
         o.distro = distro
         o.cpuCount = cpus
-        o.memoryMiB = UInt64(memoryGB) << 10
-        o.diskBytes = UInt64(diskGB) << 30
+        o.memoryMiB = UInt64(settings.memoryGB.value) << 10
+        o.diskBytes = UInt64(settings.diskGB.value) << 30
         if let screen = NSScreen.main {
             let px = CoherenceDisplay.pixels(for: screen)
             o.display = VMConfig.DisplayConfig(widthPixels: px.width, heightPixels: px.height, pixelsPerInch: px.ppi)
@@ -390,10 +412,10 @@ extension InstallationAssistantView {
     }
 
     func createLinux(iso: URL) {
-        var o = LinuxCreator.Options(name: name.trimmingCharacters(in: .whitespaces))
+        var o = LinuxCreator.Options(name: settings.name.value.trimmingCharacters(in: .whitespaces))
         o.cpuCount = cpus
-        o.memoryMiB = UInt64(memoryGB) << 10
-        o.diskBytes = UInt64(diskGB) << 30
+        o.memoryMiB = UInt64(settings.memoryGB.value) << 10
+        o.diskBytes = UInt64(settings.diskGB.value) << 30
         o.installISO = iso
         if let screen = NSScreen.main {
             let px = CoherenceDisplay.pixels(for: screen)
@@ -436,9 +458,10 @@ private struct SourceTile: View {
                 Spacer()
                 Text(title).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true) // rather than one line cut off
             }
             .padding(14)
-            .frame(height: 130)
+            .frame(height: 140)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(hovering && !disabled ? 0.07 : 0.04)))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
             .contentShape(RoundedRectangle(cornerRadius: 12))

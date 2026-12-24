@@ -46,7 +46,7 @@ func main() {
 		serialPath = flag.String("serial", "", "use the virtio-serial port at `PATH` (default: auto-detect "+transport.DefaultSerialPath+" on Linux, "+transport.DefaultWindowsSerialPath+" on Windows)")
 		port       = flag.Uint("port", protocol.VsockPort, "vsock port (Linux)")
 		display    = flag.String("display", "", "X display (Linux; default $DISPLAY)")
-		scale      = flag.Float64("scale", 0, "points-to-pixels scale (Linux; 0 = auto from Xft.dpi)")
+		scale      = flag.Float64("scale", 0, "points-to-pixels scale (Linux; 0 = auto from the desktop's settings)")
 		commandKey = flag.String("command-key", defaultCommandKey, "what the Mac ⌘ key becomes: super (alias win) or ctrl")
 		noResize   = flag.Bool("no-auto-resize", false, "do not switch X outputs to the host-requested (preferred) display mode")
 		logPath    = flag.String("log", defaultLogPath(), "append logs to `FILE` (\"-\" = stderr)")

@@ -13,7 +13,7 @@ Apple のフレームワークで対応できない場合（Windows 11、x86_64 
 ライセンスは Apache-2.0 です。
 
 - **AI エージェント向け**: `vitrinectl mcp` は [Model Context Protocol](docs/mcp.md) サーバーです。エージェントは
-  無人インストールで Windows 11 や Debian の VM を作成でき（macOS 27 ホストでは macOS も可能）、さらにその画面を見て、
+  無人インストールで Windows 11 や Linux の VM を作成でき（macOS 27 ホストでは macOS も可能）、さらにその画面を見て、
   クリックし、任意の言語で入力し、ゲストエージェント（または SSH）経由でコマンドの実行やファイルのコピーを行い、スナップショットや複製を作成できます。
   アプリのテストやバグの再現に使えるクリーンなマシン、あるいは Mac 本体ではなくエージェントに作業させるための場所として使えます。
   すべてローカルで動作し、クラウドサービスには何も送信されません。
@@ -59,10 +59,10 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | 機能 | Vitrine の対応状況と要件 |
 |---|---|
 | 価格 / ライセンス | 無料、Apache-2.0 |
-| AI エージェント（MCP） | 作成（Debian 13、Windows 11、macOS の無人インストール）、複製、起動/停止、スクリーンショット、クリック、入力（US キーボード、またはゲストエージェント経由で任意の文字）、コマンド実行とファイルコピー（ゲストエージェントまたは SSH）、スナップショット — [docs/mcp.md](docs/mcp.md) |
+| AI エージェント（MCP） | 作成（Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS の無人インストール）、複製、起動/停止、スクリーンショット、クリック、入力（US キーボード、またはゲストエージェント経由で任意の文字）、コマンド実行とファイルコピー（ゲストエージェントまたは SSH）、スナップショット — [docs/mcp.md](docs/mcp.md) |
 | シームレスなゲストウインドウ | macOS、Linux/X11、Windows のゲストエージェント |
 | ワンクリック macOS | macOS 27 のプロビジョニング＋エージェントの自動インストール |
-| ワンクリック Linux デスクトップ | クラウドイメージ＋cloud-init による Debian 13 Xfce |
+| ワンクリック Linux デスクトップ | クラウドイメージ＋cloud-init による Debian 13、Ubuntu 26.04 LTS、Fedora 45（Xfce） |
 | Windows 11 on Arm / x64 | QEMU＋HVF / 実験的な TCG エミュレーション |
 | スナップショット | バンドル内のディスクの APFS クローン、メモリ状態は任意。後述の「スナップショットの安全性」を参照 |
 | バックアップ | システム終了した VM を 1 つの圧縮された `.vitrinebackup` ファイルに書き出し、パスワードも設定可能。この Mac や別の Mac で新しい VM として復元できます。[バックアップと復元](#バックアップと復元)を参照 |
@@ -91,7 +91,7 @@ macOS 27 を実行する M1 Max でエンドツーエンドに検証済みです
   マウス、キーボード（ショートカットと合成テキストを含む）、双方向クリップボード。Finder から VM へのファイルのドラッグ
   （ゲストのデスクトップに置かれます）。サスペンド/再開。APFS スナップショット。
 - **Linux ゲスト（VZ）**: UEFI＋ISO によるインストール、ダイレクトカーネルブート（gzip および EFI-zboot カーネルは自動的に展開）、
-  cloud-init によるワンクリックの **Debian 13 Xfce**（ユーザー、SSH、デスクトップ、自動ログイン、virtiofs のマウント）、
+  cloud-init によるワンクリックの **Debian 13、Ubuntu 26.04、Fedora 45（Xfce）**（ユーザー、SSH、デスクトップ、自動ログイン、virtiofs のマウント）、
   x86_64 バイナリ用の Rosetta、シリアルコンソールのログ。
 - **QEMU バックエンド**: HVF 上の aarch64 と x86_64 エミュレーション（TCG）、UEFI、NVMe、USB インストールメディア、
   Windows 11 用の TPM 2.0（swtpm）、raw スキャンコードによるアプリ内 VNC ディスプレイ、QMP による制御、マイグレーションによる
@@ -119,7 +119,7 @@ macOS 27 を実行する M1 Max でエンドツーエンドに検証済みです
   Secure Boot を有効にした Windows は未検証）。
 - **言語**: アプリは英語、繁体字中国語、簡体字中国語、日本語に対応しており、システム設定で設定された言語に従います。
   言語の追加方法は [CONTRIBUTING.md](CONTRIBUTING.md#translations) に記載しています。CLI は英語です。
-- **AI エージェント（MCP）**: `vitrinectl mcp` により、MCP クライアントは Debian、Windows 11、macOS の無人インストールで
+- **AI エージェント（MCP）**: `vitrinectl mcp` により、MCP クライアントは Debian、Ubuntu、Fedora、Windows 11、macOS の無人インストールで
   VM を作成し、複製し、起動・停止し、画面を確認し、入力やクリックを行い（VM 自身のキーボードとポインターとして動作するため、
   ログイン画面やインストーラーでも使えます）、コマンドの実行やファイルのコピー（ユーザーがログインしていればゲストエージェント経由、そうでなければ SSH）を行い、スナップショットを作成できます
   — [docs/mcp.md](docs/mcp.md) を参照してください。US キーボードで入力できないテキスト（アクセント記号、CJK、絵文字）は
@@ -180,10 +180,16 @@ Apple が開発者チームに付与する entitlement が必要です。これ�
 **ファイル → 新規…**（File → New…、インストールアシスタント）を使用します:
 
 - **macOS をダウンロード**（Download macOS） — お使いの Mac が対応する最新バージョン。
-- **Debian 13 (Xfce)** — 自動的に構成される、すぐに使えるデスクトップ。
+- **Debian 13**、**Ubuntu 26.04 LTS**、**Fedora 45 (Xfce)** — 自動的に構成される、すぐに使えるデスクトップ。
 - **Linux** — 任意の arm64 インストーラー ISO（Ubuntu、Fedora、Debian…）。
 - **Windows 11** — Microsoft の ISO を選択し、Arm64（推奨 — x64 アプリは Prism 経由で動作）または
   x64（完全エミュレーション、実験的）を選びます。
+
+すぐに使える Linux デスクトップは、初回起動時にパッケージをダウンロードするため、ネットワーク接続が必要です。手元の環境では Fedora で約 3 分、
+Ubuntu で約 7 分、Debian で約 13 分かかりました。Ubuntu または Fedora で途中で中断された場合は、VM 内で
+`sudo vitrine-install-desktop` を実行してください。この 2 つには Web ブラウザーが含まれていません。Fedora の各リリースのサポート期間は約 13 か月で、
+次のリリースをインストールするには Vitrine の更新が必要です。GNOME は提供していません。Ubuntu と Fedora の GNOME セッションは Wayland 専用ですが、
+Vitrine の Linux エージェントは、シームレスモード、クリップボード、画面サイズの調整に X11 を必要とするためです。
 
 macOS VM でシームレスモードを使うには、VM ウインドウ上部のバーにある **許可…**（Allow…）をクリックし（または
 *アクション ▸ Vitrine Agent による制御を許可…*（Actions ▸ Allow Vitrine Agent Control…）を選択し）、一度だけ VM 内の
@@ -198,7 +204,7 @@ macOS VM でシームレスモードを使うには、VM ウインドウ上部�
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS VM
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # または ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任意の Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人インストールの Windows 11
 vitrinectl set win --eject                                # インストール後: インストーラーとシードのメディアを取り外す
@@ -360,7 +366,6 @@ CLI のライフサイクルランナーとエージェントプローブのテ�
 - VM ディスクの暗号化: VM ごとに暗号化された APFS スパースバンドルを使い、鍵は Touch ID で保護されたキーチェーンに保存。
   停止中の VM のディスクは読めず、ロックを解除するまで起動できないようにする（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux ゲスト: VM ウインドウにドロップしたファイルの受信（macOS と Windows のゲストは対応済み）。
-- ワンクリックでの Ubuntu と Fedora のデスクトップ導入（既存の Debian 13 Xfce に加えて）。Debian のイメージと同様に、必要なときにだけ進捗バー付きでダウンロードし、アプリには同梱しないため、配布パッケージは小さいままです。
 - AI エージェント（MCP）: OCR またはアクセシビリティツリー（Linux の AT-SPI、Windows の UI Automation）によるゲスト画面のテキスト読み取り。
   接続の切断やエージェントの再起動後も動き続けるコマンドジョブ。オフライン、または許可リスト方式のネットワークを使う使い捨てのサンドボックス VM。
 - 記録と再生: ゲスト内の一連のクリックとキー入力を記録し、スクリプトとして再生する。

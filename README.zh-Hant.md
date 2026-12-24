@@ -12,7 +12,7 @@ Vitrine 以原生速度在 Apple 的 Virtualization.framework 上執行虛擬機
 Apple 框架做不到的部分（Windows 11、x86_64 模擬）則交給 QEMU。採用 Apache-2.0 授權。
 
 - **給 AI agent**：`vitrinectl mcp` 是一個 [Model Context Protocol](docs/mcp.md) 伺服器。agent 可以
-  用無人值守安裝建立 Windows 11 或 Debian 虛擬機器（在 macOS 27 主機上也能建立 macOS），接著
+  用無人值守安裝建立 Windows 11 或 Linux 虛擬機器（在 macOS 27 主機上也能建立 macOS），接著
   觀看它的畫面、點按、以任何語言輸入文字、透過客體系統 agent（或 SSH）執行指令與複製檔案，還能為它拍快照或複製：
   一台乾淨的機器，可以拿來測試 App、重現 bug，或讓 agent 在裡面工作，而不是直接在你的 Mac 上動手。
   一切都在本機執行，不會傳到任何雲端服務。
@@ -57,10 +57,10 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 功能 | Vitrine 支援情況與需求 |
 |---|---|
 | 價格／授權 | 免費，Apache-2.0 |
-| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Windows 11、macOS）、複製、啟動／停止、截圖、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
+| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、複製、啟動／停止、截圖、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、快照——[docs/mcp.md](docs/mcp.md) |
 | 無縫客體系統視窗 | macOS、Linux/X11 與 Windows 客體系統 agent |
 | 一鍵安裝 macOS | macOS 27 自動佈建＋自動安裝 agent |
-| 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13 Xfce |
+| 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13、Ubuntu 26.04 LTS 與 Fedora 45（Xfce）|
 | Windows 11 on Arm／x64 | QEMU＋HVF／實驗性 TCG 模擬 |
 | 快照 | 以 APFS 複製套件內的磁碟，可選擇一併保存記憶體狀態；請見下方的快照安全性 |
 | 備份 | 將已關機的虛擬機器輸出成單一壓縮的 `.vitrinebackup` 檔案，可設定密碼；可在這台或另一台 Mac 上還原成新的虛擬機器。請見[備份與還原](#備份與還原) |
@@ -89,7 +89,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   滑鼠、鍵盤（含快速鍵與合成文字）、雙向剪貼板；可從 Finder 把檔案拖到虛擬機器上
   （檔案會出現在客體系統的桌面）；休眠／繼續執行；APFS 快照。
 - **Linux 客體系統（VZ）**：UEFI＋ISO 安裝、直接核心開機（自動解開 gzip 與 EFI-zboot 核心）、
-  透過 cloud-init 一鍵安裝 **Debian 13 Xfce**（使用者、SSH、桌面、自動登入、virtiofs 掛載）、
+  透過 cloud-init 一鍵安裝 **Debian 13、Ubuntu 26.04 與 Fedora 45（Xfce）**（使用者、SSH、桌面、自動登入、virtiofs 掛載）、
   以 Rosetta 執行 x86_64 二進位檔、序列主控台記錄。
 - **QEMU 後端**：HVF 上的 aarch64 與 x86_64 模擬（TCG）、UEFI、NVMe、USB 安裝媒體、供 Windows 11
   使用的 TPM 2.0（swtpm）、App 內建 VNC 顯示並傳送原始 scancode、QMP 控制、透過遷移（migration）
@@ -117,7 +117,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
   開啟 Secure Boot 的 Windows 尚未驗證）。
 - **語言**：App 提供英文、繁體中文、簡體中文和日文介面，並依照「系統設定」中設定的語言顯示；
   新增語言的方式請見 [CONTRIBUTING.md](CONTRIBUTING.md#translations)。CLI 為英文。
-- **AI agent（MCP）**：`vitrinectl mcp` 讓 MCP 用戶端能以無人值守安裝 Debian、
+- **AI agent（MCP）**：`vitrinectl mcp` 讓 MCP 用戶端能以無人值守安裝 Debian、Ubuntu、Fedora、
   Windows 11 或 macOS 的方式建立虛擬機器、複製它們、啟動與停止、看到它們的畫面、輸入文字
   與點按（以虛擬機器自己的鍵盤和指標裝置進行，所以在登入畫面與安裝程式中也能用）、執行指令與
   複製檔案（有使用者登入時透過客體系統 agent，否則透過 SSH），以及拍快照——請見 [docs/mcp.md](docs/mcp.md)。美式鍵盤打不出來的文字
@@ -178,10 +178,15 @@ ad-hoc 建置不需要 Apple 帳號。VZ 自己的橋接網路、VZ USB 直通�
 使用 **檔案 → 新增…（File → New…）**（即「安裝輔助程式」）：
 
 - **下載 macOS**——你的 Mac 所支援的最新版本。
-- **Debian 13 (Xfce)**——現成的桌面環境，自動完成設定。
+- **Debian 13**、**Ubuntu 26.04 LTS** 或 **Fedora 45 (Xfce)**——現成的桌面環境，自動完成設定。
 - **Linux**——任何 arm64 安裝 ISO（Ubuntu、Fedora、Debian……）。
 - **Windows 11**——選擇一個 Microsoft ISO；可選 Arm64（建議——x64 App 透過 Prism 執行）或
   x64（完整模擬，實驗性）。
+
+現成的 Linux 桌面會在第一次開機時下載套件，因此需要網路。在我們的測試中，Fedora 約需 3 分鐘、Ubuntu 約 7 分鐘、
+Debian 約 13 分鐘。Ubuntu 或 Fedora 若中途被打斷，請在虛擬機器中執行 `sudo vitrine-install-desktop`。
+這兩者不含網頁瀏覽器。Fedora 每個版本約支援 13 個月，要安裝下一版需先更新 Vitrine。不提供 GNOME：
+它在 Ubuntu 與 Fedora 中只能在 Wayland 上執行，而 Vitrine 的 Linux agent 需要 X11 才能提供無縫模式、剪貼板與顯示大小調整。
 
 要在 macOS 虛擬機器中使用無縫模式，請按一下虛擬機器視窗頂端橫幅中的 **允許…（Allow…）**（或選擇
 *動作 ▸ 允許 Vitrine Agent 控制…（Actions ▸ Allow Vitrine Agent Control…）*）一次，並在虛擬機器內允許兩個提示
@@ -195,7 +200,7 @@ ad-hoc 建置不需要 Apple 帳號。VZ 自己的橋接網路、VZ USB 直通�
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS 虛擬機器
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # 或 ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任何 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人值守安裝 Windows 11
 vitrinectl set win --eject                                # 安裝完成後：卸除安裝媒體與種子媒體
@@ -349,7 +354,6 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 加密的虛擬機器磁碟：每台虛擬機器一個加密的 APFS sparse bundle，金鑰存在鑰匙圈並以 Touch ID 保護；
   停止中的虛擬機器磁碟無法讀取，解鎖前也無法啟動（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客體系統：接收拖放到虛擬機器視窗的檔案（macOS 與 Windows 客體系統已支援）。
-- 一鍵安裝 Ubuntu 與 Fedora 桌面，與現有的 Debian 13 Xfce 並列。和 Debian 映像一樣，按需下載並顯示進度列，不內建於 App，因此安裝包維持小巧。
 - AI agent（MCP）：以文字讀取客體系統畫面，透過 OCR 或無障礙樹（Linux 的 AT-SPI、Windows 的
   UI Automation）；中斷連線與 agent 重啟後仍持續執行的指令工作；離線或僅允許特定網路的用完即丟沙盒虛擬機器。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。

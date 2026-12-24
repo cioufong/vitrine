@@ -1,7 +1,7 @@
 # Driving VMs from an AI agent (MCP)
 
 `vitrinectl mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio. An
-agent that speaks MCP can then create VMs with unattended Debian, Windows 11 or macOS installs, start
+agent that speaks MCP can then create VMs with unattended Debian, Ubuntu, Fedora, Windows 11 or macOS installs, start
 and stop them, look at their screens, type and click, run commands, copy files and take snapshots: for
 example, to test an app in a clean Windows or Linux guest, reproduce a bug in an older macOS, or walk
 through an installer.
@@ -33,8 +33,8 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 
 | Tool | What it does |
 |---|---|
-| `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one; `locale` = Setup language such as `zh-TW`, default the ISO's own) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
-| `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed |
+| `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13`, `ubuntu-26.04` or `fedora-45` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one; `locale` = Setup language such as `zh-TW`, default the ISO's own) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
+| `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed. For a running Linux VM with a desktop also `desktop`: `installing`, `done` or `stopped` |
 | `clone_vm` | Instant APFS copy of a VM that is not running, with its own MAC address; the guest account carries over. A suspended VM is refused: shut it down first |
 | `list_vms`, `vm_info` | VMs with state, OS, backend and size; one VM's IP address and configuration |
 | `start_vm` | Starts or resumes a VM in the background (`gui: true` opens a window). The VM keeps running after the server exits |
@@ -66,14 +66,21 @@ The guest account's password is random (20 letters and digits), handed to the cr
 stdin (`--password-stdin`, so it never shows in `ps`) and kept in the VM bundle's
 `guest-account.secret`, like a VM made in the app. No tool returns it, and the file tools refuse the
 VM library unless you allow it (see [Security](#security)). VM names are letters, digits, `.`, `-` and `_`
-(up to 64, starting with a letter or digit); usernames are lowercase letters, digits, `-` and `_`
-(up to 32, starting with a letter or `_`) and not a built-in account name such as `administrator` or
-`root`, since they end up in file names, cloud-init and `autounattend.xml`.
+(up to 64, starting with a letter or digit), since they end up in file names. Usernames, up to 32
+characters, end up in `autounattend.xml` and cloud-init: for Windows and macOS they are lowercase letters,
+digits, `-` and `_`, starting with a letter or `_`, and not a built-in account name such as
+`administrator` or `root`; for Linux letters, digits, `-`, `_` and `.`, not starting with `-`, not only
+digits, and not a user or group the system has itself, such as `root` or `lightdm`. Ubuntu also refuses
+names only in capitals, such as `LEO`: its `sudo` would take them for something else.
 
-After `create_status` says `running`, the guest is still finishing setup: Debian installs its
+After `create_status` says `running`, the guest is still finishing setup: Linux installs its
 packages (and Xfce) on first boot, Windows runs Setup and restarts by itself, macOS creates the
 account. `exec` works once the guest's SSH server is up or a user is logged in with the agent running, and `agentInstalled` turns true when
-Vitrine's agent is in. A failed job can leave a partial VM behind; delete it with
+Vitrine's agent is in. The agent is in minutes before a Linux desktop is complete, so wait for `desktop` to
+say `done`; `create_status` asks the guest for it and leaves it out when the guest doesn't answer.
+While a running guest doesn't answer, a call can take up to about 18 seconds; if that goes on, look with `screenshot`. `stopped`
+means the first boot was interrupted or had no network: in Ubuntu and Fedora run `sudo vitrine-install-desktop`
+in the guest (its log is `/var/log/vitrine-install-desktop.log`); Debian doesn't try again, a new VM does. A failed job can leave a partial VM behind; delete it with
 `vitrinectl delete <name>` before trying the same name again (the MCP server has no delete tool).
 
 ## Commands and file copies
@@ -180,7 +187,7 @@ would let use your Terminal.
 
 ```bash
 python3 scripts/tests/mcp-e2e.py .build/release/vitrinectl <running-linux-desktop-vm>
-python3 scripts/tests/mcp-create-e2e.py .build/release/vitrinectl <new-vm-name> [debian-13|windows-11|macos]
+python3 scripts/tests/mcp-create-e2e.py .build/release/vitrinectl <new-vm-name> [debian-13|ubuntu-26.04|fedora-45|windows-11|macos]
 python3 scripts/tests/mcp-unicode-e2e.py .build/release/vitrinectl <running-desktop-vm> [linux|windows]
 ./scripts/tests/automation-qemu-e2e.sh   # screenshots, typing and clicks on a QEMU guest
 ```

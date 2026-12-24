@@ -14,7 +14,7 @@ public enum VMBackup {
     /// What tests replace.
     struct Hooks {
         /// Free bytes on the disk that holds a folder; nil when the disk doesn't say.
-        var freeSpace: (URL) -> UInt64? = VMBackup.freeSpace
+        var freeSpace: (URL) -> UInt64? = DiskImage.freeSpace
         /// Runs when the settings were read, before the files are cloned.
         var beforeClones: () throws -> Void = {}
         /// Runs when the file is complete but not yet checked.
@@ -534,13 +534,6 @@ public enum VMBackup {
         func isLow(before bytes: UInt64 = 0) -> Bool {
             hooks.freeSpace(folder).map { $0 < reserve + bytes } ?? false
         }
-    }
-
-    private static func freeSpace(on folder: URL) -> UInt64? {
-        var info = statfs()
-        // Some network shares have no sizes at all.
-        guard statfs(folder.path, &info) == 0, info.f_blocks > 0 else { return nil }
-        return UInt64(info.f_bavail) * UInt64(info.f_bsize)
     }
 
     /// Equal for folders that share their free space, as APFS volumes in one container (disk3s1, disk3s5) do.

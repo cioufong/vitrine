@@ -11,7 +11,7 @@ Vitrine runs VMs on Apple's Virtualization.framework at native speed (macOS and 
 QEMU when Apple's framework can't (Windows 11, x86_64 emulation). Apache-2.0 licensed.
 
 - **For AI agents**: `vitrinectl mcp` is a [Model Context Protocol](docs/mcp.md) server. An agent can
-  create a Windows 11 or Debian VM with an unattended install (macOS too, on a macOS 27 host), then
+  create a Windows 11 or Linux VM with an unattended install (macOS too, on a macOS 27 host), then
   watch its screen, click, type in any language, run commands and copy files (through the guest agent, or SSH), and snapshot
   or clone it: a clean machine to test an app in, reproduce a bug on, or let an agent work in instead
   of on your Mac. Everything runs locally; nothing goes to a cloud service.
@@ -58,10 +58,10 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Feature | Vitrine support and requirements |
 |---|---|
 | Price / license | Free, Apache-2.0 |
-| AI agents (MCP) | Create (unattended Debian 13, Windows 11, macOS), clone, start/stop, screenshots, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), snapshots — [docs/mcp.md](docs/mcp.md) |
+| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), snapshots — [docs/mcp.md](docs/mcp.md) |
 | Seamless guest windows | macOS, Linux/X11 and Windows guest agents |
 | One-click macOS | macOS 27 provisioning + automatic agent installation |
-| One-click Linux desktop | Debian 13 Xfce from cloud image + cloud-init |
+| One-click Linux desktop | Debian 13, Ubuntu 26.04 LTS and Fedora 45 with Xfce, from cloud image + cloud-init |
 | Windows 11 on Arm / x64 | QEMU + HVF / experimental TCG emulation |
 | Snapshots | APFS clones of bundle-contained disks, optional memory state; see snapshot safety below |
 | Backups | A VM that is shut down as one compressed `.vitrinebackup` file, with a password if you like; restored as a new VM on this or another Mac. See [backup and restore](#backup-and-restore) |
@@ -89,8 +89,8 @@ Verified end-to-end on an M1 Max running macOS 27:
   mouse, keyboard (incl. shortcuts and synthesized text), two-way clipboard; drag files from Finder onto
   the VM (they land on the guest Desktop); suspend/resume; APFS snapshots.
 - **Linux guests (VZ)**: UEFI + ISO installs, direct kernel boot (gzip and EFI-zboot kernels unpacked
-  automatically), one-click **Debian 13 Xfce** via cloud-init (user, SSH, desktop, autologin, virtiofs
-  mount), Rosetta for x86_64 binaries, serial console log.
+  automatically), one-click **Debian 13, Ubuntu 26.04 and Fedora 45 with Xfce** via cloud-init (user, SSH,
+  desktop, autologin, virtiofs mount), Rosetta for x86_64 binaries, serial console log.
 - **QEMU backend**: aarch64 on HVF and x86_64 emulation (TCG), UEFI, NVMe, USB installer media, TPM 2.0
   (swtpm) for Windows 11, in-app VNC display with raw scancodes, QMP control, suspend/resume via
   migration (USB audio is hot-unplugged around it so even Windows on Arm can suspend).
@@ -121,7 +121,7 @@ Verified end-to-end on an M1 Max running macOS 27:
   follows the language set in System Settings; adding one is described in
   [CONTRIBUTING.md](CONTRIBUTING.md#translations). The CLI is English.
 - **AI agents (MCP)**: `vitrinectl mcp` lets an MCP client create VMs with unattended Debian,
-  Windows 11 or macOS installs, clone them, start and stop them, see their screens, type
+  Ubuntu, Fedora, Windows 11 or macOS installs, clone them, start and stop them, see their screens, type
   and click (as the VM's own keyboard and pointer, so also at login screens and in installers), run
   commands and copy files (through the guest agent while a user is logged in, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
   keyboard can't type (accents, CJK, emoji) goes through the guest agent. Created end to end through
@@ -181,10 +181,17 @@ your own team: see [docs/signing.md](docs/signing.md).
 Use **File → New…** (the Installation Assistant):
 
 - **Download macOS** — newest version your Mac supports.
-- **Debian 13 (Xfce)** — ready-made desktop, configured automatically.
+- **Debian 13**, **Ubuntu 26.04 LTS** or **Fedora 45 (Xfce)** — ready-made desktop, configured automatically.
 - **Linux** — any arm64 installer ISO (Ubuntu, Fedora, Debian…).
 - **Windows 11** — pick a Microsoft ISO; choose Arm64 (recommended — x64 apps run through Prism) or
   x64 (full emulation, experimental).
+
+The first boot of a ready-made Linux desktop downloads its packages, so it needs a network. Here it took
+about 3 minutes for Fedora, 7 for Ubuntu and 13 for Debian. If it was interrupted in Ubuntu or Fedora,
+run `sudo vitrine-install-desktop` in the VM. These two come without a web browser. Fedora supports a
+release for about 13 months, and the next one needs an update of Vitrine. GNOME isn't offered: its session
+runs only on Wayland in Ubuntu and Fedora, and Vitrine's Linux agent needs X11 for seamless mode, the
+clipboard and the display size.
 
 For seamless mode in a macOS VM, click **Allow…** in the bar at the top of the VM window (or choose
 *Actions ▸ Allow Vitrine Agent Control…*) once and allow both prompts inside the VM (Screen Recording
@@ -198,7 +205,7 @@ drive from the host never shows them. Linux and Windows agents need no permissio
 ```bash
 ./scripts/build-cli.sh                                   # .build/release/vitrinectl
 vitrinectl create dev --user me --password '…'            # macOS VM
-vitrinectl create-linux deb --distro debian-13 --user me --password '…'
+vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # or ubuntu-26.04, fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # any Linux ISO (VZ)
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # unattended Windows 11
 #   Setup answers in the ISO's own language (sources/lang.ini); --locale zh-TW picks one
@@ -365,8 +372,6 @@ and scripted agents; they never boot guests.
 - Encrypted VM disks: an encrypted APFS sparse bundle per VM, its key in the Keychain behind
   Touch ID, so a stopped VM's disks can't be read and it can't start until you unlock it ([#4](https://github.com/cioufong/vitrine/issues/4)).
 - Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
-- One-click Ubuntu and Fedora desktops, alongside the Debian 13 Xfce one. Like the Debian image, they
-  are downloaded on demand with a progress bar and never bundled in the app, so the download stays small.
 - AI agents (MCP): read a guest screen as text, through OCR or accessibility trees (AT-SPI on Linux,
   UI Automation on Windows); command jobs that survive disconnects and agent restarts; throwaway
   sandbox VMs with offline or allow-listed networking.

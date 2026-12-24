@@ -24,8 +24,10 @@ VMs
   create-windows <name> --iso PATH [--arch x64] [--user NAME --password PW|--password-stdin] [--locale zh-TW] [--cpus N] [--memory 8G] [--disk 80G]
                                          Windows 11 on QEMU (Arm64 via HVF; x64 emulated)
   screenshot <name> <out.png>            Save the display of a running VM (full resolution PNG)
-  create-linux <name> --distro debian-13 --user NAME --password PW|--password-stdin [--desktop no]
-                                         One-click Linux from an official cloud image + cloud-init
+  create-linux <name> --distro debian-13|ubuntu-26.04|fedora-45 --user NAME --password PW|--password-stdin
+                      [--full-name "Full Name"] [--desktop no]
+                                         One-click Linux from an official cloud image + cloud-init. The first
+                                         boot installs an Xfce desktop over the network
   run <name> [--gui] [--recovery] [--console]
                                          Run a VM (headless unless --gui); --console streams the Linux serial console
   stop <name> [--force]                  Shut down a VM started by another vitrinectl/Vitrine process
@@ -915,7 +917,8 @@ do {
                 case .configuring: FileHandle.standardError.write(Data("building cloud-init seed…\n".utf8))
                 }
             }
-            print("created \(b.url.path)\nFirst boot installs the desktop (several minutes). Start: vitrinectl run \(b.name) --gui")
+            let next = options.desktop ? "First boot installs the desktop (several minutes). Start: vitrinectl run \(b.name) --gui" : "Start: vitrinectl run \(b.name)"
+            print("created \(b.url.path)\n\(next)")
         }
 
     case "create-linux":

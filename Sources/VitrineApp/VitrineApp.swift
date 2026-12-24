@@ -29,6 +29,9 @@ struct VitrineApp: App {
             InstallationAssistantView().environmentObject(model)
         }
         .windowResizability(.contentSize)
+        // Without this it opens at its least height. The 100 only have to cover the title bar: SwiftUI cuts
+        // the window to the content's largest height, and AssistantWindow.fit to the screen.
+        .defaultSize(width: AssistantWindow.width, height: AssistantWindow.height + 100)
 
         Window("Software Update", id: "update") { UpdateView() }
             .windowResizability(.contentSize)
