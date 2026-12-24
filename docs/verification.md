@@ -23,7 +23,7 @@ library, Fedora 45 with Xfce, agent 0.7.0. All rows on Virtualization.framework 
 | while the guest restarts: asked to end, reported as stopped | PASS |
 | started, read from an offset, waited for, stopped and listed through `vitrinectl mcp` | PASS |
 
-The first two rows ran before the review's fixes, the others after them. Not run in a VM: macOS guests (the agent's own program was
+The first two rows ran before the review's fixes, the others after them but before its last two (a job that is starting, a shutdown with a full disk), which have unit tests or were checked by reading. Not run in a VM: macOS guests (the agent's own program was
 tested on the Mac itself), Ubuntu and Debian, a guest without systemd, a hung user bus, a real out-of-memory guest (the unit's limit was
 lowered instead), an older Vitrine as the VM's owner. Windows guests don't have jobs.
 

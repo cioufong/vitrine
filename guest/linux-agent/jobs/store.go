@@ -195,7 +195,8 @@ func inspect(folder string) (protocol.JobInfo, bool) {
 	ended := func() bool { return readJSON(filepath.Join(folder, endFile), &end) == nil }
 	// The end is written before the lock goes, so a free lock without an end, looked for again, means it is gone.
 	if !ended() {
-		if locked(folder) || comingUp(folder, job) {
+		// In this order: the lock can appear between the two.
+		if comingUp(folder, job) || locked(folder) {
 			return info, true
 		}
 		if !ended() {

@@ -34,7 +34,7 @@ downloads take longer than that, and `exec` ends after an hour at most.
   Without systemd, and on macOS, a new session is enough.
 - The Mac chooses the ID, so a job whose start was cut off can be found with `list_jobs`; nothing is started twice.
 - Stopping creates `stop`; the supervisor sends SIGTERM to the process group and SIGKILL to what is left after five seconds. It does
-  the same when it is told to end itself (SIGTERM, as when the guest shuts down), so a command never runs without a supervisor.
+  the same when it is told to end itself (SIGTERM, as when the guest shuts down), so the command ends with it (unless the supervisor is killed outright).
 - A command that fills the disk: a reserved file makes room for `end.json`, and the supervisor tries for ten minutes.
 - `output` keeps the first 64 MiB; the rest is dropped and the result says so. The command never blocks on it.
 - `read_job` returns up to 64 KiB from `offset` and the offset for the next call, or the last 16 KiB without one. `wait`

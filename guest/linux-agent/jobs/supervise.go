@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -82,14 +83,20 @@ func Supervise(folder string) int {
 	// Room to write the end down when the command fills the disk.
 	reserve := filepath.Join(folder, reserveFile)
 	os.WriteFile(reserve, bytes.Repeat([]byte("vitrine\n"), 8<<10), 0o600)
-	end := runJob(folder)
+	// As when the guest shuts down: the command must not go on without its supervisor.
+	told, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer cancel()
+	end := runJob(told, folder)
 	end.Ended = time.Now().Unix()
 	os.Remove(reserve)
-	for tries := 0; ; tries++ {
+	for left := endTries; ; left-- {
 		if err = writeJSON(filepath.Join(folder, endFile), end); err == nil {
 			return 0
 		}
-		if tries == endTries {
+		if told.Err() != nil {
+			left = min(left, 3) // don't hold up a shutdown
+		}
+		if left == 0 {
 			fmt.Fprintln(os.Stderr, "vitrine-agent: job:", err)
 			return 1
 		}
@@ -97,14 +104,11 @@ func Supervise(folder string) int {
 	}
 }
 
-func runJob(folder string) endRecord {
+func runJob(told context.Context, folder string) endRecord {
 	failed := func(format string, args ...any) endRecord {
 		why := fmt.Sprintf(format, args...)
 		return endRecord{Reason: &why}
 	}
-	// As when the guest shuts down: the command must not go on without its supervisor.
-	told := make(chan os.Signal, 1)
-	signal.Notify(told, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	var job jobRecord
 	if err := readJSON(filepath.Join(folder, jobFile), &job); err != nil {
 		return failed("could not start the command: %v", err)
@@ -155,7 +159,7 @@ func runJob(folder string) endRecord {
 			if exists(folder, stopFile) {
 				why = "stopped"
 			}
-		case <-told:
+		case <-told.Done():
 			why = "stopped with its supervisor, as when the guest shuts down"
 		case err := <-done:
 			drain()

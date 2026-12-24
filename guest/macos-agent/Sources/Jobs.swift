@@ -163,7 +163,8 @@ final class Jobs {
         var info = JobInfo(job: job.lastPathComponent, command: shorten(record.command), state: JobInfo.running, started: record.started)
         var end: End? = read(job, File.end)
         if end == nil {
-            if isLocked(job) || comingUp(job, record) { return info }
+            // In this order: the lock can appear between the two.
+            if comingUp(job, record) || isLocked(job) { return info }
             // The end is written before the lock goes: looked for again, its absence means the supervisor is gone.
             end = read(job, File.end)
         }
@@ -276,14 +277,18 @@ final class Jobs {
         // Room to write the end down when the command fills the disk.
         let reserve = job.appendingPathComponent(File.reserve)
         try? Data(repeating: 0x76, count: 64 << 10).write(to: reserve)
-        var end = run(job)
+        let told = Told()
+        var end = run(job, told)
         end.ended = Int64(Date().timeIntervalSince1970)
         try? FileManager.default.removeItem(at: reserve)
-        for _ in 0...endTries {
-            if (try? write(end, job, File.end)) != nil { return 0 }
+        var left = endTries
+        while (try? write(end, job, File.end)) == nil {
+            if told.toStop { left = min(left, 3) } // don't hold up a shutdown
+            if left == 0 { return 1 }
+            left -= 1
             sleep(1)
         }
-        return 1
+        return 0
     }
 
     /// Signals that would end the supervisor and leave its command running, as at a shutdown.
@@ -306,9 +311,8 @@ final class Jobs {
         var toStop: Bool { lock.lock(); defer { lock.unlock() }; return received }
     }
 
-    private static func run(_ job: URL) -> End {
+    private static func run(_ job: URL, _ told: Told) -> End {
         func failed(_ why: String) -> End { End(ended: 0, exitCode: nil, reason: why) }
-        let told = Told()
         guard let record: Record = read(job, File.job) else { return failed("could not start the command: \(File.job) is unreadable") }
         guard !exists(job, File.stop) else { return failed("stopped before it started") }
         let output = open(job.appendingPathComponent(File.output).path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)

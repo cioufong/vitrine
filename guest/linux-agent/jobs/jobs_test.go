@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -210,6 +211,32 @@ func TestTheEndIsWrittenOnceThereIsRoom(t *testing.T) {
 	}
 	if exists(mustFolder("0000000b"), reserveFile) {
 		t.Error("the reserve stays")
+	}
+}
+
+func TestAStartingJobIsNeverInterrupted(t *testing.T) {
+	setup(t)
+	done := make(chan struct{})
+	defer close(done)
+	var folder atomic.Value
+	folder.Store(mustFolder("00000100"))
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if j, ok := inspect(folder.Load().(string)); ok && j.State == protocol.JobInterrupted {
+				t.Error("interrupted while it starts")
+				return
+			}
+		}
+	}()
+	for i := range 40 {
+		id := fmt.Sprintf("%08x", 0x100+i)
+		folder.Store(mustFolder(id))
+		begin(t, id, "true")
 	}
 }
 
