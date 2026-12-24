@@ -78,8 +78,10 @@ public enum QEMUArguments {
 
     /// Size of the virtio-gpu host-visible memory window for 3D (blob resources). 8 GiB is what the
     /// spike tested; smaller guests get a window no bigger than their RAM.
+    /// QEMU aborts unless it is a power of two.
     public static func hostMemory3D(config: VMConfig) -> String {
-        "\(min(config.memoryMiB, 8192))M"
+        let most = max(1, min(config.memoryMiB, 8192))
+        return "\(UInt64(1) << (63 - most.leadingZeroBitCount))M"
     }
 
     public static func build(config: VMConfig, bundle: VMBundle, env: QEMUEnvironment, sockets: QEMUSockets,

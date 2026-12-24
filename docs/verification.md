@@ -19,14 +19,15 @@ Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, mov
 | Without the loader at the fallback path (`EFI/BOOT` renamed), as Debian installs: starts; with an empty variable store instead: "No bootable option or device was found" | PASS |
 | Sparse disk (ASIF, 16 GB with 1.4 GB in it): copied in 8 s to a raw image of the same size on disk, starts | PASS |
 | `set --3d on`: the guest's virtio-gpu reports `+virgl` and a host memory window, `/dev/dri/renderD128` is there | PASS |
+| Fedora 45 (cloud image, SELinux enforcing) with 3 GB of memory, moved, 3D on: starts from its own boot entry, disk still `vda`, adapter still `enp0s1`, `/dev/dri/renderD128` is there | PASS, after a fix: 3D stopped QEMU at start unless the VM had 1, 2, 4 or at least 8 GB |
 | All 16 GB of the raw copy compared with the sparse original | identical |
 | Ctrl-C while the sparse disk is copied: nothing left behind, no snapshot, image not attached | PASS |
 | Killed (SIGKILL) while it is copied: the VM starts on Virtualization.framework, and the unfinished copy is removed then | PASS |
 | The button in Configuration ▸ Hardware ▸ Graphics, its question, and the VM afterwards | PASS |
 | Snapshot restored: a Virtualization.framework VM again, with its sparse disk and `/mnt/vitrine` | PASS |
 
-Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Fedora and Debian
-themselves, direct kernel boot, and a 3D program in the moved guest (it had none installed).
+Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Debian
+itself, direct kernel boot, and a 3D program in the moved guest (it had none installed).
 
 ## Isolation and sandboxes (2026-12-24)
 
