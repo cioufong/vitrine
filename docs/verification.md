@@ -43,6 +43,31 @@ Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, mov
 Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Debian
 itself, direct kernel boot, and 3D in a moved VM with a desktop.
 
+## Networks, isolation and sandboxes with Windows (2026-12-24)
+
+Windows 11 Pro on Arm, build 26300.9457 from the zh-TW ISO, installed with `create-windows` (6 vCPU, 8 GB), agent 0.7.0, QEMU 11.2.0, macOS 27.2.1.
+Debug build of `vitrinectl` at 0.5.0; for the VPN and proxy rows it kept its secrets in a keychain made for the test. The WireGuard and SOCKS5 servers were the test's own, on the same Mac.
+
+| Check | Result |
+|---|---|
+| Only `example.com` allowed | PASS: it opens; `github.com`, `www.example.com`, `http://1.1.1.1`, the Mac's LAN address, the router, 10.0.2.2 and 10.0.2.4 don't; a DNS query to 8.8.8.8 gets "no such name" |
+| Suspended and resumed with allowed sites | **FAIL**: the allowed site is refused until Windows forgets its address (up to a minute) or `ipconfig /flushdns`. The new gateway doesn't know what the old one had answered |
+| Gateway killed | nothing connects any more, no other gateway starts, the VM's log says so |
+| Offline | nothing reachable |
+| WireGuard | PASS: sites, DNS and UDP; the Mac's and the VPN's private addresses are refused; no socket but WireGuard's. Server stopped: no connection. Server frozen and continued: online again by itself. Suspend and resume: PASS |
+| SOCKS5 with a password | PASS for TCP; connections to the proxy only. UDP gets no answer, but the program waits for its own timeout instead of hearing "refused" at once |
+| Time zones `Asia/Tokyo`, `America/New_York`, back to the Mac's | PASS |
+| Isolated, on the shared network | PASS: no shared folder (`Z:` is there without isolation) and nothing on 10.0.2.4; `drop` and `usb attach` refused; a folder shared while it runs isn't seen. Services on the Mac's 127.0.0.1 answer at 10.0.2.2, as documented |
+| Sandbox through `vitrinectl mcp`, one site, disposable | PASS: that site only, no share, a file is gone after a restart, `delete_sandbox` refuses the original. Agent after about 40 s, once more than 70 s |
+| `exec` with exit code and stderr, `push` and `pull` of a folder with Chinese names | PASS |
+| `exec`: Chinese output of Windows' own commands | **FAIL**: unreadable. They write in the system's code page (950), which is taken for UTF-8 |
+| `read-screen` | reads the desktop and taskbar, with a few characters wrong |
+
+Windows shows such a VM as without internet when only some sites are allowed, because its own test site isn't. Once, on the first start after the change from allowed sites back to the
+shared network, SSH took about three minutes to answer; two later starts took 13 and 18 s, and the cause wasn't found.
+
+Not tested: the clipboard, camera, microphone and Bluetooth of an isolated VM, the app's windows, x64 Windows, and macOS guests.
+
 ## Isolation and sandboxes (2026-12-24)
 
 Ubuntu 26.04, driven through `vitrinectl mcp`: a sandbox of `g1` (Virtualization.framework) and one of `g2` (QEMU), each made from a VM with a
