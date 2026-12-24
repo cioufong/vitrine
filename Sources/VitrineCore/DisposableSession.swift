@@ -51,19 +51,13 @@ public struct DisposableSession {
         guard isPending else { return false }
         let keep = (try? bundle.loadConfig())?.features.disposable == false
         if keep {
-            try self.keep()
+            var marker = try JSONDecoder().decode(Marker.self, from: Data(contentsOf: markerURL))
+            marker.restored = true
+            try JSONEncoder().encode(marker).write(to: markerURL, options: .atomic)
+            try finishCleanup(marker)
             return false
         }
         return try discard()
-    }
-
-    /// Makes the run's changes permanent, and the state to go back to from the next run on.
-    public func keep() throws {
-        guard isPending else { return }
-        var marker = try JSONDecoder().decode(Marker.self, from: Data(contentsOf: markerURL))
-        marker.restored = true
-        try JSONEncoder().encode(marker).write(to: markerURL, options: .atomic)
-        try finishCleanup(marker)
     }
 
     /// Restores the recorded baseline and forgets it.

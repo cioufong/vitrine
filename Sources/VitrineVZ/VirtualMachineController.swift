@@ -133,7 +133,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     private var starting: StartAttempt?
     /// Whether the run lock was taken by this controller's run. The process holds it for others too: an export
     /// or a snapshot of the VM once it is shut down.
-    private var ownsRunLock = false
+    var ownsRunLock = false
     /// How many runs there have been, with the one that goes on.
     private(set) var runs = 0
     private func releaseRunLock() {
@@ -214,11 +214,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         try await machine.start()
     }
 
-    private func qemuExited(_ exit: QEMUExit) {
+    func qemuExited(_ exit: QEMUExit) {
         if state == .suspending { return }
         if WindowsSetup(config).isFinished(by: exit, isRunning: state == .running) {
-            finishWindowsSetup()
-            return
+            // A disposable run is discarded, setup or not: only the guest says that this was setup. It keeps its installer.
+            guard config.features.disposable, DisposableSession(bundle: bundle).isPending else { return finishWindowsSetup() }
+            log.write("Windows setup finished in a disposable run, which is discarded; turn disposable mode off to install Windows")
         }
         if exit.killedByHost, state != .stopping {
             log.write("QEMU was terminated from the host (status \(exit.status))")
@@ -308,8 +309,6 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     }
 
     private func finishWindowsSetup() {
-        // A disposable VM goes back to the installed Windows from here on, not to the empty disk.
-        do { try DisposableSession(bundle: bundle).keep() } catch { return didStop(error: error) }
         restartingAfterSetup = true
         var ejected: [String] = []
         _ = try? updateConfig(validating: false) { ejected = $0.ejectInstallMedia(in: bundle) }

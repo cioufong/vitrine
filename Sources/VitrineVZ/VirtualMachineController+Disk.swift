@@ -50,7 +50,9 @@ extension VirtualMachineController {
     public func growSystemDisk(to bytes: UInt64) throws {
         if let reason = diskGrowBlocker { throw VitrineError.invalidConfig(reason.message) }
         try bundle.withExclusiveLock {
-            try saveConfig(growSystemDiskWhileLocked(to: bytes, proposedConfig: bundle.loadConfig()))
+            try bundle.withConfigLock {
+                try saveConfig(growSystemDiskWhileLocked(to: bytes, proposedConfig: bundle.loadConfig()))
+            }
         }
         log.write("system disk grown to \(formatBytes(bytes)); the guest partition is extended on next start")
     }

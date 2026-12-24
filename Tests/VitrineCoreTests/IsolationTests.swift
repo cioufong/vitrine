@@ -224,24 +224,6 @@ final class IsolationTests: XCTestCase {
         XCTAssertFalse(try vm.loadConfig().features.clipboard)
     }
 
-    func testAKeptRunIsTheNewBaseline() throws {
-        var c = shared()
-        c.features.disposable = true
-        let vm = try makeVM(c)
-        try vm.withExclusiveLock {
-            let run = DisposableSession(bundle: vm)
-            try run.begin()
-            try Data("installed".utf8).write(to: vm.resolve("disk.img"))
-            try run.keep()
-            XCTAssertFalse(run.isPending)
-            XCTAssertFalse(try run.end())
-            try run.begin()
-            try Data("used".utf8).write(to: vm.resolve("disk.img"))
-            XCTAssertTrue(try run.end())
-        }
-        XCTAssertEqual(try Data(contentsOf: vm.resolve("disk.img")), Data("installed".utf8))
-    }
-
     func testARemovedDiscDoesNotKeepARunFromBeingDiscarded() throws {
         var c = shared()
         c.features.disposable = true

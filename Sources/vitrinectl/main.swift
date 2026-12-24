@@ -742,15 +742,15 @@ do {
             guard response.ok else { throw VitrineError.backend(response.error ?? "could not edit port forwards") }
         } else {
             try b.withExclusiveLockIfStopped {
-                var c = try b.loadConfig()
-                if let f = request.portForward {
-                    c.network.portForwards.removeAll { $0.hostPort == f.hostPort && $0.proto == f.proto }
-                    c.network.portForwards.append(f)
-                } else if let port = request.hostPort {
-                    c.network.portForwards.removeAll { $0.hostPort == port }
+                try b.updateConfig { c in
+                    if let f = request.portForward {
+                        c.network.portForwards.removeAll { $0.hostPort == f.hostPort && $0.proto == f.proto }
+                        c.network.portForwards.append(f)
+                    } else if let port = request.hostPort {
+                        c.network.portForwards.removeAll { $0.hostPort == port }
+                    }
+                    try c.validate(bundle: b)
                 }
-                try c.validate(bundle: b)
-                try b.saveConfig(c)
             }
         }
         if let f = request.portForward {
@@ -762,9 +762,9 @@ do {
     case "share":
         let sub = args.arg(0, "list|add|remove")
         let b = try VMLibrary.find(args.arg(1, "name"))
-        var c = try b.loadConfig()
         switch sub {
         case "list":
+            let c = try b.loadConfig()
             if c.shares.isEmpty { print("no shared folders") }
             for s in c.shares { print("\(s.name)\t\(s.hostPath)\(s.readOnly ? "\t(read-only)" : "")") }
             switch c.guestOS {
@@ -777,20 +777,20 @@ do {
         case "add":
             let path = URL(fileURLWithPath: (args.arg(2, "host-path") as NSString).expandingTildeInPath).standardizedFileURL.path
             let name = args.options["as"] ?? URL(fileURLWithPath: path).lastPathComponent
-            // Replacing a folder of the same name keeps its drive letter.
-            let letter = c.shares.first { $0.name == name }?.driveLetter
-            c.shares.removeAll { $0.name == name }
-            var share = VMConfig.SharedDirectory(hostPath: path, name: name, readOnly: args.flags.contains("ro"))
-            share.driveLetter = letter
-            c.shares.append(share)
-            if c.guestOS == .windows { c.assignDriveLetters() }
-            try c.validate(bundle: b)
-            try b.saveConfig(c)
+            try b.updateConfig { c in
+                // Replacing a folder of the same name keeps its drive letter.
+                let letter = c.shares.first { $0.name == name }?.driveLetter
+                c.shares.removeAll { $0.name == name }
+                var share = VMConfig.SharedDirectory(hostPath: path, name: name, readOnly: args.flags.contains("ro"))
+                share.driveLetter = letter
+                c.shares.append(share)
+                if c.guestOS == .windows { c.assignDriveLetters() }
+                try c.validate(bundle: b)
+            }
             print("shared \(path) as \(name)\(liveReloadShares(b))")
         case "remove":
             let name = args.arg(2, "share-name")
-            c.shares.removeAll { $0.name == name }
-            try b.saveConfig(c)
+            try b.updateConfig { $0.shares.removeAll { $0.name == name } }
             print("removed \(name)\(liveReloadShares(b))")
         default: die("unknown share subcommand \(sub)")
         }
