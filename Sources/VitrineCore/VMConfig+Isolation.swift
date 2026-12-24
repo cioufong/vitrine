@@ -62,6 +62,9 @@ public extension VMConfig {
         features.microphone = now.features.microphone
         features.usbConnect = now.features.usbConnect
         features.gdbPort = now.features.gdbPort
+        // The time zone tells where the Mac is.
+        features.timeSync = now.features.timeSync
+        features.timeZone = now.features.timeZone
         features.isolated = now.features.isolated
         features.sandbox = now.features.sandbox
     }

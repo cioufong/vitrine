@@ -308,6 +308,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     }
 
     private func finishWindowsSetup() {
+        // A disposable VM goes back to the installed Windows from here on, not to the empty disk.
+        do { try DisposableSession(bundle: bundle).keep() } catch { return didStop(error: error) }
         restartingAfterSetup = true
         var ejected: [String] = []
         _ = try? updateConfig(validating: false) { ejected = $0.ejectInstallMedia(in: bundle) }

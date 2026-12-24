@@ -29,7 +29,9 @@ public extension VMBundle {
         return changed
     }
 
-    private func withConfigLock<T>(_ body: () throws -> T) throws -> T {
+    /// For writers that need more than `updateConfig`: load the configuration in `body` and save it there with `saveConfig`.
+    /// Not reentrant either.
+    func withConfigLock<T>(_ body: () throws -> T) throws -> T {
         let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else { return try body() } // loadConfig reports what is wrong with the bundle
         defer { close(fd) } // also drops the lock

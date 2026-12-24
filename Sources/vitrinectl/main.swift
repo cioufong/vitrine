@@ -444,7 +444,7 @@ do {
             try ensure3DRuntime()
         }
         let gateway = try GatewayOptions(args)
-        try b.withExclusiveLock {
+        try b.withExclusiveLock { try b.withConfigLock {
             // Re-read only after locking: no start/snapshot/config transaction may race this edit.
             var c = try b.loadConfig()
             let changingHardware = growTo != nil || args.flags.contains("eject")
@@ -550,7 +550,7 @@ do {
                 print("ejected \(media.joined(separator: ", "))")
             }
             if let bytes = growTo { print("grew the system disk to \(formatBytes(bytes)); the guest partition is extended on next start") }
-        }
+        } }
         print("updated \(b.name)")
 
     case "drivers":
@@ -560,7 +560,7 @@ do {
             die("the driver disc is for Windows guests on QEMU")
         }
         func whileShutDown(_ edit: (inout VMConfig) throws -> Void) throws {
-            try b.withExclusiveLock {
+            try b.withExclusiveLock { try b.withConfigLock {
                 // Re-read only after locking: no start/snapshot/config transaction may race this edit.
                 var c = try b.loadConfig()
                 if b.hasSavedState {
@@ -569,7 +569,7 @@ do {
                 try edit(&c)
                 try c.validate(bundle: b)
                 try b.saveConfig(c)
-            }
+            } }
         }
         if args.flags.contains("3d") {
             runAsync {

@@ -97,6 +97,7 @@ final class IsolationTests: XCTestCase {
         c.features.microphone = false
         c.features.usbConnect = .keepOnMac
         c.features.gdbPort = nil
+        c.features.timeZone = "Asia/Tokyo"
     }
 
     func testAnAgentsRestoreKeepsTheAccessOfNow() throws {
@@ -181,17 +182,79 @@ final class IsolationTests: XCTestCase {
         XCTAssertEqual(try vm.loadConfig(), c)
     }
 
+    func testAnAgentsRestorePlugsNoImageBackIn() throws {
+        let vm = try makeVM(shared()), store = SnapshotStore(bundle: vm)
+        try Data("memory".utf8).write(to: vm.savedStateURL)
+        try JSONEncoder().encode([USBAttachment.image(path: "/Users/ann/private.iso", readOnly: true)]).write(to: vm.suspendedUSBURL)
+        let snap = try store.create(name: "plugged in")
+        try store.restore(snap.id, access: .asNow) // It is still suspended with it.
+        try vm.updateConfig { $0.features.timeZone = "Asia/Tokyo" }
+        try store.restore(snap.id, access: .asNow)
+        XCTAssertEqual(try vm.loadConfig().features.timeZone, "Asia/Tokyo")
+        try vm.discardSavedState()
+        try? FileManager.default.removeItem(at: vm.suspendedUSBURL)
+        XCTAssertThrowsError(try store.restore(snap.id, access: .asNow))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: vm.suspendedUSBURL.path))
+        try store.restore(snap.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: vm.suspendedUSBURL.path))
+    }
+
+    /// The app saves settings while another process restores a snapshot: that waits, so its change isn't lost.
+    func testAChangeDuringARestoreIsNotLost() throws {
+        let vm = try makeVM(shared())
+        let snap = try SnapshotStore(bundle: vm).create(name: "open")
+        let done = expectation(description: "changed")
+        final class Slow: FileManager, @unchecked Sendable {
+            var began: (() -> Void)?
+            override func moveItem(at a: URL, to b: URL) throws {
+                began?(); began = nil
+                usleep(50_000)
+                try super.moveItem(at: a, to: b)
+            }
+        }
+        let fm = Slow()
+        fm.began = {
+            DispatchQueue.global().async {
+                try? vm.updateConfig { $0.features.clipboard = false }
+                done.fulfill()
+            }
+        }
+        try SnapshotStore(bundle: vm, fileManagerFactory: { fm }).restore(snap.id, access: .asNow)
+        wait(for: [done], timeout: 10)
+        XCTAssertFalse(try vm.loadConfig().features.clipboard)
+    }
+
+    func testAKeptRunIsTheNewBaseline() throws {
+        var c = shared()
+        c.features.disposable = true
+        let vm = try makeVM(c)
+        try vm.withExclusiveLock {
+            let run = DisposableSession(bundle: vm)
+            try run.begin()
+            try Data("installed".utf8).write(to: vm.resolve("disk.img"))
+            try run.keep()
+            XCTAssertFalse(run.isPending)
+            XCTAssertFalse(try run.end())
+            try run.begin()
+            try Data("used".utf8).write(to: vm.resolve("disk.img"))
+            XCTAssertTrue(try run.end())
+        }
+        XCTAssertEqual(try Data(contentsOf: vm.resolve("disk.img")), Data("installed".utf8))
+    }
+
     func testARemovedDiscDoesNotKeepARunFromBeingDiscarded() throws {
         var c = shared()
         c.features.disposable = true
         c.installMedia = "/Users/ann/private.iso"
         c.extraMedia = ["seed.iso", "/Users/ann/extra.iso"]
+        c.disks.append(.init(path: "/Users/ann/data.img", readOnly: true))
         let vm = try makeVM(c)
         try vm.withExclusiveLock { try DisposableSession(bundle: vm).begin() }
-        try vm.updateConfig { $0.installMedia = nil; $0.extraMedia = ["seed.iso"] }
+        try vm.updateConfig { $0.installMedia = nil; $0.extraMedia = ["seed.iso"]; $0.disks.removeLast() }
         try Data("changed".utf8).write(to: vm.resolve("disk.img"))
         try vm.withExclusiveLock { XCTAssertTrue(try DisposableSession(bundle: vm).end()) }
         XCTAssertNil(try vm.loadConfig().installMedia)
+        XCTAssertEqual(try vm.loadConfig().disks.map(\.path), ["disk.img"])
         XCTAssertEqual(try vm.loadConfig().extraMedia, ["seed.iso"])
         XCTAssertEqual(try Data(contentsOf: vm.resolve("disk.img")), Data("disk".utf8))
     }

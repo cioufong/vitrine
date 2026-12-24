@@ -101,7 +101,7 @@ shut down (`name`) under `new_name`:
 in and out: a file leaves the sandbox when the agent, or you, pull it.
 
 No tool changes the network or isolation of a VM. `restore_snapshot` keeps both, and what the VM shares, as they are now; it refuses a
-snapshot with the memory of a run that had other settings, or with a file of the Mac attached that the VM doesn't have now. You can, with
+snapshot with the memory of a run that had other settings, or with a file of the Mac attached (as a USB drive too) that the VM doesn't have now. You can, with
 `vitrinectl set` or in the app. An agent that can also run commands on your Mac can do the same: what keeps it from that is its own
 permissions, not this server.
 
