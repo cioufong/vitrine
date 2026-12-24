@@ -42,17 +42,24 @@ const (
 	maxTCP      = 512
 	// For each connection and direction. The guest can fill them all, by not reading; to a VM on the same Mac more
 	// isn't faster.
-	tcpBuffer  = 256 << 10
-	maxDialing = 256
-	maxUDP     = 1024
-	maxLookups = 64
+	tcpBuffer = 256 << 10
+	// A VPN's server is farther away than the guest, so each connection through it may need more, in each
+	// direction; hence fewer of them.
+	tunnelBuffer = 1 << 20
+	maxTunnelTCP = 256
+	maxDialing   = 256
+	maxUDP       = 1024
+	maxLookups   = 64
 )
 
 // Config is what the program that runs the VM sends.
 type Config struct {
-	MAC   string   `json:"mac"`
-	Route string   `json:"route"` // "offline" or "allowlist"
-	Allow []string `json:"allow,omitempty"`
+	MAC   string `json:"mac"`
+	Route string `json:"route"` // "offline", "allowlist", "wireguard" or "socks5"
+	// The only sites the guest may reach. With a tunnel or a proxy, none means every public address.
+	Allow     []string   `json:"allow,omitempty"`
+	WireGuard *WireGuard `json:"wireguard,omitempty"`
+	SOCKS5    *SOCKS5    `json:"socks5,omitempty"`
 }
 
 // Out makes the connections that are allowed.
@@ -79,7 +86,9 @@ func (Direct) Dial(ctx context.Context, network string, to netip.AddrPort) (net.
 type Gateway struct {
 	ctx         context.Context
 	mac         [6]byte
-	names       *Names // nil: offline
+	online      bool
+	tcpOnly     bool
+	names       *Names // nil: no list
 	out         Out
 	macNetworks func() ([]netip.Prefix, error)
 	grants      grants
@@ -110,12 +119,19 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 		if len(c.Allow) > 0 {
 			return nil, errors.New("offline, but with allowed sites")
 		}
-	case "allowlist":
-		names, err := ParseNames(c.Allow)
-		if err != nil {
-			return nil, err
+	case "allowlist", "wireguard", "socks5":
+		g.online = true
+		g.tcpOnly = c.Route == "socks5"
+		if c.Route == "wireguard" {
+			g.tcpSlots = make(chan struct{}, maxTunnelTCP)
 		}
-		g.names = &names
+		if c.Route == "allowlist" || c.Allow != nil {
+			names, err := ParseNames(c.Allow)
+			if err != nil {
+				return nil, err
+			}
+			g.names = &names
+		}
 	default:
 		return nil, fmt.Errorf("unknown route %q", c.Route)
 	}
@@ -153,6 +169,12 @@ func New(ctx context.Context, c Config, frames io.ReadWriter, out Out) (*Gateway
 	receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: tcp.MinBufferSize, Default: tcpBuffer, Max: tcpBuffer}
 	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &receive); e != nil {
 		return nil, fail("receive buffers", e)
+	}
+	// After a connection ends its ports can't be used again for this long, and usually that is a minute, for packets that
+	// are late. None are here, and a guest that takes a port again would get no answer.
+	linger := tcpip.TCPTimeWaitTimeoutOption(100 * time.Millisecond)
+	if e := g.stack.SetTransportProtocolOption(tcp.ProtocolNumber, &linger); e != nil {
+		return nil, fail("closed connections", e)
 	}
 	g.stack.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(g.stack, 0, maxDialing, g.tcp).HandlePacket)
 	g.stack.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(g.stack, g.udp).HandlePacket)
@@ -217,7 +239,7 @@ func (g *Gateway) receive(f []byte) {
 		body := p[ip.HeaderLength():ip.TotalLength()]
 		if ip.Protocol() == uint8(header.UDPProtocolNumber) && ip.FragmentOffset() == 0 && len(body) >= 8 &&
 			uint16(body[0])<<8|uint16(body[1]) == 68 && uint16(body[2])<<8|uint16(body[3]) == 67 {
-			if r := dhcpReply(body[8:], g.mac, g.names != nil); r != nil {
+			if r := dhcpReply(body[8:], g.mac, g.online); r != nil {
 				g.send(dhcpFrame(r))
 			}
 			return
@@ -257,12 +279,17 @@ func dhcpFrame(payload []byte) []byte {
 	return f
 }
 
-func (g *Gateway) allowsName(name string) bool { return g.names != nil && g.names.Allows(name) }
+func (g *Gateway) allowsName(name string) bool {
+	if g.names == nil {
+		return g.online && isName(canonical(name))
+	}
+	return g.names.Allows(name)
+}
 
-// allows says whether the guest may connect to an address: only one it was given for an allowed name,
-// and still not one of the Mac's networks, which may have changed since.
+// allows says whether the guest may connect to an address: with a list only one it was given for an allowed name,
+// and never one of the Mac's networks, which may have changed since.
 func (g *Gateway) allows(a netip.Addr) bool {
-	if g.names == nil || !g.grants.has(a) {
+	if !g.online || g.names != nil && !g.grants.has(a) {
 		return false
 	}
 	local, err := g.macNetworks()
@@ -339,7 +366,7 @@ func join(a, b net.Conn) {
 func (g *Gateway) udp(r *udp.ForwarderRequest) bool {
 	to := target(r.ID())
 	dns := to.Port() == 53
-	if !dns && !g.allows(to.Addr()) {
+	if !dns && (g.tcpOnly || !g.allows(to.Addr())) {
 		return false
 	}
 	select {

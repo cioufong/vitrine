@@ -53,6 +53,21 @@ final class GatewayProcessTests: XCTestCase {
         }
     }
 
+    /// Both sides agree on every setting: the gateway refuses what it doesn't know.
+    func testTunnelAndProxySettingsAreTaken() throws {
+        typealias Gateway = VMConfig.NetworkConfig.Gateway
+        let key = Data(repeating: 7, count: 32).base64EncodedString()
+        let tunnel = Gateway(wireguard: .init(address: "10.9.0.2", dns: ["10.9.0.1"], publicKey: key, endpoint: "127.0.0.1:9",
+                                              keepalive: 25, mtu: 1280), allow: ["example.com"])
+        let proxy = Gateway(socks5: .init(server: "127.0.0.1:9", username: "ann"))
+        for (gateway, secret) in [(tunnel, GatewaySecret(privateKey: key, presharedKey: key)), (proxy, GatewaySecret(password: "pw"))] {
+            XCTAssertThrowsError(try GatewayProcess.Settings(gateway, mac: mac, secret: nil))
+            let (process, fd) = try GatewayProcess.start(.init(gateway, mac: mac, secret: secret), log: log)
+            defer { close(fd); process.stop() }
+            XCTAssertTrue(answersARP(fd))
+        }
+    }
+
     func testAnEndByItselfIsTold() throws {
         let (gateway, fd) = try GatewayProcess.start(.init(mac: mac, route: .offline, allow: nil), log: log)
         defer { close(fd); gateway.stop() }

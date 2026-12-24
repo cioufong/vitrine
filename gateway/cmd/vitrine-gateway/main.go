@@ -57,13 +57,17 @@ func start(ctx context.Context, settings []byte) (*gw.Gateway, error) {
 	d := json.NewDecoder(bytes.NewReader(settings))
 	d.DisallowUnknownFields() // a setting this gateway doesn't know may be a restriction
 	if err := d.Decode(&c); err != nil {
-		return nil, fmt.Errorf("settings: %w", err)
+		return nil, errors.New("the settings can't be read") // the details could quote a key
 	}
 	kind, err := syscall.GetsockoptInt(1, syscall.SOL_SOCKET, syscall.SO_TYPE)
 	if err != nil || kind != syscall.SOCK_DGRAM {
 		return nil, errors.New("standard output is not a datagram socket")
 	}
-	return gw.New(ctx, c, frames(1), gw.Direct{})
+	out, err := gw.NewOut(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return gw.New(ctx, c, frames(1), out)
 }
 
 // frames is a datagram socket.

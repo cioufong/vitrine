@@ -14691,6 +14691,424 @@
           }
         }
       }
+    },
+    "VPN of its own (WireGuard)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "専用の VPN（WireGuard）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专用 VPN（WireGuard）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專用 VPN（WireGuard）"
+          }
+        }
+      }
+    },
+    "Proxy of its own (SOCKS5)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "専用のプロキシ（SOCKS5）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专用代理（SOCKS5）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專用代理（SOCKS5）"
+          }
+        }
+      }
+    },
+    "VPN": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN"
+          }
+        }
+      }
+    },
+    "Proxy": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロキシ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理"
+          }
+        }
+      }
+    },
+    "Server": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伺服器"
+          }
+        }
+      }
+    },
+    "DNS server": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS サーバ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS 服务器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS 伺服器"
+          }
+        }
+      }
+    },
+    "User name": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ユーザ名"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用者名稱"
+          }
+        }
+      }
+    },
+    "Optional": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選填"
+          }
+        }
+      }
+    },
+    "Unchanged": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更なし"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不变"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不變"
+          }
+        }
+      }
+    },
+    "Choose WireGuard File…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard ファイルを選択…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选取 WireGuard 文件…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇 WireGuard 檔案…"
+          }
+        }
+      }
+    },
+    "Choose the WireGuard file (.conf) from your VPN service.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN サービスの WireGuard ファイル（.conf）を選択してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选取 VPN 服务提供的 WireGuard 文件（.conf）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請選擇 VPN 服務提供的 WireGuard 檔案（.conf）。"
+          }
+        }
+      }
+    },
+    "Names are looked up by this DNS server, through the proxy.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前はプロキシ経由でこの DNS サーバに問い合わせます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "域名会经由代理向此 DNS 服务器查询。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網域名稱會經由代理向這台 DNS 伺服器查詢。"
+          }
+        }
+      }
+    },
+    "Leave this empty for every site. Or one on each line: example.com for that name, *.example.com for every name below it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空欄ならすべてのサイトに接続できます。制限するには 1 行に 1 つ入力します。example.com はその名前だけ、*.example.com はその下のすべての名前です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空表示所有网站。若要限制，每行一个：example.com 仅指该名称，*.example.com 指其下的所有名称。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空表示所有網站。若要限制，每行一個：example.com 只指該名稱，*.example.com 指其下的所有名稱。"
+          }
+        }
+      }
+    },
+    "Everything the VM sends goes through this VPN, DNS too. If the VPN or the gateway stops, the VM is offline; it never uses this Mac's connection instead.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM の通信は DNS も含めてすべてこの VPN を通ります。VPN またはゲートウェイが止まると VM はオフラインになり、この Mac の接続に切り替わることはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机的所有流量（包括 DNS）都经由此 VPN。VPN 或网关停止时，虚拟机会离线，绝不会改用这台 Mac 的连接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器的所有流量（包括 DNS）都經由這個 VPN。VPN 或閘道停止時，虛擬機器會離線，絕不會改用這台 Mac 的連線。"
+          }
+        }
+      }
+    },
+    "The VM is offline until you choose the VPN's WireGuard file (.conf).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN の WireGuard ファイル（.conf）を選択するまで、VM はオフラインです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在选取 VPN 的 WireGuard 文件（.conf）之前，虚拟机处于离线状态。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇 VPN 的 WireGuard 檔案（.conf）之前，虛擬機器會保持離線。"
+          }
+        }
+      }
+    },
+    "Everything the VM sends goes through this proxy, DNS too. Only TCP works. If the proxy or the gateway stops, the VM is offline; it never uses this Mac's connection instead.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM の通信は DNS も含めてすべてこのプロキシを通ります。使えるのは TCP だけです。プロキシまたはゲートウェイが止まると VM はオフラインになり、この Mac の接続に切り替わることはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机的所有流量（包括 DNS）都经由此代理，仅支持 TCP。代理或网关停止时，虚拟机会离线，绝不会改用这台 Mac 的连接。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器的所有流量（包括 DNS）都經由這個代理，只支援 TCP。代理或閘道停止時，虛擬機器會離線，絕不會改用這台 Mac 的連線。"
+          }
+        }
+      }
+    },
+    "The VM is offline until you save the proxy's address.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロキシのアドレスを保存するまで、VM はオフラインです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在存储代理地址之前，虚拟机处于离线状态。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存代理的位址之前，虛擬機器會保持離線。"
+          }
+        }
+      }
+    },
+    "Time zone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間帯"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時區"
+          }
+        }
+      }
+    },
+    "Same as this Mac": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac と同じ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与这台 Mac 相同"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "與這台 Mac 相同"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -49,6 +49,20 @@ gateway only. No IPv6: no router advertisements, and IPv6 frames are dropped.
 Known limits, to be documented: sites that share an address with an allowed one can be reached by a guest that
 tries; an allowed site can pass data on. The list says where connections go, not what they carry.
 
+## VPN and proxy (part 2)
+
+The gateway's connections go through an `Out`; for these routes it is a WireGuard tunnel (wireguard-go, with a second gVisor
+stack inside the gateway) or a SOCKS5 client. There is one `Out`, chosen at the start, and nothing to fall back to.
+
+- The rules above hold, on both sides of the tunnel. A list of allowed sites is optional; without one, every public address is allowed.
+- DNS queries go through the tunnel (UDP, then TCP if cut short) or proxy (TCP), to a server from the settings.
+- The server's name is looked up with the Mac's DNS, for a tunnel again while it doesn't answer.
+- SOCKS5 carries TCP only; UDP is refused at once.
+- `config.json` has what isn't secret. Keys and the password are in the login keychain, by the VM's ID and together with the server
+  they are for, so that neither an old snapshot nor an edited file sends them elsewhere. Vitrine is signed ad hoc, so the keychain
+  can't tell its programs apart from others: the items are open to every program of the user.
+- The guest's time zone can be set (`features.timeZone`), as it would tell where the Mac is.
+
 ## Settings
 
 `network.mode = "gateway"` with `network.gateway = { "route": "offline" | "allowlist", "allow": [...] }`. A Vitrine
