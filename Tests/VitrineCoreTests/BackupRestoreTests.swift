@@ -657,7 +657,7 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(labels(linux()), ["version", "id", "name", "guestOS", "cpuCount", "memoryMiB", "disks", "shares", "network", "display", "features",
             "account", "installedOS", "boot", "installMedia", "backend", "architecture", "extraMedia", "driverMedia", "notes", "pendingDiskGrow",
             "windowsSetupOffline", "windowsSetupAgentSeen", "windows3DDriverRemovalPending", "windows3DDriverRemoved", "windows3DDriverRemovalFailure",
-            "guestHostname"])
+            "guestHostname", "virtualizationHardware"])
         XCTAssertEqual(labels(VMConfig.DiskConfig(path: "x")), ["path", "readOnly", "interface", "caching"])
         XCTAssertEqual(labels(VMConfig.NetworkConfig()), ["mode", "networkName", "bridgeInterface", "fixedIPv4", "gateway", "macAddress", "portForwards"])
         XCTAssertEqual(labels(VMConfig.PortForward(hostPort: 1, guestPort: 1)), ["proto", "hostAddress", "hostPort", "guestPort"])
@@ -680,6 +680,7 @@ final class BackupRestoreTests: XCTestCase {
             $0.installedOS = "Debian"; $0.boot = .efi; $0.installMedia = "a"; $0.extraMedia = ["b"]; $0.driverMedia = "c"; $0.notes = "n"
             $0.pendingDiskGrow = true; $0.windowsSetupOffline = true; $0.windowsSetupAgentSeen = true
             $0.windows3DDriverRemovalPending = true; $0.windows3DDriverRemoved = true; $0.windows3DDriverRemovalFailure = "f"; $0.guestHostname = "h"
+            $0.virtualizationHardware = true
         }
         for path in [\VMConfig.Features.clipboard, \.coherence, \.sound, \.timeSync] { config.features[keyPath: path] = false }
         for path in [\VMConfig.Features.rosetta, \.nestedVirtualization, \.disposable, \.swapCommandOption, \.pixelPerfectScaling, \.secureBoot, \.isolated] {

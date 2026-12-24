@@ -1,5 +1,6 @@
 import Foundation
 import VitrineCore
+import VitrineQEMU
 import VitrineVZ
 
 /// What the "3D acceleration" switch shows for a VM: whether it can be flipped, and the caption under it.
@@ -105,7 +106,7 @@ extension VMConfig.Acceleration3DUnavailability {
         switch self {
         case .macOSGuest: String(localized: "macOS guests already have Metal acceleration.")
         case .x86Guest: String(localized: "3D acceleration needs an Arm (aarch64) guest.")
-        case .needsQEMU: String(localized: "3D needs the QEMU backend; create the VM on QEMU.")
+        case .needsQEMU: String(localized: "3D needs the QEMU backend; move the VM to QEMU first.")
         case .windowsSetup: String(localized: "Turn 3D on after Windows setup has finished.")
         case .windowsBasicDisplay: String(localized: "Turn off Basic display after installing the virtio drivers.")
         }
@@ -164,4 +165,69 @@ final class Acceleration3DSwitch: ObservableObject {
 /// Downloads the 3D runtime unless it is already installed.
 func ensureRuntime3DInstalled(progress: @escaping @Sendable (Double) -> Void) async throws {
     _ = try await Runtime3DInstaller.ensureInstalled(progress: progress)
+}
+
+extension VMConfig.QEMUConversionNote {
+    /// `message` in the app's language, as a sentence.
+    var localizedMessage: String {
+        switch self {
+        case .rosettaOff: String(localized: "Rosetta is turned off: x86_64 programs no longer run.")
+        case .nestedVirtualizationOff: String(localized: "Nested virtualization is turned off.")
+        case .sharedFolders: String(localized: "Shared folders have to be mounted one by one in the guest; Options shows the commands. While one is mounted, the VM can't be suspended.")
+        case .noAddress: String(localized: "The Mac can't reach the VM by its own address any more, only through forwarded ports.")
+        case .macLoopback: String(localized: "The VM can reach services that only listen on this Mac itself (127.0.0.1).")
+        }
+    }
+}
+
+/// What the user is told before a Linux VM is moved to QEMU.
+func qemuConversionMessage(_ config: VMConfig) -> String {
+    let start = String(localized: "The VM keeps its disk, name and settings. Vitrine takes a snapshot first; going back to it undoes the move and everything changed in the VM since.")
+    return ([start] + config.qemuConversionNotes.map { "• " + $0.localizedMessage }).joined(separator: "\n")
+}
+
+/// Moves Linux VMs from Virtualization.framework to QEMU, off the main thread: a sparse disk has to be copied.
+/// The app's, not a window's: it goes on when the window closes, and quitting has to stop it.
+@MainActor
+final class QEMUConversions: ObservableObject {
+    typealias Convert = @Sendable (VMBundle, BackupCancellation, @escaping @Sendable (Double) -> Void) throws -> Void
+
+    /// The moves under way, by bundle path.
+    @Published private(set) var progress: [String: Double] = [:]
+    private var running: [String: (cancellation: BackupCancellation, work: Task<Void, Error>)] = [:]
+    private let convert: Convert
+
+    init(convert: @escaping Convert = { _ = try LinuxToQEMU.convert($0, cancellation: $1, progress: $2) }) { self.convert = convert }
+
+    var isBusy: Bool { !running.isEmpty }
+    func isMoving(_ bundle: VMBundle) -> Bool { running[bundle.url.path] != nil }
+
+    /// Returns quietly when it was cancelled.
+    func run(_ bundle: VMBundle) async throws {
+        let path = bundle.url.path
+        guard running[path] == nil else { return }
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving a VM to QEMU")
+        let (values, sink) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let cancellation = BackupCancellation(), convert = convert
+        let work = Task.detached(priority: .userInitiated) {
+            defer { sink.finish() }
+            try convert(bundle, cancellation) { sink.yield($0) }
+        }
+        running[path] = (cancellation, work)
+        progress[path] = 0
+        defer {
+            running[path] = nil
+            progress[path] = nil
+            ProcessInfo.processInfo.endActivity(awake)
+        }
+        for await value in values { progress[path] = value }
+        do { try await work.value } catch VitrineError.cancelled {}
+    }
+
+    /// Stops them and waits until the unfinished files are gone.
+    func cancelAndWait() async {
+        let moves = Array(running.values)
+        for move in moves { move.cancellation.cancel() }
+        for move in moves { _ = try? await move.work.value }
+    }
 }

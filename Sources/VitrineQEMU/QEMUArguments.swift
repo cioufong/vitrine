@@ -118,12 +118,25 @@ public enum QEMUArguments {
         a += ["-drive", "if=pflash,format=raw,unit=0,readonly=on,file=\(qemuEscape(env.firmwareCode(arch).path))"]
         a += ["-drive", "if=pflash,format=raw,unit=1,file=\(qemuEscape(bundle.efiVarsURL.path))"]
 
-        // Disks on NVMe: Windows (both architectures) and Linux have inbox NVMe drivers.
+        // A Linux guest installed on Virtualization.framework (`virtualizationHardware`) keeps the names
+        // it knows its hardware by. Its adapter goes here, before QEMU hands out the slots.
+        let likeVZ = config.virtualizationHardware == true && arch == .aarch64 && !windows
+        let firstDevice = a.count
+
+        // Disks on NVMe: Windows (both architectures) and Linux have inbox NVMe drivers. A Linux from
+        // Virtualization.framework may only have the drivers of the interface it was installed on.
+        var usbDisks: [String] = [] // after their controller
         for (i, d) in config.disks.enumerated() {
             let file = bundle.resolve(d.path).path
             let ro = d.readOnly ? ",readonly=on" : ""
             a += ["-drive", "id=disk\(i),if=none,format=raw,cache=writeback,discard=unmap,file=\(qemuEscape(file))\(ro)"]
-            a += ["-device", "nvme,serial=vitrine\(i),drive=disk\(i)\(i == 0 ? ",bootindex=1" : "")"]
+            let model = switch likeVZ ? d.interface : .nvme {
+            case .nvme: "nvme"
+            case .virtio: "virtio-blk-pci"
+            case .usb: "usb-storage,bus=xhci.0"
+            }
+            let device = ["-device", "\(model),serial=vitrine\(i),drive=disk\(i)\(i == 0 ? ",bootindex=1" : "")"]
+            if model.hasPrefix("usb") { usbDisks += device } else { a += device }
         }
         // Direct kernel boot: QEMU hands the kernel to the UEFI firmware through fw_cfg.
         if case .kernel(let kernel, let initrd, let commandLine)? = config.boot {
@@ -136,7 +149,8 @@ public enum QEMUArguments {
         // AHCI CD-ROM on x86.
         // Plenty of ports so QEMU never auto-inserts a USB hub (that would break suspend/resume when
         // the audio device is hot-unplugged around migration).
-        a += ["-device", "qemu-xhci,id=xhci,p2=15,p3=15"]
+        a += ["-device", "qemu-xhci,id=xhci,p2=15,p3=15"] + usbDisks
+        // A VM from Virtualization.framework may still have the installer it no longer started from.
         if let media = config.installMedia {
             let iso = bundle.resolve(media).path
             // format=raw: probing would let an "ISO" that is really a qcow2/VMDK pull in a host file
@@ -145,7 +159,7 @@ public enum QEMUArguments {
             if arch == .aarch64 && windows {
                 a += ["-device", "virtio-scsi-pci,id=scsi0", "-device", "scsi-cd,bus=scsi0.0,drive=cd0,bootindex=0"]
             } else if arch == .aarch64 {
-                a += ["-device", "usb-storage,bus=xhci.0,drive=cd0,removable=on,bootindex=0"]
+                a += ["-device", "usb-storage,bus=xhci.0,drive=cd0,removable=on,bootindex=\(likeVZ ? 2 : 0)"]
             } else {
                 a += ["-device", "ide-cd,drive=cd0,bus=ide.0,bootindex=0"] // q35 AHCI: one device per bus
             }
@@ -235,8 +249,10 @@ public enum QEMUArguments {
         // validate() rejects malformed MACs; never splice an unchecked one into -device (a comma would
         // add device properties). Without one QEMU assigns its own.
         let mac = VMConfig.NetworkConfig.isMACAddress(config.network.macAddress) ? ",mac=\(config.network.macAddress)" : ""
+        let slot = likeVZ ? ",addr=0x1" : ""
         if config.network.isConnected, let netdev = options.netdev {
-            a += ["-netdev", "\(netdev),id=net0", "-device", "\(nic),netdev=net0\(mac)"]
+            a.insert(contentsOf: ["-netdev", "\(netdev),id=net0", "-device", "\(nic),netdev=net0\(mac)\(slot)"],
+                     at: likeVZ ? firstDevice : a.count)
         } else if config.network.isConnected, config.network.mode != .gateway { // never QEMU's network instead of a gateway
             var fwd = config.network.mode == .hostOnly ? ",restrict=on" : ""
             fwd += options.agentTCPPort.map { ",hostfwd=tcp:127.0.0.1:\($0)-:\(agentGuestTCPPort)" } ?? ""
@@ -249,12 +265,8 @@ public enum QEMUArguments {
             fwd += options.smbCommand.map {
                 ",guestfwd=tcp:\(SambaServer.guestAddress):445-cmd:\($0.replacingOccurrences(of: ",", with: ",,"))"
             } ?? ""
-            a += ["-netdev", "user,id=net0\(fwd)"]
-            if nic == "usb-net" {
-                a += ["-device", "usb-net,bus=xhci.0,netdev=net0\(mac)"]
-            } else {
-                a += ["-device", "\(nic),netdev=net0\(mac)"]
-            }
+            a.insert(contentsOf: ["-netdev", "user,id=net0\(fwd)", "-device", "\(nic),netdev=net0\(mac)\(slot)"],
+                     at: likeVZ ? firstDevice : a.count)
         }
 
         // Sound. intel-hda and virtio-sound are migratable; usb-audio (the only Windows-on-Arm option)

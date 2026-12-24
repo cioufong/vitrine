@@ -60,6 +60,9 @@ final class AppModel: ObservableObject {
     /// The export under way (Export… in a VM's menu), if any. Never together with an import.
     let exportSession: VMExportSession
 
+    /// The VMs being moved to QEMU.
+    let qemuConversions = QEMUConversions()
+
     /// VMs that another process (vitrinectl) runs, by path, as far as the Control Center's cards have seen.
     @Published private(set) var runningElsewhere: Set<String> = []
 
@@ -70,11 +73,15 @@ final class AppModel: ObservableObject {
         if runs { runningElsewhere.insert(bundle.url.path) } else { runningElsewhere.remove(bundle.url.path) }
     }
 
-    /// An import or an export runs that quitting would stop.
-    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy }
+    /// An import, an export or a move to QEMU runs that quitting would stop.
+    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy || qemuConversions.isBusy }
 
-    /// Asks before an import or export under way is thrown away by quitting. True to go ahead.
+    /// Asks before what is under way is thrown away by quitting. True to go ahead.
     private func confirmStoppingTransfer() -> Bool {
+        if qemuConversions.isBusy {
+            guard Self.confirmStoppingMove() else { return false }
+            if !importSession.isBusy, !exportSession.isBusy { return true }
+        }
         guard exportSession.isBusy else { return Self.confirmStoppingImport() }
         let alert = NSAlert()
         alert.messageText = String(localized: "“\(exportSession.bundle?.name ?? "")” is being exported")
@@ -90,6 +97,18 @@ final class AppModel: ObservableObject {
     func stopTransfers() async {
         await importSession.cancelAndWait()
         await exportSession.cancelAndWait()
+        await qemuConversions.cancelAndWait()
+    }
+
+    private static func confirmStoppingMove() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "A virtual machine is being moved to QEMU")
+        alert.informativeText = String(localized: "Quitting stops the move. The virtual machine stays as it was.")
+        alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
+        alert.addButton(withTitle: String(localized: "Stop Move and Quit"))
+        alert.alertStyle = .warning
+        NSApp.activate()
+        return alert.runModal() != .alertFirstButtonReturn
     }
 
     private static func confirmStoppingImport() -> Bool {

@@ -38,6 +38,8 @@ suspended).
 
 - **The network is set apart.** An isolated VM on the shared network still reaches the internet, the Mac and your local network. Choose Offline
   or Only allowed sites as well.
+- **On QEMU, the shared network includes the Mac's own services.** QEMU's network answers at 10.0.2.2 for the Mac itself, so
+  such a VM, isolated or not, also reaches services that only listen on 127.0.0.1. On Virtualization.framework it doesn't.
 - Its screen, sound output, keyboard and mouse work as always.
 - `vitrinectl exec`, `push`, `pull` and `job` work: they only do what you ask for.
 - To forget what happened in the VM too, make it disposable (`--disposable on`).

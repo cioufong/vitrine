@@ -2616,28 +2616,6 @@
         }
       }
     },
-    "3D needs the QEMU backend; create the VM on QEMU.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3D には QEMU バックエンドが必要です。QEMU で VM を作成してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3D 需要 QEMU 后端；请使用 QEMU 创建虚拟机。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3D 需要 QEMU 後端；請使用 QEMU 建立虛擬機器。"
-          }
-        }
-      }
-    },
     "A CD/DVD image was left out; attach it again if you still need it.": {
       "localizations": {
         "ja": {
@@ -15282,6 +15260,336 @@
           "stringUnit": {
             "state": "translated",
             "value": "此虛擬機器已隔離，無法連接 USB 裝置。"
+          }
+        }
+      }
+    },
+    "3D needs the QEMU backend; move the VM to QEMU first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D には QEMU バックエンドが必要です。先に VM を QEMU に移行してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 需要 QEMU 后端；请先将虚拟机迁移到 QEMU。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D 需要 QEMU 後端；請先將虛擬機器移到 QEMU。"
+          }
+        }
+      }
+    },
+    "Rosetta is turned off: x86_64 programs no longer run.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rosetta はオフになります。x86_64 のプログラムは動作しなくなります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rosetta 会关闭：x86_64 程序将无法再运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rosetta 會關閉：x86_64 程式將無法再執行。"
+          }
+        }
+      }
+    },
+    "Nested virtualization is turned off.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネストされた仮想化はオフになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "嵌套虚拟化会关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "巢狀虛擬化會關閉。"
+          }
+        }
+      }
+    },
+    "Shared folders have to be mounted one by one in the guest; Options shows the commands. While one is mounted, the VM can't be suspended.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有フォルダはゲスト内で 1 つずつマウントする必要があります。コマンドは「オプション」に表示されます。マウント中は VM をサスペンドできません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享文件夹需要在客户机中逐个挂载；“选项”中会显示命令。挂载期间虚拟机无法挂起。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享資料夾需要在客體中逐一掛載；「選項」會顯示指令。掛載期間虛擬機器無法暫停。"
+          }
+        }
+      }
+    },
+    "The Mac can't reach the VM by its own address any more, only through forwarded ports.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac から VM 自身のアドレスには接続できなくなり、転送したポート経由でのみ接続できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 将无法再通过虚拟机自己的地址访问它，只能通过转发的端口。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 將無法再透過虛擬機器自己的位址連線，只能透過轉送的連接埠。"
+          }
+        }
+      }
+    },
+    "The VM can reach services that only listen on this Mac itself (127.0.0.1).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac 自身（127.0.0.1）でのみ待ち受けているサービスに、VM から接続できるようになります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机可以访问仅在这台 Mac 本机（127.0.0.1）上监听的服务。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器可以連線到只在這部 Mac 本機（127.0.0.1）上提供的服務。"
+          }
+        }
+      }
+    },
+    "The VM keeps its disk, name and settings. Vitrine takes a snapshot first; going back to it undoes the move and everything changed in the VM since.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM のディスク、名前、設定はそのまま残ります。Vitrine は先にスナップショットを作成します。そのスナップショットに戻すと、移行とそれ以降に VM 内で行った変更がすべて取り消されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机的磁盘、名称和设置都会保留。Vitrine 会先创建快照；恢复到该快照会撤销迁移，以及此后在虚拟机中的所有更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器的磁碟、名稱和設定都會保留。Vitrine 會先建立快照；回到該快照會復原這次移動，以及之後在虛擬機器中的所有變更。"
+          }
+        }
+      }
+    },
+    "Moving the VM to QEMU…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM を QEMU に移行中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在将虚拟机迁移到 QEMU…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在將虛擬機器移到 QEMU…"
+          }
+        }
+      }
+    },
+    "Move to QEMU…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QEMU に移行…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "迁移到 QEMU…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到 QEMU…"
+          }
+        }
+      }
+    },
+    "Move to QEMU": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QEMU に移行"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "迁移到 QEMU"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到 QEMU"
+          }
+        }
+      }
+    },
+    "Move “%@” to QEMU?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”を QEMU に移行しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要将“%@”迁移到 QEMU 吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要將「%@」移到 QEMU 嗎？"
+          }
+        }
+      }
+    },
+    "Could not move the VM to QEMU": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM を QEMU に移行できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将虚拟机迁移到 QEMU"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法將虛擬機器移到 QEMU"
+          }
+        }
+      }
+    },
+    "A virtual machine is being moved to QEMU": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンを QEMU に移行中です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在将虚拟机迁移到 QEMU"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在將虛擬機器移到 QEMU"
+          }
+        }
+      }
+    },
+    "Quitting stops the move. The virtual machine stays as it was.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了すると移行は中止されます。仮想マシンは元のままです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出会停止迁移。虚拟机保持原样。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束會停止移動。虛擬機器會維持原樣。"
+          }
+        }
+      }
+    },
+    "Stop Move and Quit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移行を中止して終了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止迁移并退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止移動並結束"
           }
         }
       }

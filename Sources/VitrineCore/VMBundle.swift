@@ -334,6 +334,14 @@ public struct VMBundle: Sendable, Hashable {
         if let note = QEMUOrphan.reap(bundle: self, id: (try? loadConfig())?.id, inspector: QEMUOrphan.lockInspector) {
             appendToLog(note)
         }
+        let disks = (try? loadConfig())?.disks.map(\.path) ?? []
+        for disk in disks where SnapshotStore.isInBundle(disk, self) {
+            // Of a move to QEMU that was killed.
+            for suffix in [DiskImage.unfinishedCopySuffix, DiskImage.attachedCloneSuffix] {
+                let leftover = "\(disk).\(suffix)"
+                if !disks.contains(where: { $0.lowercased() == leftover.lowercased() }) { unlink(resolve(leftover).path) }
+            }
+        }
         BundleLocks.shared.set(fd, for: key)
     }
 

@@ -25,7 +25,7 @@ public struct SnapshotStore: Sendable {
         self.lockHeldByCaller = false
     }
 
-    init(bundle: VMBundle, lockHeldByCaller: Bool) {
+    public init(bundle: VMBundle, lockHeldByCaller: Bool) {
         self.bundle = bundle
         self.makeFileManager = { .default }
         self.lockHeldByCaller = lockHeldByCaller
@@ -64,6 +64,11 @@ public struct SnapshotStore: Sendable {
     /// Character, so splitting the String itself would miss that separator.
     static func pathComponents(_ path: String) -> [String] {
         path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Whether a disk's path names a file in the VM's bundle.
+    public static func isInBundle(_ path: String, _ bundle: VMBundle) -> Bool {
+        isDiskPath(path) && (try? validatePath(path, in: bundle.url)) != nil
     }
 
     static func isDiskPath(_ path: String) -> Bool {
@@ -282,6 +287,10 @@ public struct SnapshotStore: Sendable {
         case .asNow:
             let now = try bundle.loadConfig()
             new.takeAccess(from: now)
+            if new.effectiveBackend != now.effectiveBackend { // moved to QEMU in between
+                if new.effectiveBackend == .vz { new.features.gdbPort = nil } // it has none
+                try new.validate() // shared folders that one backend takes may not work on the other
+            }
             var given = new // The time zone is the agent's to set in the running guest.
             given.features.timeSync = old.features.timeSync
             given.features.timeZone = old.features.timeZone

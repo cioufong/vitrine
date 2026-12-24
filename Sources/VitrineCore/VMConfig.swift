@@ -54,6 +54,10 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// is cloned or renamed: the disk still announces it, and DUID-based DHCP clients such as
     /// systemd-networkd record no MAC address, so the lease can only be found by this name.
     public var guestHostname: String?
+    /// On QEMU, the guest keeps the hardware names it had on Virtualization.framework, where it was
+    /// installed (`convertToQEMU`): disks on the interface in their settings instead of always NVMe,
+    /// and the network adapter in the same PCI slot.
+    public var virtualizationHardware: Bool?
 
     public init(name: String, guestOS: GuestOS = .macOS, cpuCount: Int = 4, memoryMiB: UInt64 = 8192) {
         self.name = name
@@ -83,7 +87,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
             switch self {
             case .macOSGuest: "macOS guests already have Metal acceleration"
             case .x86Guest: "3D acceleration needs an Arm (aarch64) guest"
-            case .needsQEMU: "3D needs the QEMU backend; create the VM on QEMU"
+            case .needsQEMU: "3D needs the QEMU backend; move the VM to QEMU first (vitrinectl convert)"
             case .windowsSetup: "turn 3D on after Windows setup has finished"
             case .windowsBasicDisplay: "turn off Basic display after installing the virtio drivers"
             }
@@ -713,6 +717,7 @@ extension VMConfig {
         windows3DDriverRemoved = try c.decodeIfPresent(Bool.self, forKey: .windows3DDriverRemoved)
         windows3DDriverRemovalFailure = try c.decodeIfPresent(String.self, forKey: .windows3DDriverRemovalFailure)
         guestHostname = try c.decodeIfPresent(String.self, forKey: .guestHostname)
+        virtualizationHardware = try c.decodeIfPresent(Bool.self, forKey: .virtualizationHardware)
     }
 }
 
