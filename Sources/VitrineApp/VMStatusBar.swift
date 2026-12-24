@@ -159,9 +159,15 @@ struct VMStatusBar: View {
                 }
                 .disabled(cableBusy || controller.state != .running || controller.networkGatewayEnded)
             }
-            StatusToggle(label: "Clipboard sharing", isOn: config.features.clipboard, on: "doc.on.clipboard.fill", off: "doc.on.clipboard",
-                         help: config.features.clipboard ? "Clipboard shared — click to stop sharing" : "Clipboard not shared — click to share") {
-                do { try controller.setClipboardSharing(!config.features.clipboard) } catch { model.report(error) }
+            if config.features.isolated {
+                Image(systemName: "lock.shield").foregroundStyle(.secondary)
+                    .help("Isolated: nothing is shared with this Mac")
+                    .accessibilityLabel(Text("Isolated: nothing is shared with this Mac"))
+            } else {
+                StatusToggle(label: "Clipboard sharing", isOn: config.features.clipboard, on: "doc.on.clipboard.fill", off: "doc.on.clipboard",
+                             help: config.features.clipboard ? "Clipboard shared — click to stop sharing" : "Clipboard not shared — click to share") {
+                    do { try controller.setClipboardSharing(!config.features.clipboard) } catch { model.report(error) }
+                }
             }
             if controller.guestTakesCamera || controller.cameraSharing != .off {
                 CameraSwitch(controller: controller)

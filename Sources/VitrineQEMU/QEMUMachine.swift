@@ -47,7 +47,7 @@ public final class QEMUMachine: @unchecked Sendable {
 
     public init(bundle: VMBundle, config: VMConfig) throws {
         self.bundle = bundle
-        self.config = config
+        self.config = config.forRun
         self.env = try QEMUEnvironment.detect()
         self.sockets = QEMUSockets(directory: bundle.socketDirectory)
     }
@@ -155,7 +155,7 @@ public final class QEMUMachine: @unchecked Sendable {
         let sshPort = netdev == nil ? Self.freeLoopbackPort() : nil
         if let sshPort { try? "\(sshPort)".write(to: sockets.sshPortFile, atomically: true, encoding: .utf8) }
         if let agentTCPPort { try? "\(agentTCPPort)".write(to: sockets.agentPortFile, atomically: true, encoding: .utf8) }
-        if config.guestOS == .windows, userNetworking {
+        if config.guestOS == .windows, userNetworking, !config.features.isolated {
             do {
                 try fm.createDirectory(at: bundle.transferDirectory, withIntermediateDirectories: true)
                 samba = try SambaServer(directory: bundle.socketDirectory.appendingPathComponent("smb"),

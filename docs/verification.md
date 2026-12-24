@@ -8,6 +8,25 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Isolation and sandboxes (2026-12-24)
+
+Ubuntu 26.04, driven through `vitrinectl mcp`: a sandbox of `g1` (Virtualization.framework) and one of `g2` (QEMU), each made from a VM with a
+shared folder and the shared network, with `sites: ["example.com"]` and `disposable: true`. Both gave the same results.
+
+| Check | Result |
+|---|---|
+| `https://example.com` | PASS |
+| `https://github.com`, `http://1.1.1.1` | refused |
+| The original's shared folder, mounted by hand in the guest as root | not there |
+| `vitrinectl drop`, `usb attach` | refused |
+| `vitrinectl share add` while it runs | the guest still sees nothing |
+| `set --isolated off`, `delete_sandbox` while it runs | refused |
+| `exec` | PASS, through the agent |
+| A file written, then stopped and started | gone |
+| `delete_sandbox` on the original | refused |
+
+Not tested on real guests: Windows and macOS, and the clipboard, camera, microphone and Bluetooth (unit tests only).
+
 ## A VPN or proxy of a VM's own (2026-12-24)
 
 Ubuntu 26.04, with a WireGuard server and a SOCKS5 proxy written for the test, on the same Mac: `g1` on Virtualization.framework

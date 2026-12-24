@@ -24,6 +24,7 @@ public enum ConfigurationBuilder {
     /// port it booted with. States saved before the marker existed had the port whenever clipboard
     /// sharing was on.
     public static func attachesSpiceClipboard(config: VMConfig, restoring: Bool, savedMarker: Bool?) -> Bool {
+        if config.features.isolated { return false }
         if restoring { return savedMarker ?? config.features.clipboard }
         return config.features.clipboard && config.account?.agentInstalled != true
     }
@@ -93,7 +94,7 @@ public enum ConfigurationBuilder {
             let out = VZVirtioSoundDeviceOutputStreamConfiguration()
             out.sink = VZHostAudioOutputStreamSink()
             var streams: [VZVirtioSoundDeviceStreamConfiguration] = [out]
-            if config.features.microphone {
+            if config.forRun.features.microphone {
                 let input = VZVirtioSoundDeviceInputStreamConfiguration()
                 input.source = VZHostAudioInputStreamSource()
                 streams.append(input)
@@ -130,6 +131,7 @@ public enum ConfigurationBuilder {
     /// The virtiofs device for shared folders. Exposed so shares can be swapped while running.
     public static func directoryShare(config: VMConfig, bundle: VMBundle) -> VZDirectoryShare {
         var dirs: [String: VZSharedDirectory] = [:]
+        guard !config.features.isolated else { return VZMultipleDirectoryShare(directories: [:]) }
         for s in config.shares {
             dirs[s.name] = VZSharedDirectory(url: bundle.resolve(s.hostPath), readOnly: s.readOnly)
         }

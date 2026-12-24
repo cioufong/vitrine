@@ -1,4 +1,5 @@
 import Foundation
+import VitrineCore
 import VitrineAgentHost
 import VitrineAgentProtocol
 
@@ -65,7 +66,7 @@ final class GuestShare<Device: AnyObject> {
     private func log(_ line: String) { owner?.log.write(line) }
 
     /// The guest's agent can take the device.
-    var offered: Bool { agent?.guestHello?.capabilities.contains(capability) == true }
+    var offered: Bool { owner?.config.features.isolated == false && agent?.guestHello?.capabilities.contains(capability) == true }
 
     func set(_ on: Bool) async {
         guard on else { stop(tellGuest: true); return }
@@ -116,6 +117,7 @@ final class GuestShare<Device: AnyObject> {
 
     /// Sets up the guest's half over SSH, then shares.
     func install() async throws {
+        if let owner, owner.config.features.isolated { throw VMConfig.isolated(owner.bundle.name, "it gets no \(name)") }
         stop(tellGuest: true)
         state = .installing
         let before = agent

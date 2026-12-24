@@ -177,6 +177,7 @@ extension VirtualMachineController {
     @discardableResult
     public func attachUSB(_ attachment: USBAttachment) async throws -> (AttachedUSB, String?) {
         guard state == .running || state == .paused else { throw VitrineError.invalidConfig("\(bundle.name) isn't running") }
+        if config.features.isolated { throw VMConfig.isolated(bundle.name, "it gets no USB devices") }
         var attachment = attachment
         if case .image(let path, readOnly: false) = attachment, DiskImage.isUDIF(URL(fileURLWithPath: path)) {
             attachment = .image(path: path, readOnly: true) // .dmg images are a read-only format

@@ -173,7 +173,7 @@ public enum QEMUArguments {
         // While a 9p export is mounted QEMU refuses to migrate, so such a VM shuts down rather than
         // suspends (QEMUMachine reports the migration blocker).
         if !windows {
-            for (i, share) in config.shares.enumerated() {
+            for (i, share) in config.forRun.shares.enumerated() {
                 let ro = share.readOnly ? ",readonly=on" : ""
                 a += ["-fsdev", "local,id=fs\(i),path=\(qemuEscape(bundle.resolve(share.hostPath).path)),security_model=none\(ro)",
                       "-device", "virtio-9p-pci,fsdev=fs\(i),mount_tag=\(share.mountTag)"]
@@ -262,7 +262,7 @@ public enum QEMUArguments {
         if config.features.sound {
             // Without the microphone feature the backend opens no input stream at all, so macOS never
             // asks for (or uses) microphone access.
-            let mic = config.features.microphone
+            let mic = config.forRun.features.microphone
             a += ["-audiodev", "coreaudio,id=snd0" + (mic ? "" : ",in.voices=0")]
             switch audioModel(config) {
             case .intelHDA: a += ["-device", "intel-hda", "-device", "\(mic ? "hda-duplex" : "hda-output"),audiodev=snd0"]

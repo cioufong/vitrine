@@ -1,5 +1,6 @@
 import XCTest
 import VitrineCore
+import Virtualization
 @testable import VitrineVZ
 
 /// VZ's SPICE agent port shares the clipboard both ways at all times, outside Vitrine's focus
@@ -37,6 +38,26 @@ final class SpiceClipboardTests: XCTestCase {
         XCTAssertTrue(ConfigurationBuilder.attachesSpiceClipboard(config: config(agentInstalled: true), restoring: true, savedMarker: true))
         XCTAssertFalse(ConfigurationBuilder.attachesSpiceClipboard(config: config(), restoring: true, savedMarker: false))
         XCTAssertTrue(ConfigurationBuilder.attachesSpiceClipboard(config: config(clipboard: false), restoring: true, savedMarker: true))
+    }
+
+    func testAnIsolatedVMNeverGetsThePort() {
+        var c = config()
+        c.features.isolated = true
+        XCTAssertFalse(ConfigurationBuilder.attachesSpiceClipboard(config: c, restoring: false, savedMarker: nil))
+        XCTAssertFalse(ConfigurationBuilder.attachesSpiceClipboard(config: c, restoring: true, savedMarker: true))
+    }
+
+    func testAnIsolatedVMGetsNoFolder() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var c = config()
+        c.shares = [.init(hostPath: "/tmp", name: "tmp")]
+        func folders() throws -> [String] {
+            try XCTUnwrap(ConfigurationBuilder.directoryShare(config: c, bundle: VMBundle(url: dir)) as? VZMultipleDirectoryShare).directories.keys.sorted()
+        }
+        XCTAssertEqual(try folders(), ["Vitrine Transfer", "tmp"])
+        c.features.isolated = true
+        XCTAssertEqual(try folders(), [])
     }
 
     /// States saved before the marker existed had the port whenever clipboard sharing was on.

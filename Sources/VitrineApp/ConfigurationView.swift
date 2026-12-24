@@ -147,12 +147,20 @@ private struct OptionsPane: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("Isolation") {
+                Toggle("Isolate this VM from the Mac", isOn: binding(\.features.isolated))
+                    .disabled(controller.state != .stopped && controller.state != .error)
+                Text("Nothing is shared: no clipboard, shared folders, dropped files, USB devices, camera, microphone, Bluetooth or seamless mode, whatever is set for them. Can be changed while the VM is shut down. The network is set apart: under Network, choose Offline or Only allowed sites.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Sharing") {
                 Toggle(UIName.shareClipboard.text(), isOn: binding(\.features.clipboard))
                 SharedFoldersEditor(controller: controller)
             }
+            .disabled(controller.config.features.isolated)
             Section("Applications") {
                 Toggle("Allow seamless mode (show guest windows on the Mac desktop)", isOn: binding(\.features.coherence))
+                    .disabled(controller.config.features.isolated)
                 LabeledContent("Vitrine Agent", value: controller.agentConnection.localizedDescription)
                 Button("Install Vitrine Agent") { model.installAgent(bundle) }
                     .disabled(controller.state != .running || controller.config.account == nil)
@@ -422,8 +430,8 @@ private struct HardwarePane: View {
             Section("Sound") {
                 Toggle("Sound output", isOn: binding(\.features.sound))
                 Toggle("Microphone", isOn: binding(\.features.microphone))
-                    .disabled(!controller.config.features.sound)
-                Text(controller.config.features.microphone && controller.config.features.sound
+                    .disabled(!controller.config.features.sound || controller.config.features.isolated)
+                Text(controller.config.forRun.features.microphone && controller.config.features.sound
                      ? "The guest can record from the Mac's current input device (macOS asks for permission the first time)."
                      : "The guest gets no audio input; Vitrine never opens the Mac's microphone.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -451,6 +459,7 @@ private struct HardwarePane: View {
                     Text("Connect to this VM").tag(VMConfig.USBConnectPolicy.connect)
                     Text("Keep it on the Mac").tag(VMConfig.USBConnectPolicy.keepOnMac)
                 }
+                .disabled(controller.config.features.isolated)
                 Text("Applies while this VM is running and its window is in front. Devices can always be connected or disconnected from Devices → USB.")
                     .font(.caption).foregroundStyle(.secondary)
             }

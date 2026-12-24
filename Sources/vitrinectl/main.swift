@@ -40,6 +40,8 @@ VMs
   set <name> [--cpus N] [--memory 8G] [--disk 128G] [--display WxH[@PPI]] [--eject]
              [--nested on|off]           Nested virtualization (Linux, VZ, M3+ / macOS 15+)
              [--disposable on|off]       Discard every run's changes when the VM stops
+             [--isolated on|off]         Share nothing with the Mac: no clipboard, folders, dropped files, USB,
+                                         camera, microphone, Bluetooth or seamless mode. The network is set apart
              [--gdb PORT|off]            QEMU GDB stub on 127.0.0.1:PORT
              [--secure-boot on|off]      x86_64 QEMU: Secure Boot with Microsoft keys (resets UEFI variables)
              [--basic-display on|off]    QEMU Windows: plain framebuffer for guests without the virtio display driver
@@ -326,6 +328,7 @@ func runAsync(_ body: @escaping @MainActor () async throws -> Void) -> Never {
 
 /// Tells the VM's owner to apply edited shared folders now; returns a note for the user.
 func liveReloadShares(_ b: VMBundle) -> String {
+    if (try? b.loadConfig())?.features.isolated == true { return " (not used while the VM is isolated)" }
     guard b.runningPID() != nil else { return "" }
     if let r = try? VMControl.send(.init(op: .reloadShares), to: b, timeout: 10), r.ok { return " (applied to the running VM)" }
     return " (applies on next start)"
@@ -424,7 +427,7 @@ do {
         print(String(decoding: try enc.encode(c), as: UTF8.self))
 
     case "set":
-        try args.requireKnown(options: ["cpus", "memory", "disk", "display", "3d", "basic-display", "nested", "disposable", "network", "sites",
+        try args.requireKnown(options: ["cpus", "memory", "disk", "display", "3d", "basic-display", "nested", "disposable", "isolated", "network", "sites",
                                         "proxy-user", "proxy-dns", "password", "ip", "time-zone", "secure-boot", "gdb"],
                               flags: ["eject", "password-stdin"])
         let b = try VMLibrary.find(args.arg(0, "name"))
@@ -445,13 +448,14 @@ do {
             // Re-read only after locking: no start/snapshot/config transaction may race this edit.
             var c = try b.loadConfig()
             let changingHardware = growTo != nil || args.flags.contains("eject")
-                || ["cpus", "memory", "display", "nested", "network", "sites", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
+                || ["cpus", "memory", "display", "nested", "isolated", "network", "sites", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
             if changingHardware, b.hasSavedState {
                 throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing hardware or ejecting media")
             }
             if let v = args.options["cpus"] { c.cpuCount = need(Int(v), "bad --cpus") }
             if let v = args.options["memory"] { c.memoryMiB = parseMiB(v) }
             if let v = args.options["nested"] { c.features.nestedVirtualization = try onOff(v, "--nested") }
+            if let v = args.options["isolated"] { c.features.isolated = try onOff(v, "--isolated") }
             if let v = args.options["disposable"] { c.features.disposable = try onOff(v, "--disposable") }
             if let v = args.options["network"] {
                 if v.lowercased().hasPrefix("network:") {

@@ -239,7 +239,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                                                       spiceClipboard: withSpice,
                                                       networkAttachment: networkLink?.vzAttachment)
         spiceClipboardThisRun = withSpice
-        if withSpice, config.features.clipboard {
+        if withSpice, config.forRun.features.clipboard {
             log.write("clipboard: SPICE agent port attached (shared at all times, not only while focused)")
         }
         // What the configuration really has (no xHCI before macOS 15), not what was asked for.
@@ -695,7 +695,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Tells a Windows agent which SMB shares to map: shared folders get drive letters from Z: down.
     private func sendShares(to session: AgentSession) {
-        guard let qemu, config.guestOS == .windows else { return }
+        guard let qemu, config.guestOS == .windows, !config.features.isolated else { return }
         // Folders shared before letters were remembered get theirs now, and keep them.
         do { try updateConfig { _ = $0.assignDriveLetters() } } catch {
             log.write("could not save drive letters: \(error.localizedDescription)")
@@ -763,8 +763,14 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     @discardableResult
     public func updateConfig(validating: Bool = true, _ change: (inout VMConfig) throws -> Void) throws -> VMConfig {
         let bundle = bundle
+        // It may also be another process (vitrinectl) that runs it.
+        let running = state != .stopped && state != .error || bundle.hasSavedState || bundle.runningPID() != nil
         let updated = try bundle.updateConfig { c in
+            let isolated = c.features.isolated
             try change(&c)
+            if running, c.features.isolated != isolated {
+                throw VitrineError.invalidConfig("shut \(bundle.name) down (not suspend) before changing its isolation")
+            }
             if validating { try c.validate(bundle: bundle) }
         }
         config = updated
@@ -904,6 +910,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         // Emulated x86_64 guests (QEMU TCG) answer pings late under load; don't drop them for it.
         let emulated = qemu != nil && config.effectiveArchitecture == .x86_64
         let session = AgentSession(channel: channel, token: token, pongTimeout: emulated ? 60 : 10)
+        session.isolated = config.features.isolated
         var handshook = false
         session.onStateChange = { [weak self, weak session] st in
             guard let self else { return }
@@ -916,7 +923,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 self.log.write("agent connected: \(hello.os) agent \(hello.agentVersion)")
                 // Windows installs its agent during Setup, not over SSH: note it once it answers.
                 if self.config.account != nil, self.config.account?.agentInstalled != true { self.recordAgentInstalled() }
-                if self.config.features.clipboard, let session { self.startClipboardSync(session) }
+                if self.config.forRun.features.clipboard, let session { self.startClipboardSync(session) }
                 if let session {
                     self.sendShares(to: session)
                     self.syncGuestClock(session)
@@ -989,7 +996,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Whether dropped files can be delivered (agent supports it).
     /// Windows guests take files over the SMB transfer share, so not without a running Samba.
     public var acceptsFileDrops: Bool {
-        guard agent?.guestHello?.capabilities.contains("files") == true else { return false }
+        guard !config.features.isolated, agent?.guestHello?.capabilities.contains("files") == true else { return false }
         if let qemu, config.guestOS == .windows { return qemu.samba != nil }
         return true
     }
@@ -1003,6 +1010,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// `dropFiles`, reporting failures (staging, or the agent channel refusing the message).
     public func sendFiles(_ urls: [URL], guestPoint: CGPoint? = nil) throws {
+        if config.features.isolated { throw VMConfig.isolated(bundle.name, "files can't be dropped into it. Copy them with vitrinectl push") }
         guard let agent, acceptsFileDrops else { throw VitrineError.unsupported("the guest agent doesn't take files") }
         pruneTransfers()
         let batch = UUID().uuidString
@@ -1146,6 +1154,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Turns clipboard sharing on or off now and for later runs.
     public func setClipboardSharing(_ on: Bool) throws {
+        if on, config.features.isolated { throw VMConfig.isolated(bundle.name, "its clipboard can't be shared") }
         try updateConfig { $0.features.clipboard = on }
         if on, let session = agent, session.isReady {
             if pasteboard == nil { startClipboardSync(session) }

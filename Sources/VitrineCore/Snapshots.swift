@@ -370,6 +370,9 @@ public struct SnapshotStore: Sendable {
 
     /// The one snapshot `key` means: its ID, its name, or the start of its ID (8 hex digits or
     /// more). Restoring and deleting can't be undone, so anything ambiguous is refused.
+    /// The configuration that restoring the snapshot brings back.
+    public func config(of id: UUID) throws -> VMConfig { try VMBundle(url: directory(for: id)).loadConfig() }
+
     public func resolve(_ key: String) throws -> Snapshot {
         let all = list(), lower = key.lowercased()
         if let exact = all.first(where: { $0.id.uuidString.lowercased() == lower }) { return exact }
@@ -410,7 +413,9 @@ extension VMConfig {
 
 /// Full copy of a VM with a fresh identity. Disks are APFS clones.
 public enum VMCloner {
-    public static func clone(_ source: VMBundle, to dest: URL, newName: String) throws -> VMBundle {
+    /// - Parameter change: made to the copy's configuration before anything is written.
+    public static func clone(_ source: VMBundle, to dest: URL, newName: String,
+                             change: (inout VMConfig) throws -> Void = { _ in }) throws -> VMBundle {
         try source.withExclusiveLock {
             // A suspended guest's disks are consistent only with its saved memory, which a clone
             // can't take (it gets a new identity); booting the copy would be like after a power cut.
@@ -418,6 +423,8 @@ public enum VMCloner {
                 throw VitrineError.invalidConfig("\(source.name) is suspended; shut it down (or discard its suspended state) before cloning it")
             }
             var config = try source.loadConfig()
+            config.features.sandbox = false // no copy may be deleted by an agent, unless `change` makes it a sandbox
+            try change(&config)
             // Validate all source state before creating even the destination's parent. A writable
             // symlink or ../ path would otherwise leave the clone sharing or escaping its bundle.
             var files = try SnapshotStore(bundle: source).captureFiles(config: config, includeMemory: false)

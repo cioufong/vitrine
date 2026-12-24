@@ -113,6 +113,10 @@ extension AppModel {
             c.note("refused to launch \"\(id.prefix(120))\": not one of the exported launchers")
             return
         }
+        guard !c.config.features.isolated else {
+            report(VitrineError.unsupported(String(localized: "This VM is isolated")), "Could not open the app")
+            return
+        }
         Task {
             do {
                 if c.state == .stopped || c.state == .suspended || c.state == .error { try await c.start() }
@@ -143,7 +147,11 @@ extension AppModel {
 
     /// Writes launchers for every guest app into ~/Applications/Vitrine Apps/<VM> (Launchpad, Spotlight).
     func createLaunchers(_ bundle: VMBundle) {
-        guard let c = controller(for: bundle), let session = c.agent, session.guestHello != nil else {
+        guard let c = controller(for: bundle), !c.config.features.isolated else {
+            alert = .init(title: String(localized: "This VM is isolated"), message: String(localized: "Its apps can't be opened from the Mac."))
+            return
+        }
+        guard let session = c.agent, session.guestHello != nil else {
             alert = .init(title: String(localized: "Vitrine Agent not connected"), message: String(localized: "Start the VM and wait for the agent to connect."))
             return
         }

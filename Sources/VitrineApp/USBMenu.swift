@@ -10,7 +10,8 @@ struct USBMenuItems: View {
     @ObservedObject var controller: VirtualMachineController
 
     var body: some View {
-        let running = controller.state == .running || controller.state == .paused
+        // An isolated VM gets none.
+        let running = (controller.state == .running || controller.state == .paused) && !controller.config.features.isolated
         let attached = controller.usbAttachments
         let hostDevices = HostUSB.devices()
         Section("USB Devices of This Mac") {

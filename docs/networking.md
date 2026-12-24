@@ -29,6 +29,21 @@ vitrinectl set web --network bridged:en0
 Named networks live in `networks.json` in the library and are edited in Settings ▸ Networks. A
 change applies once every VM on that network has stopped.
 
+## Isolation
+
+`vitrinectl set NAME --isolated on`, or Configuration ▸ Options ▸ Isolate this VM from the Mac, turns off everything a VM shares with the
+Mac at once: clipboard, shared folders, dropped files, USB devices and disk images, camera, microphone, Bluetooth, and seamless mode with
+its app launchers. What is set for each stays, and counts again when isolation is turned off. It can only be changed while the VM is shut down (not
+suspended).
+
+- **The network is set apart.** An isolated VM on the shared network still reaches the internet, the Mac and your local network. Choose Offline
+  or Only allowed sites as well.
+- Its screen, sound output, keyboard and mouse work as always.
+- `vitrinectl exec`, `push`, `pull` and `job` work: they only do what you ask for.
+- To forget what happened in the VM too, make it disposable (`--disposable on`).
+- A clone, a snapshot and a backup keep the setting. Vitrine 0.4.2 and older don't know it and ignore it.
+- It doesn't make the virtual machine itself any stronger: a flaw in macOS's hypervisor or in QEMU is as serious as before.
+
 ## Offline, and only allowed sites
 
 The adapter of such a VM is connected to a program that Vitrine starts for this VM alone, `vitrine-gateway`,

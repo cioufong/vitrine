@@ -40,7 +40,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 功能 | Vitrine 支持情况与要求 |
 |---|---|
 | 价格／许可证 | 免费，Apache-2.0 |
-| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、读取屏幕文字、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、断开连接后仍继续运行的长时间命令（Linux 与 macOS 客户机）、快照——[docs/mcp.md](docs/mcp.md) |
+| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、读取屏幕文字、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、断开连接后仍继续运行的长时间命令（Linux 与 macOS 客户机）、快照、隔离的沙盒——[docs/mcp.md](docs/mcp.md) |
 | 无缝客户机窗口 | macOS、Linux/X11 和 Windows 客户机代理 |
 | 一键安装 macOS | macOS 27 自动配置＋自动安装代理 |
 | 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13、Ubuntu 26.04 LTS 和 Fedora 45（Xfce）|
@@ -58,6 +58,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 虚拟机窗口状态栏 | 来自代理的客户机 CPU、内存、磁盘、运行时间和 IP；网线、剪贴板、显示分辨率自动调整、摄像头、蓝牙和 USB 的开关（显示 ▸ 显示状态栏，⌘/） |
 | 在客户机中使用 Mac 摄像头 | Linux 客户机：状态栏开关打开时，代理会把 Mac 的摄像头变成一个 v4l2loopback 网络摄像头；macOS 客户机：代理的 *Vitrine Camera* 扩展，需要团队签名的代理；Windows 11 客户机：Media Foundation 虚拟摄像头（[docs/camera.md](docs/camera.md)） |
 | 在客户机中使用 Mac 蓝牙（实验性） | Linux 客户机会获得一个模拟的低功耗蓝牙（Bluetooth LE）控制器（`hci0`），其扫描、连接和 GATT 通信都经由 Mac 的蓝牙进行（[docs/bluetooth.md](docs/bluetooth.md)） |
+| 隔离 | 一个开关关闭与 Mac 的所有共享：剪贴板、文件夹、拖放文件、USB、摄像头、麦克风、蓝牙、无缝模式——[docs/networking.md](docs/networking.md#isolation) |
 | 网络 | NAT、仅主机、命名的虚拟机间网络、桥接（root 辅助程序）、TCP/UDP 端口转发；通过虚拟机专属网关使用专用 VPN（WireGuard）或代理（SOCKS5）、仅允许指定网站，或离线——[docs/networking.md](docs/networking.md) |
 | 磁盘格式 | ASIF（macOS 26+）或稀疏 raw |
 | CLI | `vitrinectl` |
@@ -156,6 +157,7 @@ vitrinectl port add deb 2222:22                           # 将主机 127.0.0.1:
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # 虚拟机间网络
 vitrinectl set deb --network bridged:en0                  # 在局域网上拥有自己的地址（docs/networking.md）
 vitrinectl set deb --network allow:example.com,*.example.org   # 仅这些网站；或 offline
+vitrinectl set deb --isolated on                          # 不与 Mac 共享任何内容（剪贴板、文件夹、USB、摄像头等）
 vitrinectl set deb --network wireguard:~/tokyo.conf --time-zone Asia/Tokyo   # 专用 VPN；或 socks5:HOST:PORT
 vitrinectl push deb ./notes /home/me/notes                # 复制进去（pull 为复制出来）
 vitrinectl console deb                                    # 串口控制台；Ctrl-] 断开
@@ -251,7 +253,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。
 - 加密的虚拟机磁盘：直接加密虚拟磁盘，停止中的虚拟机磁盘无法读取，解锁前也无法启动。试过每台虚拟机一个加密的 APFS 容器，但 Mac 磁盘写满时可能整个损坏，因此放弃（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
-- AI 代理（MCP）：通过无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）读取客户机屏幕上的控件；在 Windows 客户机中支持断线后仍继续运行的命令；一次性沙盒虚拟机。
+- AI 代理（MCP）：通过无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）读取客户机屏幕上的控件；在 Windows 客户机中支持断线后仍继续运行的命令。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
