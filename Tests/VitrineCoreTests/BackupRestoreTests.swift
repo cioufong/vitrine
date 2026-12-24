@@ -417,6 +417,16 @@ final class BackupRestoreTests: XCTestCase {
         try check(.bridged, becomes: .nat, [.networkReplaced(.bridged, name: "en0", by: .nat)])
         for mode in [VMConfig.NetworkConfig.Mode.nat, .hostOnly, .none] { try check(mode, internet: true, becomes: mode, []) }
 
+        // Behind its gateway a VM is as limited as before.
+        let gateway = VMConfig.NetworkConfig.Gateway(route: .allowlist, allow: ["example.com"])
+        try pack(linux { $0.network.mode = .gateway; $0.network.gateway = gateway })
+        let limited = try restore()
+        XCTAssertEqual(try limited.bundle.loadConfig().network.gateway, gateway)
+        XCTAssertEqual(try limited.bundle.loadConfig().network.mode, .gateway)
+        XCTAssertEqual(limited.notes, [])
+        try fm.removeItem(at: limited.bundle.url)
+        XCTAssertThrowsError(try { try pack(linux { $0.network.mode = .gateway }); _ = try restore() }(), "a gateway without settings")
+
         try check(.nat, forwards: local + open, becomes: .nat, [.portForwardsKept(local), .portForwardsLeftOut(open)])
         try check(.network, internet: true, forwards: local, becomes: .nat, [.networkReplaced(.network, name: "lab", by: .nat), .portForwardsKept(local)])
         try check(.network, internet: false, forwards: local + open, becomes: .none,
@@ -641,7 +651,7 @@ final class BackupRestoreTests: XCTestCase {
             "windowsSetupOffline", "windowsSetupAgentSeen", "windows3DDriverRemovalPending", "windows3DDriverRemoved", "windows3DDriverRemovalFailure",
             "guestHostname"])
         XCTAssertEqual(labels(VMConfig.DiskConfig(path: "x")), ["path", "readOnly", "interface", "caching"])
-        XCTAssertEqual(labels(VMConfig.NetworkConfig()), ["mode", "networkName", "bridgeInterface", "fixedIPv4", "macAddress", "portForwards"])
+        XCTAssertEqual(labels(VMConfig.NetworkConfig()), ["mode", "networkName", "bridgeInterface", "fixedIPv4", "gateway", "macAddress", "portForwards"])
         XCTAssertEqual(labels(VMConfig.PortForward(hostPort: 1, guestPort: 1)), ["proto", "hostAddress", "hostPort", "guestPort"])
         XCTAssertEqual(labels(VMConfig.DisplayConfig()), ["widthPixels", "heightPixels", "pixelsPerInch", "autoResize", "basicFramebuffer", "acceleration3D"])
         XCTAssertEqual(labels(VMConfig.Features()), ["clipboard", "coherence", "sound", "microphone", "closeAction", "startWithVitrine", "rosetta", "timeSync",

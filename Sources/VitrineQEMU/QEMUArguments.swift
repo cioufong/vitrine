@@ -237,7 +237,7 @@ public enum QEMUArguments {
         let mac = VMConfig.NetworkConfig.isMACAddress(config.network.macAddress) ? ",mac=\(config.network.macAddress)" : ""
         if config.network.isConnected, let netdev = options.netdev {
             a += ["-netdev", "\(netdev),id=net0", "-device", "\(nic),netdev=net0\(mac)"]
-        } else if config.network.isConnected {
+        } else if config.network.isConnected, config.network.mode != .gateway { // never QEMU's network instead of a gateway
             var fwd = config.network.mode == .hostOnly ? ",restrict=on" : ""
             fwd += options.agentTCPPort.map { ",hostfwd=tcp:127.0.0.1:\($0)-:\(agentGuestTCPPort)" } ?? ""
             // validate() rejects these; never splice an unchecked address into the option string.

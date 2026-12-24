@@ -467,7 +467,7 @@ private struct HardwarePane: View {
             }
         case .network:
             NetworkAdapterSection(controller: controller)
-            if controller.config.network.isConnected {
+            if controller.config.network.isConnected, controller.config.network.mode != .gateway || !controller.config.network.portForwards.isEmpty {
                 PortForwardsEditor(controller: controller)
             }
         case .disk:

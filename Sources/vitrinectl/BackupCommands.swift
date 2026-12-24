@@ -246,13 +246,13 @@ func text(of note: VMBackup.Note, vm: String) -> String {
         let was = switch old {
         case .network: "was on the network \"\(name)\""
         case .bridged: "was bridged to \(name)"
-        case .nat, .hostOnly, .none: "had another network"
+        case .nat, .hostOnly, .gateway, .none: "had another network"
         }
         let now = switch new {
         case .none: "has no network now, because the old one had no internet or that isn't known"
         case .nat: "uses the shared network (NAT) now"
         case .hostOnly: "uses the host-only network now"
-        case .network, .bridged: "uses another network now"
+        case .network, .bridged, .gateway: "uses another network now"
         }
         return "the VM \(was) and \(now). Change it with `vitrinectl set \(vm) --network nat|host-only|none|network:<NAME>|bridged:<INTERFACE>`"
     case .portForwardsKept(let forwards):

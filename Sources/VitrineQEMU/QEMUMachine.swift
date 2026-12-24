@@ -43,7 +43,7 @@ public final class QEMUMachine: @unchecked Sendable {
     private var lettingGuestGo = false
     /// Set before `start` to put the VM on a vmnet or bridged network instead of user networking.
     public var netdev: String?
-    private var userNetworking: Bool { config.network.isConnected && netdev == nil }
+    private var userNetworking: Bool { config.network.isConnected && config.network.mode != .gateway && netdev == nil }
 
     public init(bundle: VMBundle, config: VMConfig) throws {
         self.bundle = bundle

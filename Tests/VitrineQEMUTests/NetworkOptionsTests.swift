@@ -88,4 +88,19 @@ final class NetworkOptionsTests: XCTestCase {
         XCTAssertEqual(n.portForwards, [])
         XCTAssertEqual(n.macAddress, "02:00:00:00:00:01")
     }
+
+    /// A VM behind a gateway gets that wire or none, never QEMU's own network, which reaches the internet and the Mac.
+    func testNothingTakesTheGatewaysPlace() throws {
+        var c = VMConfig(name: "x", guestOS: .linux, cpuCount: 1, memoryMiB: 1024)
+        c.network.mode = .gateway
+        c.network.gateway = .init(route: .offline)
+        let folder = URL(fileURLWithPath: "/tmp/x.vitrine")
+        func arguments(_ o: QEMUArguments.Options) -> [String] {
+            QEMUArguments.build(config: c, bundle: VMBundle(url: folder), env: env, sockets: QEMUSockets(directory: folder), options: o)
+        }
+        var o = QEMUArguments.Options(withTPM: false, sshPort: 2222)
+        XCTAssertFalse(arguments(o).contains { $0.contains("-netdev") || $0.hasPrefix("user,") || $0.contains("hostfwd") })
+        o.netdev = "stream,server=off,addr.type=unix,addr.path=/tmp/net.sock"
+        XCTAssertEqual(arguments(o).filter { $0.contains("id=net0") }, [o.netdev! + ",id=net0"])
+    }
 }

@@ -26,6 +26,10 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/vitrine-test-python"
           "$RUNNER_TEMP/vitrine-test-python/bin/python3" -m pip install PyYAML==6.0.3
+      - name: Network gateway (Go)
+        run: |
+          (cd gateway && go vet ./... && go test -race ./...)
+          ./scripts/build-gateway.sh
       - name: Test
         run: PATH="$RUNNER_TEMP/vitrine-test-python/bin:$PATH" swift test
       - name: CLI lifecycle and migration fault regressions

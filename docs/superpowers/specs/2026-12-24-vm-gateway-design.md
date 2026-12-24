@@ -18,8 +18,9 @@ route exists that the gateway doesn't make. If the process ends, frames go nowhe
 - Virtualization.framework: `VZFileHandleNetworkDeviceAttachment` on a datagram socket pair; the gateway
   inherits the other end.
 - QEMU: `-netdev stream` to `net.sock`, relayed by `NetworkLink` (as for bridged networks) to such a pair.
-- Settings go to the gateway as JSON on standard input, never as arguments (part 2 has keys in them). It
-  writes one line, `ready`, or an error, on standard output. The VM starts only after `ready`.
+- The gateway's standard input is a socket. Settings go over it as one line of JSON, never as arguments (part 2
+  has keys in them); it answers with one line, `ready` or an error. The VM starts only after `ready`. Its standard
+  output is the datagram socket with the frames.
 - The gateway ends when its standard input closes, so it can't outlive the process that runs the VM.
 - If the gateway ends while the VM runs, Vitrine says so in the VM's log and status. It isn't started again:
   the VM is without network until its next start.

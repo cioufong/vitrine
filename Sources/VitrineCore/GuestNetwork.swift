@@ -232,7 +232,7 @@ public enum GuestNetwork {
             let ranges = host.filter { $0.interface == config.network.bridgeInterface && $0.mask != 0 && ~$0.mask >= 3 }
                 .map { ($0.address & $0.mask + 1)...($0.address | ~$0.mask) - 1 }
             return ranges.isEmpty ? nil : ranges
-        case .nat, .hostOnly, .none:
+        case .nat, .hostOnly, .gateway, .none:
             return nil
         }
     }
