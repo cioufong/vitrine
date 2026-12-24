@@ -15,7 +15,7 @@ public final class AgentSession {
         case closed(String?)
     }
 
-    public static let hostAgentVersion = "0.4.2"
+    public static let hostAgentVersion = "0.5.0"
 
     public private(set) var state: State = .connecting { didSet { onStateChange?(state) } }
     public private(set) var windows: [WindowInfo] = []

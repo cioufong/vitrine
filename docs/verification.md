@@ -8,6 +8,19 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## 0.5.0 round (2026-12-24)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Each feature since 0.4.2 was tested on its own branch, see
+the sections below; this round is what ran on the version to be released.
+
+| Check | Result |
+|---|---|
+| Swift test suites | 1134 tests, 0 failures, 2 skipped (they need the Virtualization.framework entitlement) |
+| `scripts/tests/lifecycle-integrity.py` and `scripts/tests/backup-cli.sh`, debug build | 14 of 14, and PASS |
+| Fedora 45 made with `create-linux`, moved to QEMU, 3D on | PASS, see the next section |
+| 3D with 3 GB of memory | Fixed: since 0.4.0, 3D stopped QEMU at start unless the VM had 1, 2, 4 or at least 8 GB |
+| Windows and macOS guests | not run in this round; last tested for 0.4.2 or with the feature concerned |
+
 ## Linux VM moved to QEMU (2026-12-24)
 
 Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, moved with `vitrinectl convert`:
@@ -20,6 +33,7 @@ Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, mov
 | Sparse disk (ASIF, 16 GB with 1.4 GB in it): copied in 8 s to a raw image of the same size on disk, starts | PASS |
 | `set --3d on`: the guest's virtio-gpu reports `+virgl` and a host memory window, `/dev/dri/renderD128` is there | PASS |
 | Fedora 45 (cloud image, SELinux enforcing) with 3 GB of memory, moved, 3D on: starts from its own boot entry, disk still `vda`, adapter still `enp0s1`, `/dev/dri/renderD128` is there | PASS, after a fix: 3D stopped QEMU at start unless the VM had 1, 2, 4 or at least 8 GB |
+| Programs in that Fedora VM (Mesa 26.3.2, no desktop), `scripts/smoke-3d.sh`: OpenGL, Vulkan, glmark2 | PASS: `virgl (Apple M1 Max)`, `Virtio-GPU Venus (Apple M1 Max)`, 1509 (glmark2-es2-drm, 5 benchmarks) |
 | All 16 GB of the raw copy compared with the sparse original | identical |
 | Ctrl-C while the sparse disk is copied: nothing left behind, no snapshot, image not attached | PASS |
 | Killed (SIGKILL) while it is copied: the VM starts on Virtualization.framework, and the unfinished copy is removed then | PASS |
@@ -27,7 +41,7 @@ Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, mov
 | Snapshot restored: a Virtualization.framework VM again, with its sparse disk and `/mnt/vitrine` | PASS |
 
 Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Debian
-itself, direct kernel boot, and a 3D program in the moved guest (it had none installed).
+itself, direct kernel boot, and 3D in a moved VM with a desktop.
 
 ## Isolation and sandboxes (2026-12-24)
 
