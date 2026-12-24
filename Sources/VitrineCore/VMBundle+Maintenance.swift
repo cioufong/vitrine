@@ -7,8 +7,9 @@ public extension VMBundle {
     /// Trashing keeps the package's name, so it can be found in the Trash and put back; the move
     /// to the Trash is itself what takes it out of the library. Returns where it went.
     @discardableResult
-    func deleteSafely(trash: Bool = false) throws -> URL? {
+    func deleteSafely(trash: Bool = false, check: () throws -> Void = {}) throws -> URL? {
         try withExclusiveLock {
+            try check()
             let fm = FileManager.default
             if trash { return try trashWhileLocked() } // its network's keys stay, as it can be put back
             let id = try? loadConfig().id

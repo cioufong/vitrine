@@ -2,6 +2,7 @@ import XCTest
 import Virtualization
 import VitrineCore
 import VitrineAgentProtocol
+@testable import VitrineQEMU
 @testable import VitrineVZ
 
 @MainActor
@@ -43,6 +44,30 @@ final class LifecycleRobustnessTests: XCTestCase {
 
         XCTAssertFalse(log(bundle).contains("disposable mode is off"), log(bundle))
         XCTAssertTrue(log(bundle).contains("baseline"), log(bundle))
+    }
+
+    /// A guest can look like Windows whose setup just finished. That doesn't keep a disposable run's changes.
+    func testADisposableRunIsDiscardedEvenIfItLooksLikeWindowsSetup() throws {
+        let bundle = try makeBundle(disposable: true)
+        var before = try bundle.loadConfig()
+        before.guestOS = .windows
+        before.backend = .qemu
+        before.installMedia = "/Users/ann/windows.iso"
+        try bundle.saveConfig(before)
+        try bundle.acquireRunLock()
+        try DisposableSession(bundle: bundle).begin()
+        try bundle.updateConfig { $0.windowsSetupAgentSeen = true }
+        try Data("changed".utf8).write(to: bundle.resolve("disk.img"))
+        let controller = try VirtualMachineController(bundle: bundle)
+        controller.ownsRunLock = true
+        controller.state = .running
+
+        controller.qemuExited(QEMUExit(status: 0, output: "", uncaughtSignal: false))
+
+        XCTAssertEqual(try Data(contentsOf: bundle.resolve("disk.img")), Data("disk".utf8))
+        XCTAssertEqual(try bundle.loadConfig(), before, "it keeps its installer")
+        XCTAssertEqual(controller.state, .stopped)
+        XCTAssertFalse(bundle.holdsRunLock)
     }
 
     /// Switched off during the crashed run: that is what the line says.

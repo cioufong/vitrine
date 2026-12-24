@@ -38,6 +38,25 @@ final class ConfigWriteTests: XCTestCase {
         XCTAssertEqual(controller.config.notes, "written elsewhere", "the controller adopts what was saved")
     }
 
+    /// Suspended counts as running: its memory has what the guest was given.
+    func testIsolationOnlyChangesWhileShutDown() async throws {
+        let bundle = try makeBundle()
+        let controller = try VirtualMachineController(bundle: bundle)
+        XCTAssertThrowsError(try controller.updateConfig { $0.features.isolated = true }, "not without the lock")
+        try controller.setIsolated(true)
+        XCTAssertTrue(controller.config.features.isolated)
+        try bundle.acquireRunLock()
+        XCTAssertThrowsError(try controller.setIsolated(false), "it runs")
+        bundle.releaseRunLock()
+        XCTAssertThrowsError(try controller.setClipboardSharing(true))
+        XCTAssertThrowsError(try controller.sendFiles([root]))
+        XCTAssertFalse(controller.acceptsFileDrops)
+        try Data().write(to: bundle.savedStateURL)
+        XCTAssertThrowsError(try controller.setIsolated(false))
+        try controller.updateConfig { $0.notes = "still editable" }
+        XCTAssertTrue(try bundle.loadConfig().features.isolated)
+    }
+
     /// The configuration window's pattern: two edits through stale controllers (two windows, or a
     /// controller that loaded before another writer) each change only their own field.
     func testTwoWritersChangingDifferentFieldsBothPersist() throws {

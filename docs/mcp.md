@@ -36,7 +36,8 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `create_vm` | Creates a VM and installs its OS unattended in the background: `os` = `debian-13`, `ubuntu-26.04` or `fedora-45` (`desktop: false` for headless), `windows-11` (`arch`: `arm64` or `x64`; `image` = installer ISO, default the newest cached one; `locale` = Setup language such as `zh-TW`, default the ISO's own) or `macos` (`image` = IPSW path or `latest`; macOS 27 host). Optional `cpus`, `memory`, `disk`, `username` (default `vitrine`); `start` (default true) boots it as soon as it is created |
 | `create_status` | Progress of a `create_vm` job: `creating`, `failed` (with the error), `created` or `running`, the last lines of its log, and once the VM exists its IP and whether the agent is installed. For a running Linux VM with a desktop also `desktop`: `installing`, `done` or `stopped` |
 | `clone_vm` | Instant APFS copy of a VM that is not running, with its own MAC address; the guest account carries over. A suspended VM is refused: shut it down first |
-| `list_vms`, `vm_info` | VMs with state, OS, backend and size; one VM's IP address and configuration |
+| `create_sandbox`, `delete_sandbox` | A copy of a VM, isolated from the Mac and offline or limited to `sites`; see [Sandboxes](#sandboxes) |
+| `list_vms`, `vm_info` | VMs with state, OS, backend, size, network and isolation; one VM's IP address and configuration |
 | `start_vm` | Starts or resumes a VM in the background (`gui: true` opens a window). The VM keeps running after the server exits |
 | `stop_vm` | ACPI shutdown, or `force: true` to power off |
 | `suspend_vm` | Saves memory to disk; `start_vm` resumes |
@@ -48,11 +49,11 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `exec`, `push_file`, `pull_file` | Commands (with exit code, and `timeout` up to 3600 s) and file copies, through the guest agent or else SSH; see [Commands and file copies](#commands-and-file-copies) |
 | `start_job`, `read_job`, `stop_job`, `list_jobs` | Commands that go on in the guest by themselves; see [Long commands](#long-commands) |
 | `serial_console` | Send to and read from a Linux guest's serial console, waiting for a regular expression |
-| `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down) |
+| `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down, and leaves its network, isolation and sharing with the Mac as they are now) |
 
-There is no tool that deletes a VM. Nor can an agent export a VM to a backup or restore one: a backup holds the
+There is no tool that deletes a VM, except the sandboxes made with `create_sandbox`. Nor can an agent export a VM to a backup or restore one: a backup holds the
 guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, `start_job`, `stop_job`, file copies,
-`serial_console`, `restore_snapshot`, `delete_snapshot`) are marked destructive so clients can ask before running them.
+`serial_console`, `restore_snapshot`, `delete_snapshot`, `delete_sandbox`) are marked destructive so clients can ask before running them.
 So are `click`, `type_text` and `press_keys`: keyboard and mouse input can do anything a user at the
 guest could, such as confirm a dialog or run a command in an open terminal. The server itself asks
 for no confirmation; these annotations are hints for the client.
@@ -83,7 +84,29 @@ say `done`; `create_status` asks the guest for it and leaves it out when the gue
 While a running guest doesn't answer, a call can take up to about 18 seconds; if that goes on, look with `screenshot`. `stopped`
 means the first boot was interrupted or had no network: in Ubuntu and Fedora run `sudo vitrine-install-desktop`
 in the guest (its log is `/var/log/vitrine-install-desktop.log`); Debian doesn't try again, a new VM does. A failed job can leave a partial VM behind; delete it with
-`vitrinectl delete <name>` before trying the same name again (the MCP server has no delete tool).
+`vitrinectl delete <name>` before trying the same name again (`delete_sandbox` only deletes sandboxes).
+
+## Sandboxes
+
+For running something that isn't trusted, or that shouldn't touch a VM you use. `create_sandbox` makes an instant copy of a VM that is
+shut down (`name`) under `new_name`:
+
+- [Isolated](networking.md#isolation) from the Mac: none of the original's shared folders, no clipboard, USB, camera or microphone.
+- Without a network, or with `sites` (such as `["example.com", "*.example.org"]`) only to those, through [a gateway of its own](networking.md#offline-and-only-allowed-sites).
+  It never gets more than the VM it is made from: a copy of an offline VM is offline, one of a VM with a list of sites may have sites
+  from that list, and one of a VM with a VPN, a proxy or another network can only be offline.
+- With `disposable: true` it forgets its changes each time it stops.
+
+`exec`, jobs, `push_file` and `pull_file` work through the guest agent, so the VM needs one; `create_vm` installs it. Those are the way
+in and out: a file leaves the sandbox when the agent, or you, pull it.
+
+No tool changes the network or isolation of a VM. `restore_snapshot` keeps both, and what the VM shares, as they are now; it refuses a
+snapshot with the memory of a run that had other settings, or with a file of the Mac attached (as a USB drive too) that the VM doesn't have now. You can, with
+`vitrinectl set` or in the app. An agent that can also run commands on your Mac can do the same: what keeps it from that is its own
+permissions, not this server.
+
+`delete_sandbox` deletes for good, and only what `create_sandbox` made. Once you turn a sandbox's isolation off it is a VM like any
+other, and no agent can delete it.
 
 ## Commands and file copies
 

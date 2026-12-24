@@ -78,6 +78,26 @@ connections from the Mac into the guest. Vitrine says so when they are set.
 A Go module of its own, `gateway/`, so that the guest agents don't get these dependencies. gVisor from its `go`
 branch, pinned. `THIRD_PARTY_NOTICES` lists what is compiled in.
 
+## Part 3: isolation and sandboxes
+
+`features.isolated` is one switch over all that is shared: `VMConfig.forRun` is the configuration a run uses, without shared folders,
+clipboard, microphone, seamless mode and new USB devices. The saved settings stay. One place could miss
+something that is added later, so there are two more checks: `AgentSession` neither sends nor takes the messages that share
+something, and the functions that attach a device or send a file refuse. exec, push, pull and jobs stay: the user asks for each.
+
+It only changes while the VM is shut down, as a guest keeps in memory what it was given. The network isn't part of it: "no network"
+and "the Mac's things" are separate wishes, and the network has its own setting.
+
+For AI agents (MCP): `create_sandbox` clones a VM, isolated, offline or with a list of sites, and never with more network than the
+original. `features.sandbox` marks it, and `delete_sandbox` deletes nothing else; the mark goes with isolation. There is no tool that
+sets the network or isolation, and what an agent restores keeps the present network, isolation and sharing (`VMConfig.takeAccess`). The same holds when a
+disposable run is rolled back, which `start_vm` does after a crash. For the user, a snapshot brings its settings back as before, except
+that it never turns isolation off.
+Not covered: an agent that may run `vitrinectl set` on the Mac.
+
+Not taken: a tool that isolates an existing VM (an agent would change the user's VM), and limits on `create_vm` (it makes an
+ordinary new VM, as before).
+
 ## Approaches not taken
 
 - pf rules or a macOS network extension: need an administrator or Apple's entitlement, and act on the Mac's

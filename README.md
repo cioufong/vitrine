@@ -58,7 +58,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Feature | Vitrine support and requirements |
 |---|---|
 | Price / license | Free, Apache-2.0 |
-| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, the text on the screen, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), long commands that outlive the connection (Linux and macOS guests), snapshots — [docs/mcp.md](docs/mcp.md) |
+| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, the text on the screen, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), long commands that outlive the connection (Linux and macOS guests), snapshots, isolated sandboxes — [docs/mcp.md](docs/mcp.md) |
 | Seamless guest windows | macOS, Linux/X11 and Windows guest agents |
 | One-click macOS | macOS 27 provisioning + automatic agent installation |
 | One-click Linux desktop | Debian 13, Ubuntu 26.04 LTS and Fedora 45 with Xfce, from cloud image + cloud-init |
@@ -76,6 +76,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | VM window status bar | Guest CPU, memory, disk, uptime and IP from the agent; switches for the network cable, clipboard, display resizing, camera, Bluetooth and USB (View ▸ Show Status Bar, ⌘/) |
 | Mac camera in the guest | Linux guests: the agent turns the Mac's camera into a v4l2loopback webcam while the status-bar switch is on; macOS guests: the agent's *Vitrine Camera* extension, with a team-signed agent; Windows 11 guests: a Media Foundation virtual camera ([docs/camera.md](docs/camera.md)) |
 | Mac Bluetooth in the guest (experimental) | Linux guests get an emulated Bluetooth LE controller (`hci0`) whose scans, connections and GATT traffic go through the Mac's Bluetooth ([docs/bluetooth.md](docs/bluetooth.md)) |
+| Isolation | One switch turns off all sharing with the Mac: clipboard, folders, dropped files, USB, camera, microphone, Bluetooth, seamless mode — [docs/networking.md](docs/networking.md#isolation) |
 | Networking | NAT, host-only, named VM-to-VM networks, bridged (root helper), TCP/UDP port forwards; a VPN (WireGuard) or proxy (SOCKS5) of the VM's own, only allowed sites, or offline, through a gateway of its own — [docs/networking.md](docs/networking.md) |
 | Disk format | ASIF (macOS 26+) or sparse raw |
 | CLI | `vitrinectl` |
@@ -229,6 +230,7 @@ vitrinectl port add deb 2222:22                           # forward host 127.0.0
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # VM-to-VM network
 vitrinectl set deb --network bridged:en0                  # own address on the LAN (docs/networking.md)
 vitrinectl set deb --network allow:example.com,*.example.org   # only these sites; or: offline
+vitrinectl set deb --isolated on                          # share nothing with the Mac: clipboard, folders, USB, camera…
 vitrinectl set deb --network wireguard:~/tokyo.conf --time-zone Asia/Tokyo   # a VPN of its own; or: socks5:HOST:PORT
 vitrinectl push deb ./notes /home/me/notes                # copy in (pull copies out)
 vitrinectl console deb                                    # serial console; Ctrl-] detaches
@@ -375,8 +377,7 @@ and scripted agents; they never boot guests.
   could destroy it ([#4](https://github.com/cioufong/vitrine/issues/4)).
 - Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
 - AI agents (MCP): read the controls on a guest screen from its accessibility tree (AT-SPI on Linux,
-  UI Automation on Windows); command jobs in Windows guests; throwaway
-  sandbox VMs.
+  UI Automation on Windows); command jobs in Windows guests.
 - Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
 - Distribution: Developer ID signing and notarization, then updates installed from the app.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,

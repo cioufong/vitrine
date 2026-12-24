@@ -16,9 +16,9 @@ final class CoherencePipelineTests: XCTestCase {
         let ready = expectation(description: "ready")
         guest.hostSession.onStateChange = { if case .ready = $0 { ready.fulfill() } }
         guest.start()
-        wait(for: [ready], timeout: 5)
+        wait(for: [ready], timeout: 30) // far more than it takes, for a busy Mac
         cc.start()
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while (cc.windowCount < 2 || guest.hostSession.framebuffer.width == 0) && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }

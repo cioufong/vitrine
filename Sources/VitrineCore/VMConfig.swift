@@ -392,6 +392,10 @@ public struct VMConfig: Codable, Equatable, Sendable {
         public var gdbPort: Int?
         /// UEFI Secure Boot with Microsoft's keys enrolled (x86_64 guests on QEMU).
         public var secureBoot: Bool = false
+        /// Nothing is shared between the Mac and the VM, whatever the settings above say (see `VMConfig.forRun`).
+        public var isolated: Bool = false { didSet { if !isolated { sandbox = false } } }
+        /// Made by an AI agent through `create_sandbox`, which may delete it again. Off for good once the VM isn't isolated.
+        public var sandbox: Bool = false
         public init() {}
 
         public init(from decoder: Decoder) throws {
@@ -412,6 +416,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
             pixelPerfectScaling = try c.decodeIfPresent(Bool.self, forKey: .pixelPerfectScaling) ?? false
             gdbPort = try c.decodeIfPresent(Int.self, forKey: .gdbPort)
             secureBoot = try c.decodeIfPresent(Bool.self, forKey: .secureBoot) ?? false
+            isolated = try c.decodeIfPresent(Bool.self, forKey: .isolated) ?? false
+            sandbox = try c.decodeIfPresent(Bool.self, forKey: .sandbox) ?? false
         }
     }
 

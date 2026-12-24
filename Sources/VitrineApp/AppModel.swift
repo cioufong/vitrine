@@ -563,6 +563,11 @@ final class AppModel: ObservableObject {
     ///   focused window may take key from whatever window has it.
     func enterCoherence(_ bundle: VMBundle, userInitiated: Bool = true) {
         guard let c = controllers[bundle.url.path], c.state == .running else { return }
+        guard !c.config.features.isolated else {
+            alert = .init(title: String(localized: "This VM is isolated"),
+                          message: String(localized: "Seamless mode would mix its windows with the Mac's. Isolation can be turned off in the configuration while the VM is shut down."))
+            return
+        }
         guard let session = c.agent, let hello = session.guestHello else {
             alert = .init(title: String(localized: "Vitrine Agent not connected"),
                           message: String(localized: "Seamless mode needs the Vitrine Agent running inside the VM. Choose Actions ▸ Install Vitrine Agent."))

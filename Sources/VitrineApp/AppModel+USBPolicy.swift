@@ -48,9 +48,9 @@ extension AppModel {
     private func handleArrival(_ device: HostUSBDevice) {
         let running = activeControllers.filter { $0.state == .running || $0.state == .paused }
         // The VM in front decides; otherwise a lone running VM set to connect automatically takes it.
-        let target = frontVM ?? (running.count == 1 && running[0].config.features.usbConnect == .connect ? running[0] : nil)
+        let target = frontVM ?? (running.count == 1 && running[0].config.forRun.features.usbConnect == .connect ? running[0] : nil)
         guard let target else { return }
-        switch target.config.features.usbConnect {
+        switch target.config.forRun.features.usbConnect {
         case .keepOnMac:
             return
         case .connect:

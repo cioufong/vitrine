@@ -59,7 +59,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | 機能 | Vitrine の対応状況と要件 |
 |---|---|
 | 価格 / ライセンス | 無料、Apache-2.0 |
-| AI エージェント（MCP） | 作成（Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS の無人インストール）、複製、起動/停止、スクリーンショット、画面のテキスト読み取り、クリック、入力（US キーボード、またはゲストエージェント経由で任意の文字）、コマンド実行とファイルコピー（ゲストエージェントまたは SSH）、接続が切れても続く長時間コマンド（Linux と macOS のゲスト）、スナップショット — [docs/mcp.md](docs/mcp.md) |
+| AI エージェント（MCP） | 作成（Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS の無人インストール）、複製、起動/停止、スクリーンショット、画面のテキスト読み取り、クリック、入力（US キーボード、またはゲストエージェント経由で任意の文字）、コマンド実行とファイルコピー（ゲストエージェントまたは SSH）、接続が切れても続く長時間コマンド（Linux と macOS のゲスト）、スナップショット、隔離されたサンドボックス — [docs/mcp.md](docs/mcp.md) |
 | シームレスなゲストウインドウ | macOS、Linux/X11、Windows のゲストエージェント |
 | ワンクリック macOS | macOS 27 のプロビジョニング＋エージェントの自動インストール |
 | ワンクリック Linux デスクトップ | クラウドイメージ＋cloud-init による Debian 13、Ubuntu 26.04 LTS、Fedora 45（Xfce） |
@@ -77,6 +77,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | VM ウインドウのステータスバー | エージェントから取得したゲストの CPU、メモリ、ディスク、稼働時間、IP。ネットワークケーブル、クリップボード、ディスプレイのリサイズ、カメラ、Bluetooth、USB のスイッチ（表示 ▸ ステータスバーを表示（Show Status Bar）、⌘/） |
 | ゲストで Mac のカメラを使用 | Linux ゲスト: ステータスバーのスイッチがオンの間、エージェントが Mac のカメラを v4l2loopback の Web カメラにします。macOS ゲスト: チーム署名されたエージェントでの、エージェントの *Vitrine Camera* 拡張機能。Windows 11 ゲスト: Media Foundation の仮想カメラ（[docs/camera.md](docs/camera.md)） |
 | ゲストで Mac の Bluetooth を使用（実験的） | Linux ゲストには、スキャン・接続・GATT 通信が Mac の Bluetooth を経由する、エミュレートされた Bluetooth LE コントローラー（`hci0`）が提供されます（[docs/bluetooth.md](docs/bluetooth.md)） |
+| 隔離 | スイッチひとつで Mac との共有をすべてオフ: クリップボード、フォルダ、ファイルのドロップ、USB、カメラ、マイク、Bluetooth、シームレスモード — [docs/networking.md](docs/networking.md#isolation) |
 | ネットワーク | NAT、ホストオンリー、名前付きの VM 間ネットワーク、ブリッジ（root ヘルパー）、TCP/UDP ポートフォワード。VM 専用のゲートウェイによる専用 VPN（WireGuard）、プロキシ（SOCKS5）、オフライン、または許可したサイトのみの接続 — [docs/networking.md](docs/networking.md) |
 | ディスク形式 | ASIF（macOS 26 以降）またはスパース raw |
 | CLI | `vitrinectl` |
@@ -227,6 +228,7 @@ vitrinectl port add deb 2222:22                           # ホストの 127.0.0
 vitrinectl network create lab; vitrinectl set deb --network network:lab   # VM 間ネットワーク
 vitrinectl set deb --network bridged:en0                  # LAN 上で独自のアドレスを持つ（docs/networking.md）
 vitrinectl set deb --network allow:example.com,*.example.org   # このサイトのみ。または offline
+vitrinectl set deb --isolated on                          # Mac とは何も共有しない（クリップボード、フォルダ、USB、カメラなど）
 vitrinectl set deb --network wireguard:~/tokyo.conf --time-zone Asia/Tokyo   # 専用の VPN。または socks5:HOST:PORT
 vitrinectl push deb ./notes /home/me/notes                # コピーして入れる（pull でコピーして取り出す）
 vitrinectl console deb                                    # シリアルコンソール。Ctrl-] で切り離す
@@ -368,7 +370,7 @@ CLI のライフサイクルランナーとエージェントプローブのテ�
   VM ごとに暗号化した APFS コンテナは試したが、Mac のディスクがいっぱいになると壊れることがあり、断念した（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux ゲスト: VM ウインドウにドロップしたファイルの受信（macOS と Windows のゲストは対応済み）。
 - AI エージェント（MCP）: アクセシビリティツリー（Linux の AT-SPI、Windows の UI Automation）によるゲスト画面のコントロールの読み取り。
-  Windows ゲストでの、接続が切れても続くコマンド。使い捨てのサンドボックス VM。
+  Windows ゲストでの、接続が切れても続くコマンド。
 - 記録と再生: ゲスト内の一連のクリックとキー入力を記録し、スクリプトとして再生する。
 - 配布: Developer ID 署名と公証、その後アプリ内からのアップデートのインストール。
 - Linux ゲスト: Wayland セッションでのシームレスモード（現在は X11 が必要）。クリップボードでの RTF と HTML（macOS ゲストは対応済み）。

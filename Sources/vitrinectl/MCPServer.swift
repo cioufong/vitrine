@@ -6,8 +6,8 @@ import VitrineAgentHost
 
 /// `vitrinectl mcp`: a Model Context Protocol server on stdin/stdout (JSON-RPC 2.0, one message per
 /// line) that lets an AI agent create (unattended installs), list, start and stop VMs, look at their
-/// screens, type and click, run commands over SSH, copy files and take snapshots. There is
-/// deliberately no tool that deletes a VM.
+/// screens, type and click, run commands over SSH, copy files and take snapshots. The only VMs it
+/// can delete are sandboxes it made itself, and no tool gives an existing VM more access.
 /// Everything runs as the current user with the same reach as `vitrinectl` itself.
 enum MCPServer {
     static let version = "0.4.2"
@@ -221,6 +221,8 @@ enum MCPServer {
     the guest agent once a user is logged in. exec, push_file and pull_file go through the guest agent while \
     a user is logged in (Linux: from the start) and the VM runs in Vitrine or vitrinectl; otherwise they use the guest's SSH account (set up by \
     Vitrine's unattended installs). Results say which was used. \
+    To run something you don't trust, or that must not touch the user's VMs, use create_sandbox: a copy of a VM, isolated from the Mac \
+    and offline or limited to the sites you name. Nothing here can loosen that afterwards: ask the user. \
     For what takes more than a minute or two use start_job and read_job. A VM started with start_vm keeps running after this server exits.
     """
 
@@ -294,6 +296,9 @@ enum MCPServer {
             d["architecture"] = c.effectiveArchitecture.rawValue
             d["cpus"] = c.cpuCount
             d["memoryMiB"] = c.memoryMiB
+            d["isolated"] = c.features.isolated
+            d["sandbox"] = c.features.sandbox
+            d["network"] = c.network.mode == .gateway ? c.network.gateway?.summary ?? "gateway" : c.network.mode.rawValue
         }
         return d
     }
@@ -338,8 +343,36 @@ enum MCPServer {
             let out = try VMCloner.clone(b, to: dest, newName: newName)
             return [text("cloned \(b.name) to \(out.name)")]
         },
+        Tool(name: "create_sandbox", title: "Create sandbox",
+             description: """
+             Makes an instant copy of a VM that is shut down, for running things that shouldn't reach the Mac or the network. The copy is \
+             isolated from the Mac (no shared folders, clipboard, USB, camera or microphone) and offline, or with sites reaches only \
+             those. exec, jobs, push_file and pull_file work through the guest agent, which the VM must have (VMs from create_vm do). \
+             The network and isolation can't be loosened later: only the user can do that. Start it with start_vm, delete it with \
+             delete_sandbox.
+             """,
+             properties: ["name": ["type": "string", "description": "The VM to copy (from list_vms); it stays as it is"],
+                          "new_name": ["type": "string", "description": "Name of the sandbox (letters, digits, . - _)"],
+                          "sites": ["type": "array", "items": ["type": "string"],
+                                    "description": "The only sites it may reach, such as example.com or *.example.org (every name below it). Leave out for no network at all"],
+                          "disposable": ["type": "boolean", "description": "Discard all changes each time it stops (default false)"]],
+             required: ["name", "new_name"]) { a in
+            [text(try createSandbox(a))]
+        },
+        Tool(name: "delete_sandbox", title: "Delete sandbox",
+             description: "Deletes a sandbox made with create_sandbox and everything in it, for good. It must be shut down. Other VMs are refused.",
+             properties: ["name": vmName], required: ["name"], destructive: true) { a in
+            let b = try a.vm()
+            try checkDeletable(b)
+            try b.deleteSafely {
+                guard try b.loadConfig().features.sandbox else {
+                    throw VitrineError.invalidConfig("\(b.name) is not a sandbox made with create_sandbox; only the user can delete it")
+                }
+            }
+            return [text("deleted \(b.name)")]
+        },
         Tool(name: "list_vms", title: "List VMs",
-             description: "Lists the VMs in the Vitrine library with their state (running, suspended, stopped), OS and size.",
+             description: "Lists the VMs in the Vitrine library with their state (running, suspended, stopped), OS, size, network and whether they are isolated from the Mac.",
              readOnly: true) { _ in
             [text(json(VMLibrary.list().map(summary)))]
         },
@@ -573,11 +606,11 @@ enum MCPServer {
             return [text("created snapshot \(s.name) (\(s.id.uuidString.prefix(8)))\(s.includesMemory ? " with memory state" : "")")]
         },
         Tool(name: "restore_snapshot", title: "Restore snapshot",
-             description: "Rolls the VM back to a snapshot (by name or id); everything changed since is lost. The VM must be shut down.",
+             description: "Rolls the VM back to a snapshot (by name or id); everything changed since is lost. The VM must be shut down. Its network, isolation and sharing with the Mac stay as they are now.",
              properties: ["name": vmName, "snapshot": ["type": "string"]], required: ["name", "snapshot"], destructive: true) { a in
             let store = SnapshotStore(bundle: try a.vm())
             let s = try store.resolve(try a.string("snapshot"))
-            try store.restore(s.id)
+            try store.restore(s.id, access: .asNow)
             return [text("restored \(s.name)")]
         },
         Tool(name: "delete_snapshot", title: "Delete snapshot",
@@ -589,6 +622,33 @@ enum MCPServer {
             return [text("deleted snapshot \(s.name)")]
         },
     ]
+
+    // MARK: Sandboxes
+
+    static func createSandbox(_ a: Arguments) throws -> String {
+        let b = try a.vm()
+        let name = try a.string("new_name")
+        guard VMCreationJob.isValidVMName(name) else { throw VitrineError.invalidConfig("bad new_name \(name)") }
+        var sites: [String]?
+        if let given = a.values["sites"], !(given is NSNull) {
+            // Never guess at a list that isn't one: leaving it out has another meaning.
+            guard let list = given as? [String] else { throw VitrineError.invalidConfig("sites must be a list of names such as example.com") }
+            sites = VMConfig.NetworkConfig.Gateway.sites(in: list.joined(separator: " "))
+        }
+        if sites == [] { sites = nil }
+        guard b.runningPID() == nil else { throw VitrineError.invalidConfig("shut \(b.name) down first") }
+        let dest = VMLibrary.bundleURL(named: name)
+        guard !FileManager.default.fileExists(atPath: dest.path) else { throw VitrineError.invalidConfig("a VM named \(name) exists") }
+        let disposable = a.bool("disposable")
+        let out = try VMCloner.clone(b, to: dest, newName: name) { c in
+            try c.becomeSandbox(sites: sites)
+            c.features.disposable = disposable
+            try c.validate(bundle: b)
+        }
+        return "created the sandbox \(out.name) from \(b.name): isolated from the Mac, "
+            + (sites.map { "reaches only \($0.joined(separator: ", "))" } ?? "no network")
+            + (disposable ? ", and forgets its changes when it stops" : "") + ". Start it with start_vm."
+    }
 
     // MARK: Creating VMs
 

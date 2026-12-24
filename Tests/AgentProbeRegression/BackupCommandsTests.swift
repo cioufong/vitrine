@@ -184,7 +184,7 @@ final class BackupCommandsTests: XCTestCase {
             XCTAssertFalse(tool.description.contains("vitrinebackup"), tool.name)
         }
         // The only tool that runs vitrinectl's own commands.
-        XCTAssertEqual(MCPServer.tools.map(\.name).filter { $0.contains("create") }, ["create_vm", "create_status", "create_snapshot"])
+        XCTAssertEqual(MCPServer.tools.map(\.name).filter { $0.contains("create") }, ["create_vm", "create_status", "create_sandbox", "create_snapshot"])
         for kind in VMCreationJob.Kind.allCases {
             var request = VMCreationJob.Request(name: "vm", kind: kind)
             request.image = "/x/a.vitrinebackup"

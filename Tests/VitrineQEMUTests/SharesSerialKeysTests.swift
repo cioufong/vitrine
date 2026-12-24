@@ -28,6 +28,15 @@ final class SharesSerialKeysTests: XCTestCase {
         XCTAssertFalse(args(config(.windows)).contains("virtio-9p"), "Windows gets shares over SMB")
     }
 
+    func testAnIsolatedGuestGetsNoFolderAndNoMicrophone() {
+        var c = config(.linux)
+        c.features.microphone = true
+        XCTAssertFalse(args(c).contains("in.voices=0"))
+        c.features.isolated = true
+        XCTAssertFalse(args(c).contains("9p"))
+        XCTAssertTrue(args(c).contains("in.voices=0"))
+    }
+
     func testMountTagsAreValidAndUnique() throws {
         XCTAssertEqual(VMConfig.SharedDirectory(hostPath: "/a", name: "Café & Co").mountTag, "Caf____Co")
         XCTAssertEqual(VMConfig.SharedDirectory(hostPath: "/a", name: String(repeating: "x", count: 40)).mountTag.count, 31)

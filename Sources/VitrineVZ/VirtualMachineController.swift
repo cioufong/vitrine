@@ -133,7 +133,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     private var starting: StartAttempt?
     /// Whether the run lock was taken by this controller's run. The process holds it for others too: an export
     /// or a snapshot of the VM once it is shut down.
-    private var ownsRunLock = false
+    var ownsRunLock = false
     /// How many runs there have been, with the one that goes on.
     private(set) var runs = 0
     private func releaseRunLock() {
@@ -150,11 +150,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     public func start(recovery: Bool = false) async throws {
         guard state == .stopped || state == .suspended || state == .error, starting == nil else { return }
         lastError = nil
-        config = try bundle.loadConfig()
         try bundle.acquireRunLock()
         ownsRunLock = true
         runs += 1
         do {
+            config = try bundle.loadConfig() // with the lock, so that nobody isolates the VM behind this run's back
             try beginDisposableRunIfNeeded()
         } catch {
             releaseRunLock()
@@ -214,11 +214,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         try await machine.start()
     }
 
-    private func qemuExited(_ exit: QEMUExit) {
+    func qemuExited(_ exit: QEMUExit) {
         if state == .suspending { return }
         if WindowsSetup(config).isFinished(by: exit, isRunning: state == .running) {
-            finishWindowsSetup()
-            return
+            // A disposable run is discarded, setup or not: only the guest says that this was setup. It keeps its installer.
+            guard config.features.disposable, DisposableSession(bundle: bundle).isPending else { return finishWindowsSetup() }
+            log.write("Windows setup finished in a disposable run, which is discarded; turn disposable mode off to install Windows")
         }
         if exit.killedByHost, state != .stopping {
             log.write("QEMU was terminated from the host (status \(exit.status))")
@@ -239,7 +240,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                                                       spiceClipboard: withSpice,
                                                       networkAttachment: networkLink?.vzAttachment)
         spiceClipboardThisRun = withSpice
-        if withSpice, config.features.clipboard {
+        if withSpice, config.forRun.features.clipboard {
             log.write("clipboard: SPICE agent port attached (shared at all times, not only while focused)")
         }
         // What the configuration really has (no xHCI before macOS 15), not what was asked for.
@@ -289,6 +290,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// At a stop after setup got as far as the agent: eject the media setup's power-off would have.
     private func ejectMediaIfSetupDone() {
+        guard !DisposableSession(bundle: bundle).isPending else { return } // The rollback failed; it is tried again and needs them.
         var ejected: [String] = []
         _ = try? updateConfig(validating: false) { c in
             guard WindowsSetup(c) == .agentSeen else { return }
@@ -695,7 +697,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Tells a Windows agent which SMB shares to map: shared folders get drive letters from Z: down.
     private func sendShares(to session: AgentSession) {
-        guard let qemu, config.guestOS == .windows else { return }
+        guard let qemu, config.guestOS == .windows, !config.features.isolated else { return }
         // Folders shared before letters were remembered get theirs now, and keep them.
         do { try updateConfig { _ = $0.assignDriveLetters() } } catch {
             log.write("could not save drive letters: \(error.localizedDescription)")
@@ -757,6 +759,17 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         config = new
     }
 
+    /// Only while the VM is shut down, here and in every other process: a guest that runs or is suspended keeps what it was given.
+    public func setIsolated(_ on: Bool) throws {
+        let bundle = bundle
+        config = try bundle.withExclusiveLock {
+            guard !bundle.hasSavedState else {
+                throw VitrineError.invalidConfig("shut \(bundle.name) down (not suspend) before changing its isolation")
+            }
+            return try bundle.updateConfig { $0.features.isolated = on }
+        }
+    }
+
     /// Changes the saved configuration (loaded fresh, see `VMBundle.updateConfig`), validated
     /// unless `validating` is false, and adopts the result as `config`. Decide inside `change`,
     /// on the configuration it is given, not on `config`, which may be out of date.
@@ -764,7 +777,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     public func updateConfig(validating: Bool = true, _ change: (inout VMConfig) throws -> Void) throws -> VMConfig {
         let bundle = bundle
         let updated = try bundle.updateConfig { c in
+            let isolated = c.features.isolated
             try change(&c)
+            guard c.features.isolated == isolated else { throw VitrineError.backend("isolation is changed with setIsolated") }
             if validating { try c.validate(bundle: bundle) }
         }
         config = updated
@@ -904,6 +919,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         // Emulated x86_64 guests (QEMU TCG) answer pings late under load; don't drop them for it.
         let emulated = qemu != nil && config.effectiveArchitecture == .x86_64
         let session = AgentSession(channel: channel, token: token, pongTimeout: emulated ? 60 : 10)
+        session.isolated = config.features.isolated
         var handshook = false
         session.onStateChange = { [weak self, weak session] st in
             guard let self else { return }
@@ -916,7 +932,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 self.log.write("agent connected: \(hello.os) agent \(hello.agentVersion)")
                 // Windows installs its agent during Setup, not over SSH: note it once it answers.
                 if self.config.account != nil, self.config.account?.agentInstalled != true { self.recordAgentInstalled() }
-                if self.config.features.clipboard, let session { self.startClipboardSync(session) }
+                if self.config.forRun.features.clipboard, let session { self.startClipboardSync(session) }
                 if let session {
                     self.sendShares(to: session)
                     self.syncGuestClock(session)
@@ -989,7 +1005,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Whether dropped files can be delivered (agent supports it).
     /// Windows guests take files over the SMB transfer share, so not without a running Samba.
     public var acceptsFileDrops: Bool {
-        guard agent?.guestHello?.capabilities.contains("files") == true else { return false }
+        guard !config.features.isolated, agent?.guestHello?.capabilities.contains("files") == true else { return false }
         if let qemu, config.guestOS == .windows { return qemu.samba != nil }
         return true
     }
@@ -1003,6 +1019,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// `dropFiles`, reporting failures (staging, or the agent channel refusing the message).
     public func sendFiles(_ urls: [URL], guestPoint: CGPoint? = nil) throws {
+        if config.features.isolated { throw VMConfig.isolated(bundle.name, "files can't be dropped into it. Copy them with vitrinectl push") }
         guard let agent, acceptsFileDrops else { throw VitrineError.unsupported("the guest agent doesn't take files") }
         pruneTransfers()
         let batch = UUID().uuidString
@@ -1146,6 +1163,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Turns clipboard sharing on or off now and for later runs.
     public func setClipboardSharing(_ on: Bool) throws {
+        if on, config.features.isolated { throw VMConfig.isolated(bundle.name, "its clipboard can't be shared") }
         try updateConfig { $0.features.clipboard = on }
         if on, let session = agent, session.isReady {
             if pasteboard == nil { startClipboardSync(session) }

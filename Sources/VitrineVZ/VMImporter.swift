@@ -45,7 +45,7 @@ public enum VMImporter {
     @discardableResult
     public static func addDisk(_ disk: URL, to bundle: VMBundle, readOnly: Bool = false) throws -> String {
         try bundle.withExclusiveLock {
-            var config = try bundle.loadConfig()
+            let config = try bundle.loadConfig()
             if bundle.hasSavedState {
                 throw VitrineError.invalidConfig("shut \(bundle.name) down (not suspend) before adding a disk")
             }
@@ -53,10 +53,12 @@ public enum VMImporter {
             var name = "disk\(n).img"
             while FileManager.default.fileExists(atPath: bundle.resolve(name).path) { n += 1; name = "disk\(n).img" }
             try DiskImport.convert(disk, to: bundle.resolve(name))
-            config.disks.append(.init(path: name, readOnly: readOnly, interface: config.effectiveBackend == .qemu ? .nvme : .virtio))
             do {
-                try config.validate(bundle: bundle)
-                try bundle.saveConfig(config)
+                // Loaded afresh: converting takes minutes, in which the app may have changed other settings.
+                try bundle.updateConfig {
+                    $0.disks.append(.init(path: name, readOnly: readOnly, interface: $0.effectiveBackend == .qemu ? .nvme : .virtio))
+                    try $0.validate(bundle: bundle)
+                }
             } catch {
                 try? FileManager.default.removeItem(at: bundle.resolve(name))
                 throw error

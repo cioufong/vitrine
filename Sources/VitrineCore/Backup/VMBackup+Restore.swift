@@ -512,6 +512,7 @@ extension VMBackup {
             features.swapCommandOption = original.swapCommandOption
             features.pixelPerfectScaling = original.pixelPerfectScaling
             features.secureBoot = original.secureBoot
+            features.isolated = original.isolated
             features.usbConnect = original.usbConnect == .connect ? .ask : original.usbConnect
             var off: [Note.Feature] = []
             if original.microphone { off.append(.microphone) }

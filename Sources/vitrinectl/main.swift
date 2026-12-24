@@ -40,6 +40,8 @@ VMs
   set <name> [--cpus N] [--memory 8G] [--disk 128G] [--display WxH[@PPI]] [--eject]
              [--nested on|off]           Nested virtualization (Linux, VZ, M3+ / macOS 15+)
              [--disposable on|off]       Discard every run's changes when the VM stops
+             [--isolated on|off]         Share nothing with the Mac: no clipboard, folders, dropped files, USB,
+                                         camera, microphone, Bluetooth or seamless mode. The network is set apart
              [--gdb PORT|off]            QEMU GDB stub on 127.0.0.1:PORT
              [--secure-boot on|off]      x86_64 QEMU: Secure Boot with Microsoft keys (resets UEFI variables)
              [--basic-display on|off]    QEMU Windows: plain framebuffer for guests without the virtio display driver
@@ -326,6 +328,7 @@ func runAsync(_ body: @escaping @MainActor () async throws -> Void) -> Never {
 
 /// Tells the VM's owner to apply edited shared folders now; returns a note for the user.
 func liveReloadShares(_ b: VMBundle) -> String {
+    if (try? b.loadConfig())?.features.isolated == true { return " (not used while the VM is isolated)" }
     guard b.runningPID() != nil else { return "" }
     if let r = try? VMControl.send(.init(op: .reloadShares), to: b, timeout: 10), r.ok { return " (applied to the running VM)" }
     return " (applies on next start)"
@@ -424,7 +427,7 @@ do {
         print(String(decoding: try enc.encode(c), as: UTF8.self))
 
     case "set":
-        try args.requireKnown(options: ["cpus", "memory", "disk", "display", "3d", "basic-display", "nested", "disposable", "network", "sites",
+        try args.requireKnown(options: ["cpus", "memory", "disk", "display", "3d", "basic-display", "nested", "disposable", "isolated", "network", "sites",
                                         "proxy-user", "proxy-dns", "password", "ip", "time-zone", "secure-boot", "gdb"],
                               flags: ["eject", "password-stdin"])
         let b = try VMLibrary.find(args.arg(0, "name"))
@@ -441,17 +444,18 @@ do {
             try ensure3DRuntime()
         }
         let gateway = try GatewayOptions(args)
-        try b.withExclusiveLock {
+        try b.withExclusiveLock { try b.withConfigLock {
             // Re-read only after locking: no start/snapshot/config transaction may race this edit.
             var c = try b.loadConfig()
             let changingHardware = growTo != nil || args.flags.contains("eject")
-                || ["cpus", "memory", "display", "nested", "network", "sites", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
+                || ["cpus", "memory", "display", "nested", "isolated", "network", "sites", "secure-boot", "basic-display", "3d"].contains(where: { args.options[$0] != nil })
             if changingHardware, b.hasSavedState {
                 throw VitrineError.invalidConfig("shut \(b.name) down (not suspend) before changing hardware or ejecting media")
             }
             if let v = args.options["cpus"] { c.cpuCount = need(Int(v), "bad --cpus") }
             if let v = args.options["memory"] { c.memoryMiB = parseMiB(v) }
             if let v = args.options["nested"] { c.features.nestedVirtualization = try onOff(v, "--nested") }
+            if let v = args.options["isolated"] { c.features.isolated = try onOff(v, "--isolated") }
             if let v = args.options["disposable"] { c.features.disposable = try onOff(v, "--disposable") }
             if let v = args.options["network"] {
                 if v.lowercased().hasPrefix("network:") {
@@ -546,7 +550,7 @@ do {
                 print("ejected \(media.joined(separator: ", "))")
             }
             if let bytes = growTo { print("grew the system disk to \(formatBytes(bytes)); the guest partition is extended on next start") }
-        }
+        } }
         print("updated \(b.name)")
 
     case "drivers":
@@ -556,7 +560,7 @@ do {
             die("the driver disc is for Windows guests on QEMU")
         }
         func whileShutDown(_ edit: (inout VMConfig) throws -> Void) throws {
-            try b.withExclusiveLock {
+            try b.withExclusiveLock { try b.withConfigLock {
                 // Re-read only after locking: no start/snapshot/config transaction may race this edit.
                 var c = try b.loadConfig()
                 if b.hasSavedState {
@@ -565,7 +569,7 @@ do {
                 try edit(&c)
                 try c.validate(bundle: b)
                 try b.saveConfig(c)
-            }
+            } }
         }
         if args.flags.contains("3d") {
             runAsync {
@@ -738,15 +742,15 @@ do {
             guard response.ok else { throw VitrineError.backend(response.error ?? "could not edit port forwards") }
         } else {
             try b.withExclusiveLockIfStopped {
-                var c = try b.loadConfig()
-                if let f = request.portForward {
-                    c.network.portForwards.removeAll { $0.hostPort == f.hostPort && $0.proto == f.proto }
-                    c.network.portForwards.append(f)
-                } else if let port = request.hostPort {
-                    c.network.portForwards.removeAll { $0.hostPort == port }
+                try b.updateConfig { c in
+                    if let f = request.portForward {
+                        c.network.portForwards.removeAll { $0.hostPort == f.hostPort && $0.proto == f.proto }
+                        c.network.portForwards.append(f)
+                    } else if let port = request.hostPort {
+                        c.network.portForwards.removeAll { $0.hostPort == port }
+                    }
+                    try c.validate(bundle: b)
                 }
-                try c.validate(bundle: b)
-                try b.saveConfig(c)
             }
         }
         if let f = request.portForward {
@@ -758,9 +762,9 @@ do {
     case "share":
         let sub = args.arg(0, "list|add|remove")
         let b = try VMLibrary.find(args.arg(1, "name"))
-        var c = try b.loadConfig()
         switch sub {
         case "list":
+            let c = try b.loadConfig()
             if c.shares.isEmpty { print("no shared folders") }
             for s in c.shares { print("\(s.name)\t\(s.hostPath)\(s.readOnly ? "\t(read-only)" : "")") }
             switch c.guestOS {
@@ -773,20 +777,20 @@ do {
         case "add":
             let path = URL(fileURLWithPath: (args.arg(2, "host-path") as NSString).expandingTildeInPath).standardizedFileURL.path
             let name = args.options["as"] ?? URL(fileURLWithPath: path).lastPathComponent
-            // Replacing a folder of the same name keeps its drive letter.
-            let letter = c.shares.first { $0.name == name }?.driveLetter
-            c.shares.removeAll { $0.name == name }
-            var share = VMConfig.SharedDirectory(hostPath: path, name: name, readOnly: args.flags.contains("ro"))
-            share.driveLetter = letter
-            c.shares.append(share)
-            if c.guestOS == .windows { c.assignDriveLetters() }
-            try c.validate(bundle: b)
-            try b.saveConfig(c)
+            try b.updateConfig { c in
+                // Replacing a folder of the same name keeps its drive letter.
+                let letter = c.shares.first { $0.name == name }?.driveLetter
+                c.shares.removeAll { $0.name == name }
+                var share = VMConfig.SharedDirectory(hostPath: path, name: name, readOnly: args.flags.contains("ro"))
+                share.driveLetter = letter
+                c.shares.append(share)
+                if c.guestOS == .windows { c.assignDriveLetters() }
+                try c.validate(bundle: b)
+            }
             print("shared \(path) as \(name)\(liveReloadShares(b))")
         case "remove":
             let name = args.arg(2, "share-name")
-            c.shares.removeAll { $0.name == name }
-            try b.saveConfig(c)
+            try b.updateConfig { $0.shares.removeAll { $0.name == name } }
             print("removed \(name)\(liveReloadShares(b))")
         default: die("unknown share subcommand \(sub)")
         }
@@ -863,7 +867,7 @@ do {
         case "restore", "delete":
             let key = args.arg(2, "snapshot")
             let s = try store.resolve(key)
-            if sub == "restore" { try store.restore(s.id); print("restored \(s.name)") }
+            if sub == "restore" { try store.restore(s.id); print("restored \(s.name)\(try b.loadConfig().features.isolated ? "; \(b.name) is isolated" : "")") }
             else { try store.delete(s.id); print("deleted snapshot \(s.name)") }
         default: die("unknown snapshot subcommand \(sub)")
         }

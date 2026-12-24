@@ -249,103 +249,163 @@ public struct SnapshotStore: Sendable {
         }
     }
 
+    /// What a restored VM reaches of the Mac and the network.
+    public enum Access {
+        /// As when the snapshot was taken, but a VM that is isolated now stays isolated.
+        case asInSnapshot
+        /// As now, for a restore that an AI agent makes. Refused if the snapshot can't do without more.
+        case asNow
+        /// As now, for a disposable run that ends. Never refused, or the VM couldn't start again: discs of the Mac
+        /// that were removed since stay removed.
+        case asNowAfterRun
+    }
+
+    /// Disk images of the Mac that a suspended VM gets back as USB drives.
+    private func suspendedImages(_ root: URL) -> Set<String> {
+        guard let data = try? Data(contentsOf: VMBundle(url: root).suspendedUSBURL),
+              let attachments = try? JSONDecoder().decode([USBAttachment].self, from: data) else { return [] }
+        return Set(attachments.compactMap { if case .image(let path, _) = $0 { path } else { nil } })
+    }
+
+    /// The configuration to restore. Memory can't be changed to fit: it has what the guest was given.
+    private func restored(_ old: VMConfig, _ access: Access, from staged: URL, memory: Bool) throws -> VMConfig {
+        var new = old
+        switch access {
+        case .asInSnapshot:
+            // A VM whose configuration is damaged can still be repaired with a snapshot.
+            guard let now = try? bundle.loadConfig() else { return old }
+            if now.features.isolated { new.features.isolated = true }
+            if !now.features.sandbox { new.features.sandbox = false }
+            if memory, new.features.isolated != old.features.isolated {
+                throw VitrineError.invalidConfig("this snapshot has the memory of a run in which \(now.name) wasn't isolated; turn its isolation off to restore it")
+            }
+        case .asNow:
+            let now = try bundle.loadConfig()
+            new.takeAccess(from: now)
+            var given = new // The time zone is the agent's to set in the running guest.
+            given.features.timeSync = old.features.timeSync
+            given.features.timeZone = old.features.timeZone
+            if memory, given != old {
+                throw VitrineError.invalidConfig("this snapshot has the memory of a run with other network or sharing settings than \(now.name) has now; only the user can restore it")
+            }
+            let files = old.hostFiles.union(suspendedImages(staged)), present = now.hostFiles.union(suspendedImages(bundle.url))
+            if let file = files.subtracting(present).sorted().first {
+                throw VitrineError.invalidConfig("with this snapshot \(now.name) would read \(file) on the Mac, which it doesn't now; only the user can restore it")
+            }
+        case .asNowAfterRun:
+            let now = try bundle.loadConfig()
+            new.takeAccess(from: now)
+            let removed = old.hostFiles.subtracting(now.hostFiles)
+            new.disks.removeAll { $0.readOnly && removed.contains($0.path) }
+            if let disc = new.installMedia, removed.contains(disc) { new.installMedia = nil }
+            if let disc = new.driverMedia, removed.contains(disc) { new.driverMedia = nil }
+            if let discs = new.extraMedia, discs.contains(where: removed.contains) { new.extraMedia = discs.filter { !removed.contains($0) } }
+        }
+        return new
+    }
+
     /// Reverts the VM to a snapshot; current state is discarded. Current files are moved aside
     /// first and put back on failure. If rollback also fails, retain recovery files and report
     /// their location rather than deleting the only original copy. If this is cut short altogether,
     /// the next lock on the bundle undoes it (SnapshotRecovery).
-    public func restore(_ id: UUID) throws {
-        try locked {
-            let fm = makeFileManager()
-            // Taking the lock already undid whatever could be undone.
-            if let recovery = try SnapshotRecovery.workspaces(in: bundle, fileManager: fm).first {
-                throw VitrineError.io("unfinished snapshot restore at \(recovery.path); recover its original files before retrying or starting the VM")
-            }
-            let dir = directory(for: id)
-            try Self.validatePath("snapshots/\(id.uuidString)/snapshot.json", in: bundle.url)
-            let snap = try Self.decoder.decode(Snapshot.self, from: Data(contentsOf: dir.appendingPathComponent("snapshot.json")))
-            guard snap.id == id else { throw VitrineError.invalidConfig("snapshot ID does not match its directory") }
-            try validate(snap, in: dir)
-            // The Secure Boot marker records which keys efivars.fd holds; it must not outlive them.
-            let staleState = Self.memoryFiles + ["tpm", "efivars.fd", "efivars.secureboot"]
-            for file in staleState { try Self.validatePath(file, in: bundle.url, recursive: true) }
-            let work = bundle.url.appendingPathComponent(SnapshotRecovery.workPrefix + UUID().uuidString, isDirectory: true)
-            let staged = work.appendingPathComponent("new", isDirectory: true)
-            let backup = work.appendingPathComponent("old", isDirectory: true)
-            try fm.createDirectory(at: staged, withIntermediateDirectories: true)
-            try fm.createDirectory(at: backup, withIntermediateDirectories: true)
-            var preserveRecoveryFiles = false
-            defer { if !preserveRecoveryFiles { try? fm.removeItem(at: work) } }
+    public func restore(_ id: UUID, access: Access = .asInSnapshot) throws {
+        // The configuration's lock too: what is changed there meanwhile would be lost.
+        try locked { try bundle.withConfigLock { try restoreWhileLocked(id, access) } }
+    }
 
-            // 1. Clone the snapshot's files next to the bundle (same volume, so moves are atomic).
-            for file in snap.files {
-                let dst = staged.appendingPathComponent(file)
+    private func restoreWhileLocked(_ id: UUID, _ access: Access) throws {
+        let fm = makeFileManager()
+        // Taking the lock already undid whatever could be undone.
+        if let recovery = try SnapshotRecovery.workspaces(in: bundle, fileManager: fm).first {
+            throw VitrineError.io("unfinished snapshot restore at \(recovery.path); recover its original files before retrying or starting the VM")
+        }
+        let dir = directory(for: id)
+        try Self.validatePath("snapshots/\(id.uuidString)/snapshot.json", in: bundle.url)
+        let snap = try Self.decoder.decode(Snapshot.self, from: Data(contentsOf: dir.appendingPathComponent("snapshot.json")))
+        guard snap.id == id else { throw VitrineError.invalidConfig("snapshot ID does not match its directory") }
+        try validate(snap, in: dir)
+        // The Secure Boot marker records which keys efivars.fd holds; it must not outlive them.
+        let staleState = Self.memoryFiles + ["tpm", "efivars.fd", "efivars.secureboot"]
+        for file in staleState { try Self.validatePath(file, in: bundle.url, recursive: true) }
+        let work = bundle.url.appendingPathComponent(SnapshotRecovery.workPrefix + UUID().uuidString, isDirectory: true)
+        let staged = work.appendingPathComponent("new", isDirectory: true)
+        let backup = work.appendingPathComponent("old", isDirectory: true)
+        try fm.createDirectory(at: staged, withIntermediateDirectories: true)
+        try fm.createDirectory(at: backup, withIntermediateDirectories: true)
+        var preserveRecoveryFiles = false
+        defer { if !preserveRecoveryFiles { try? fm.removeItem(at: work) } }
+
+        // 1. Clone the snapshot's files next to the bundle (same volume, so moves are atomic).
+        for file in snap.files {
+            let dst = staged.appendingPathComponent(file)
+            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try DiskImage.clone(dir.appendingPathComponent(file), to: dst)
+        }
+        let old = try VMBundle(url: staged).loadConfig(), new = try restored(old, access, from: staged, memory: snap.includesMemory)
+        if new != old { try VMBundle(url: staged).saveConfig(new) }
+        // 2. Move every current state file aside: the snapshot's files, plus saved RAM (and
+        //    TPM/EFI state) the snapshot doesn't have, which must not survive the restore.
+        let toReplace = Set(snap.files).union(staleState.filter { fm.fileExists(atPath: bundle.resolve($0).path) })
+            .filter { fm.fileExists(atPath: bundle.resolve($0).path) }
+        var movedAside: [String] = []
+        var installed: [String] = []
+        // What is about to move, on disk before anything does.
+        var stamps: [String: SnapshotRecovery.Stamp] = [:]
+        for file in snap.files {
+            let source = staged.appendingPathComponent(file)
+            guard let stamp = try SnapshotRecovery.Stamp.read(source) else { throw VitrineError.fileNotFound(source.path) }
+            stamps[file] = stamp
+        }
+        try SnapshotRecovery.Plan(originals: toReplace.sorted(), installed: stamps).write(in: work)
+        do {
+            for file in toReplace {
+                let dst = backup.appendingPathComponent(file)
                 try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try DiskImage.clone(dir.appendingPathComponent(file), to: dst)
+                try fm.moveItem(at: bundle.resolve(file), to: dst)
+                movedAside.append(file)
             }
-            // 2. Move every current state file aside: the snapshot's files, plus saved RAM (and
-            //    TPM/EFI state) the snapshot doesn't have, which must not survive the restore.
-            let toReplace = Set(snap.files).union(staleState.filter { fm.fileExists(atPath: bundle.resolve($0).path) })
-                .filter { fm.fileExists(atPath: bundle.resolve($0).path) }
-            var movedAside: [String] = []
-            var installed: [String] = []
-            // What is about to move, on disk before anything does.
-            var stamps: [String: SnapshotRecovery.Stamp] = [:]
+            // 3. Move the snapshot's files into place.
             for file in snap.files {
+                let target = bundle.resolve(file)
+                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let source = staged.appendingPathComponent(file)
-                guard let stamp = try SnapshotRecovery.Stamp.read(source) else { throw VitrineError.fileNotFound(source.path) }
-                stamps[file] = stamp
+                try fm.moveItem(at: source, to: target)
+                installed.append(file)
             }
-            try SnapshotRecovery.Plan(originals: toReplace.sorted(), installed: stamps).write(in: work)
-            do {
-                for file in toReplace {
-                    let dst = backup.appendingPathComponent(file)
-                    try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try fm.moveItem(at: bundle.resolve(file), to: dst)
-                    movedAside.append(file)
-                }
-                // 3. Move the snapshot's files into place.
-                for file in snap.files {
+            // 4. Done: from here the workspace no longer counts as an unfinished restore.
+            try SnapshotRecovery.discard(work, fileManager: fm)
+        } catch {
+            let restoreError = error
+            var rollbackErrors: [String] = []
+            // Move our installed copies back into staging; never remove a destination that
+            // someone replaced/changed meanwhile. Keep these copies until recovery succeeds.
+            for file in installed.reversed() {
+                do {
+                    try Self.validatePath(file, in: bundle.url)
                     let target = bundle.resolve(file)
-                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    let source = staged.appendingPathComponent(file)
-                    try fm.moveItem(at: source, to: target)
-                    installed.append(file)
-                }
-                // 4. Done: from here the workspace no longer counts as an unfinished restore.
-                try SnapshotRecovery.discard(work, fileManager: fm)
-            } catch {
-                let restoreError = error
-                var rollbackErrors: [String] = []
-                // Move our installed copies back into staging; never remove a destination that
-                // someone replaced/changed meanwhile. Keep these copies until recovery succeeds.
-                for file in installed.reversed() {
-                    do {
-                        try Self.validatePath(file, in: bundle.url)
-                        let target = bundle.resolve(file)
-                        if let current = try SnapshotRecovery.Stamp.read(target) {
-                            guard current == stamps[file] else { throw VitrineError.io("destination changed: \(target.path)") }
-                            try fm.moveItem(at: target, to: staged.appendingPathComponent(file))
-                        }
-                    } catch { rollbackErrors.append("\(file): \(error.localizedDescription)") }
-                }
-                for file in movedAside.reversed() {
-                    do {
-                        try Self.validatePath(file, in: bundle.url)
-                        let target = bundle.resolve(file)
-                        guard try SnapshotRecovery.Stamp.read(target) == nil else {
-                            throw VitrineError.io("recovery destination already exists: \(target.path)")
-                        }
-                        // FileManager.moveItem refuses an existing target; do not replace a new
-                        // destination even if it appeared after the check above.
-                        try fm.moveItem(at: backup.appendingPathComponent(file), to: target)
-                    } catch { rollbackErrors.append("\(file): \(error.localizedDescription)") }
-                }
-                if !rollbackErrors.isEmpty {
-                    preserveRecoveryFiles = true
-                    throw VitrineError.io("snapshot restore failed: \(restoreError.localizedDescription). Rollback incomplete: \(rollbackErrors.joined(separator: "; ")). Recovery files retained at \(work.path); original files remain at \(backup.path). Vitrine tries again the next time the VM is used; if it still can't, recover them before starting the VM")
-                }
-                throw restoreError
+                    if let current = try SnapshotRecovery.Stamp.read(target) {
+                        guard current == stamps[file] else { throw VitrineError.io("destination changed: \(target.path)") }
+                        try fm.moveItem(at: target, to: staged.appendingPathComponent(file))
+                    }
+                } catch { rollbackErrors.append("\(file): \(error.localizedDescription)") }
             }
+            for file in movedAside.reversed() {
+                do {
+                    try Self.validatePath(file, in: bundle.url)
+                    let target = bundle.resolve(file)
+                    guard try SnapshotRecovery.Stamp.read(target) == nil else {
+                        throw VitrineError.io("recovery destination already exists: \(target.path)")
+                    }
+                    // FileManager.moveItem refuses an existing target; do not replace a new
+                    // destination even if it appeared after the check above.
+                    try fm.moveItem(at: backup.appendingPathComponent(file), to: target)
+                } catch { rollbackErrors.append("\(file): \(error.localizedDescription)") }
+            }
+            if !rollbackErrors.isEmpty {
+                preserveRecoveryFiles = true
+                throw VitrineError.io("snapshot restore failed: \(restoreError.localizedDescription). Rollback incomplete: \(rollbackErrors.joined(separator: "; ")). Recovery files retained at \(work.path); original files remain at \(backup.path). Vitrine tries again the next time the VM is used; if it still can't, recover them before starting the VM")
+            }
+            throw restoreError
         }
     }
 
@@ -410,7 +470,9 @@ extension VMConfig {
 
 /// Full copy of a VM with a fresh identity. Disks are APFS clones.
 public enum VMCloner {
-    public static func clone(_ source: VMBundle, to dest: URL, newName: String) throws -> VMBundle {
+    /// - Parameter change: made to the copy's configuration before anything is written.
+    public static func clone(_ source: VMBundle, to dest: URL, newName: String,
+                             change: (inout VMConfig) throws -> Void = { _ in }) throws -> VMBundle {
         try source.withExclusiveLock {
             // A suspended guest's disks are consistent only with its saved memory, which a clone
             // can't take (it gets a new identity); booting the copy would be like after a power cut.
@@ -418,6 +480,8 @@ public enum VMCloner {
                 throw VitrineError.invalidConfig("\(source.name) is suspended; shut it down (or discard its suspended state) before cloning it")
             }
             var config = try source.loadConfig()
+            config.features.sandbox = false // no copy may be deleted by an agent, unless `change` makes it a sandbox
+            try change(&config)
             // Validate all source state before creating even the destination's parent. A writable
             // symlink or ../ path would otherwise leave the clone sharing or escaping its bundle.
             var files = try SnapshotStore(bundle: source).captureFiles(config: config, includeMemory: false)

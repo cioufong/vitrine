@@ -663,7 +663,7 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(labels(VMConfig.PortForward(hostPort: 1, guestPort: 1)), ["proto", "hostAddress", "hostPort", "guestPort"])
         XCTAssertEqual(labels(VMConfig.DisplayConfig()), ["widthPixels", "heightPixels", "pixelsPerInch", "autoResize", "basicFramebuffer", "acceleration3D"])
         XCTAssertEqual(labels(VMConfig.Features()), ["clipboard", "coherence", "sound", "microphone", "closeAction", "startWithVitrine", "rosetta", "timeSync", "timeZone",
-            "usbConnect", "nestedVirtualization", "disposable", "swapCommandOption", "pixelPerfectScaling", "gdbPort", "secureBoot"])
+            "usbConnect", "nestedVirtualization", "disposable", "swapCommandOption", "pixelPerfectScaling", "gdbPort", "secureBoot", "isolated", "sandbox"])
         XCTAssertEqual(labels(VMConfig.GuestAccount(fullName: "", username: "")), ["fullName", "username", "autoLogin", "remoteLogin", "provisioned",
             "agentInstalled", "setupFinalized"])
 
@@ -682,7 +682,7 @@ final class BackupRestoreTests: XCTestCase {
             $0.windows3DDriverRemovalPending = true; $0.windows3DDriverRemoved = true; $0.windows3DDriverRemovalFailure = "f"; $0.guestHostname = "h"
         }
         for path in [\VMConfig.Features.clipboard, \.coherence, \.sound, \.timeSync] { config.features[keyPath: path] = false }
-        for path in [\VMConfig.Features.rosetta, \.nestedVirtualization, \.disposable, \.swapCommandOption, \.pixelPerfectScaling, \.secureBoot] {
+        for path in [\VMConfig.Features.rosetta, \.nestedVirtualization, \.disposable, \.swapCommandOption, \.pixelPerfectScaling, \.secureBoot, \.isolated] {
             config.features[keyPath: path] = true
         }
         config.features.closeAction = .ask

@@ -73,7 +73,8 @@ public struct DisposableSession {
             return false
         }
         if marker.restored != true {
-            try store.restore(marker.snapshot)
+            // Not the guest but the user changed what the VM may reach, perhaps after a run that crashed: that stays.
+            try store.restore(marker.snapshot, access: .asNowAfterRun)
             // Recovery must not need the snapshot once cleanup starts deleting it.
             marker.restored = true
             try JSONEncoder().encode(marker).write(to: markerURL, options: .atomic)

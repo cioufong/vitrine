@@ -100,6 +100,27 @@ public final class AgentSession {
     }
 
     public var isReady: Bool { if case .ready = state { return true } else { return false } }
+    /// The VM is isolated: whatever else asks for it, nothing of the Mac's goes to the guest, and nothing of the guest's
+    /// gets into the Mac. Commands and file copies that the user asks for still work. Set before `start`.
+    public var isolated = false
+
+    /// What an isolated guest isn't sent. The clipboard message stays: typing text uses it, and nothing else sends it then.
+    static func isKept(fromGuest message: AgentMessage) -> Bool {
+        switch message {
+        case .setCoherence(let r): return r.enabled
+        case .fileDrop, .mountShares, .cameraStart, .cameraFrame, .bluetoothStart, .bluetoothHCI, .launchApp, .appCatalogRequest, .appIconRequest: return true
+        default: return false
+        }
+    }
+
+    /// What isn't taken from an isolated guest.
+    static func isKept(fromMac message: AgentMessage) -> Bool {
+        switch message {
+        case .clipboard, .windowList, .frame, .appIcon, .appCatalog, .cameraStatus, .bluetoothStatus, .bluetoothHCI: return true
+        default: return false
+        }
+    }
+
     public var guestHello: Hello? { if case .ready(let h) = state { return h } else { return nil } }
 
     public func start() {
@@ -123,7 +144,10 @@ public final class AgentSession {
     }
 
     @discardableResult
-    public func send(_ message: AgentMessage) -> Bool { channel.send(message) }
+    public func send(_ message: AgentMessage) -> Bool {
+        if isolated, Self.isKept(fromGuest: message) { return false }
+        return channel.send(message)
+    }
 
     /// Bytes handed to `send` that haven't reached the guest yet (for dropping video frames).
     public var pendingSendBytes: Int { channel.pendingSendBytes }
@@ -195,6 +219,7 @@ public final class AgentSession {
 
     private func handle(_ message: AgentMessage) {
         if case .closed = state { return } // late deliveries after close
+        if isolated, Self.isKept(fromMac: message) { return }
         switch message {
         case .hello(let hello):
             guard hello.protocolVersion == AgentProtocol.version else {

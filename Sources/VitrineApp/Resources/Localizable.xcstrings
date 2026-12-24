@@ -5865,24 +5865,24 @@
         }
       }
     },
-    "Each run starts from the state the VM had when it was last started in this mode. Disks, settings and firmware variables revert; shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.": {
+    "Each run starts from the state the VM had when it was last started in this mode. Disks, other settings and firmware variables revert; its network and what it shares with the Mac stay as you set them. Shared folders on the Mac are not affected. Disposable VMs shut down instead of suspending.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "毎回、このモードで最後に起動したときの仮想マシンの状態から開始します。ディスク、設定、ファームウェア変数は元に戻りますが、Mac 上の共有フォルダには影響しません。使い捨ての仮想マシンはサスペンドせずにシステム終了します。"
+            "value": "毎回、このモードで最後に起動したときの仮想マシンの状態から開始します。ディスク、その他の設定、ファームウェア変数は元に戻り、ネットワークと Mac との共有は設定したとおりに残ります。Mac 上の共有フォルダには影響しません。使い捨ての仮想マシンはサスペンドせずにシステム終了します。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每次运行都会从虚拟机上次以此模式启动时的状态开始。磁盘、设置和固件变量都会还原；Mac 上的共享文件夹不受影响。一次性虚拟机会关机而不是挂起。"
+            "value": "每次运行都会从虚拟机上次以此模式启动时的状态开始。磁盘、其他设置和固件变量都会还原；网络以及与 Mac 的共享保持你的设置。Mac 上的共享文件夹不受影响。一次性虚拟机会关机而不是挂起。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "每次執行都會從虛擬機器上次以此模式啟動時的狀態開始。磁碟、設定與韌體變數都會還原；Mac 上的共享資料夾不受影響。用後即棄的虛擬機器會直接關機而非休眠。"
+            "value": "每次執行都會從虛擬機器上次以此模式啟動時的狀態開始。磁碟、其他設定與韌體變數都會還原；網路以及與 Mac 的共享維持你的設定。Mac 上的共享資料夾不受影響。用後即棄的虛擬機器會直接關機而非休眠。"
           }
         }
       }
@@ -15106,6 +15106,182 @@
           "stringUnit": {
             "state": "translated",
             "value": "與這台 Mac 相同"
+          }
+        }
+      }
+    },
+    "This VM is isolated": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このVMは隔離されています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虚拟机已隔离"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虛擬機器已隔離"
+          }
+        }
+      }
+    },
+    "Seamless mode would mix its windows with the Mac's. Isolation can be turned off in the configuration while the VM is shut down.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シームレスモードではVMのウインドウがMacのウインドウと混ざります。隔離は、VMをシャットダウンした状態で構成からオフにできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无缝模式会让它的窗口与 Mac 的窗口混在一起。虚拟机关机时，可在配置中关闭隔离。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無縫模式會讓它的視窗與 Mac 的視窗混在一起。虛擬機器關機時，可在組態中關閉隔離。"
+          }
+        }
+      }
+    },
+    "Its apps can't be opened from the Mac.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このVMのアプリはMacから開けません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从 Mac 打开它的 App。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法從 Mac 打開它的 App。"
+          }
+        }
+      }
+    },
+    "Isolated: nothing is shared with this Mac": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔離中：このMacとは何も共有していません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已隔离：不与这台 Mac 共享任何内容"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已隔離：不與這台 Mac 共享任何內容"
+          }
+        }
+      }
+    },
+    "Isolation": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔離"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔离"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔離"
+          }
+        }
+      }
+    },
+    "Isolate this VM from the Mac": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このVMをMacから隔離する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将此虚拟机与 Mac 隔离"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將此虛擬機器與 Mac 隔離"
+          }
+        }
+      }
+    },
+    "Nothing is shared: no clipboard, shared folders, dropped files, USB devices, camera, microphone, Bluetooth or seamless mode, whatever is set for them. Can be changed while the VM is shut down. The network is set apart: under Network, choose Offline or Only allowed sites.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も共有しません。クリップボード、共有フォルダ、ファイルのドロップ、USBデバイス、カメラ、マイク、Bluetooth、シームレスモードは、それぞれの設定にかかわらず使えません。VMをシャットダウンした状態で変更できます。ネットワークは別の設定です。「ネットワーク」でオフラインまたは許可したサイトのみを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不共享任何内容：无论各项如何设置，剪贴板、共享文件夹、拖放文件、USB 设备、摄像头、麦克风、蓝牙和无缝模式都不可用。虚拟机关机时才能更改。网络需另外设置：请在“网络”中选择离线或仅允许的网站。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不共享任何內容：無論各項如何設定，剪貼板、共享資料夾、拖放檔案、USB 裝置、相機、麥克風、藍牙和無縫模式都不可用。虛擬機器關機時才能更改。網路需另外設定：請在「網路」中選擇離線或只允許的網站。"
+          }
+        }
+      }
+    },
+    "This VM is isolated: it gets no USB devices.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このVMは隔離されているため、USBデバイスは接続できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虚拟机已隔离，无法连接 USB 设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虛擬機器已隔離，無法連接 USB 裝置。"
           }
         }
       }
