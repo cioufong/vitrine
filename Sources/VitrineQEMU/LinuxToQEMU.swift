@@ -33,6 +33,12 @@ public enum LinuxToQEMU {
             if let outside = sparse.first(where: { !SnapshotStore.isInBundle($0, bundle) }) {
                 throw VitrineError.unsupported("QEMU can't read \(outside), which isn't in the VM's folder: it has Apple's sparse image format (ASIF). Take that disk out of `disks` in the VM's config.json first")
             }
+            let names = Set(after.disks.map { $0.path.lowercased() })
+            for disk in sparse {
+                for suffix in [DiskImage.unfinishedCopySuffix, DiskImage.attachedCloneSuffix] where names.contains("\(disk).\(suffix)".lowercased()) {
+                    throw VitrineError.unsupported("the disk \(disk).\(suffix) has the name of a file the move needs; rename it first")
+                }
+            }
             let needed = sparse.reduce(UInt64(1) << 30) { $0 + DiskImage.allocatedSize(of: bundle.resolve($1)) }
             if !sparse.isEmpty, let free = freeSpace(bundle.url), free < needed {
                 throw VitrineError.io("QEMU needs the disk of \(bundle.name) in another format, which takes up to \(formatBytes(needed)); only \(formatBytes(free)) is free")
@@ -42,9 +48,7 @@ public enum LinuxToQEMU {
             let snapshot = try store.create(name: snapshotName)
             do {
                 guard Set(sparse).isSubset(of: snapshot.files) else { throw VitrineError.io("the snapshot of \(bundle.name) lacks a disk") }
-                for (i, path) in sparse.enumerated() {
-                    try replaceWithRaw(bundle.resolve(path)) { try progress((Double(i) + $0) / Double(sparse.count)) }
-                }
+                try replaceWithRaw(sparse.map(bundle.resolve), progress: progress)
                 try writeBootEntries(bundle)
                 try bundle.updateConfig { config in
                     // Settings can change without the VM's lock.
@@ -81,15 +85,15 @@ public enum LinuxToQEMU {
 
     /// The raw copy takes the name of the old image: Virtualization.framework tells them apart by content,
     /// so the VM still starts if the rest doesn't happen, and going back to the snapshot leaves no file behind.
-    private static func replaceWithRaw(_ disk: URL, progress: (Double) throws -> Void) throws {
-        let fresh = disk.appendingPathExtension(DiskImage.unfinishedCopySuffix)
-        try? FileManager.default.removeItem(at: fresh) // of an attempt that was cut short
-        do {
-            try DiskImage.copyASIFToRaw(disk, to: fresh, progress: progress)
-            guard rename(fresh.path, disk.path) == 0 else { throw VitrineError.io("could not replace \(disk.lastPathComponent)") }
-        } catch {
-            try? FileManager.default.removeItem(at: fresh)
-            throw error
+    /// No image is replaced before all are copied.
+    private static func replaceWithRaw(_ disks: [URL], progress: (Double) throws -> Void) throws {
+        let copies = disks.map { $0.appendingPathExtension(DiskImage.unfinishedCopySuffix) }
+        defer { for copy in copies { unlink(copy.path) } } // those not in place yet
+        for (i, disk) in disks.enumerated() {
+            try DiskImage.copyASIFToRaw(disk, to: copies[i]) { try progress((Double(i) + $0) / Double(disks.count)) }
+        }
+        for (disk, copy) in zip(disks, copies) {
+            guard rename(copy.path, disk.path) == 0 else { throw VitrineError.io("could not replace \(disk.lastPathComponent)") }
         }
     }
 

@@ -142,6 +142,12 @@ final class LinuxToQEMUTests: XCTestCase {
         try bundle.withExclusiveLock {}
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: bundle.url.path).contains { $0.contains("qemu-") })
         XCTAssertTrue(FileManager.default.fileExists(atPath: disk))
+
+        let theirs = try bundle.loadConfig().disks[0].path + ".qemu-new" // a disk that happens to be called so
+        try Data([1]).write(to: bundle.resolve(theirs))
+        try bundle.updateConfig { $0.disks.append(.init(path: theirs)) }
+        try bundle.withExclusiveLock {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bundle.resolve(theirs).path))
     }
 
     func testDisksOutsideTheVMAreNotReplaced() throws {
@@ -163,6 +169,9 @@ final class LinuxToQEMUTests: XCTestCase {
     func testReplacesSeveralSparseDisks() throws {
         let bundle = try vm(format: .asif) { $0.disks = [.init(path: "data.asif")] }
         guard try DiskImage.create(at: bundle.resolve("data.asif"), sizeBytes: 64 << 20, format: .asif) == .asif else { throw XCTSkip("needs macOS 26") }
+        // Cancelled during the second one, the first isn't replaced either.
+        XCTAssertThrowsError(try LinuxToQEMU.convert(bundle, freeSpace: { _ in 1 << 40 }) { if $0 > 0.5 { throw VitrineError.cancelled } })
+        XCTAssertEqual(try bundle.loadConfig().disks.map { DiskImage.format(of: bundle.resolve($0.path)) }, [.asif, .asif])
         var last = -1.0
         let result = try LinuxToQEMU.convert(bundle, freeSpace: { _ in 1 << 40 }) { XCTAssertGreaterThanOrEqual($0, last); last = $0 }
         XCTAssertEqual(last, 1)
@@ -171,6 +180,19 @@ final class LinuxToQEMUTests: XCTestCase {
         XCTAssertEqual(disks.map { DiskImage.virtualSize(of: $0) }, [32 << 20, 64 << 20])
         try SnapshotStore(bundle: bundle).restore(result.snapshot.id)
         XCTAssertEqual(disks.map { DiskImage.format(of: $0) }, [.asif, .asif])
+    }
+
+    func testADiskWithTheNameOfAnUnfinishedCopyIsLeftAlone() throws {
+        let bundle = try vm(format: .asif), disk = try bundle.loadConfig().disks[0].path
+        guard DiskImage.format(of: bundle.resolve(disk)) == .asif else { throw XCTSkip("needs macOS 26") }
+        for suffix in ["qemu-new", "qemu-source"] {
+            let theirs = "\(disk).\(suffix)"
+            try bundle.updateConfig { $0.disks = [$0.disks[0], .init(path: theirs)] }
+            try Data([1]).write(to: bundle.resolve(theirs))
+            XCTAssertThrowsError(try convert(bundle))
+            XCTAssertEqual(try Data(contentsOf: bundle.resolve(theirs)), Data([1]))
+            XCTAssertEqual(SnapshotStore(bundle: bundle).list().count, 0)
+        }
     }
 
     /// An AI agent's way back keeps today's access, but not what the other backend can't start with.

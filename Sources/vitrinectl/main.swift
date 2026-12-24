@@ -51,7 +51,7 @@ VMs
   drivers <name> --3d                    QEMU Windows with 3D on: install the 3D driver (viogpu3d) in the running guest
   clone <name> <new-name>                Instant APFS clone with a fresh identity
   convert <name>                         Move a Linux VM from Virtualization.framework to QEMU, which 3D needs.
-                                         Takes a snapshot first; restoring it moves the VM back
+                                         Takes a snapshot first; restoring it moves the VM back, as it was then
   export <name> <file.vitrinebackup> [--password-stdin]
                                          Save a VM that is shut down as one compressed file. Asks for a password in
                                          a terminal; without one, anybody can read the file (no snapshots inside)

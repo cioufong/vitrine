@@ -14,15 +14,16 @@ public extension DiskImage {
         // can't start a VM from one that is.
         let clone = source.appendingPathExtension(attachedCloneSuffix)
         unlink(clone.path)
-        guard clonefile(source.path, clone.path, 0) == 0 else {
+        let cloned = clonefile(source.path, clone.path, 0) == 0
+        guard cloned || errno == ENOTSUP else { // only APFS can
             throw VitrineError.io("can't clone \(source.lastPathComponent): \(String(cString: strerror(errno)))")
         }
         defer { unlink(clone.path) }
         try progress(0)
-        let device = try attachUnmounted(clone)
+        let device = try attachUnmounted(cloned ? clone : source)
         defer {
             // Ctrl-C reaches diskutil too.
-            for _ in 0..<3 where (try? runTool("/usr/sbin/diskutil", ["eject", device])) == nil {}
+            for _ in 0..<3 where (try? runTool("/usr/sbin/diskutil", ["eject", device])) != 0 {}
         }
         // The raw device: the other one goes through the buffer cache.
         try copySparse(from: device.replacingOccurrences(of: "/dev/disk", with: "/dev/rdisk"), size: size, to: destination, progress: progress)

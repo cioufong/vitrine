@@ -33,7 +33,8 @@ Fedora's initramfs only has the drivers of the machine it was made on, so an NVM
   zeros (`diskutil image create from` writes all of them: 17 GB for a disk with 5 GB in it). It takes the place, and the
   name, of the old one: VZ recognizes either by content, so being cut short between the disk and the settings does no harm.
   A clone is attached instead of the image itself: one that stays attached after a crash would keep VZ from starting the VM.
-  Ctrl-C and quitting the app (after a question) stop the copying and clean up; after a crash the next use of the VM does.
+  Ctrl-C and quitting the app (after a question) stop the copying and clean up. After a crash the next use of the VM removes the
+  unfinished files; the snapshot stays, and the clone stays attached until it is ejected or the Mac restarts.
   An ASIF disk outside the VM's folder, also through a symlink, isn't replaced; the move is refused.
   The snapshot keeps the old image, so this needs the space again until the snapshot is deleted. Refused without that space.
 - Direct kernel boot: `console=hvc0` becomes `console=ttyAMA0`. A kernel QEMU's firmware can't start (compressed, not an EFI
