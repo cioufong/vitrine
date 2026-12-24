@@ -27,7 +27,8 @@ public enum GuestText {
                 i += 2
             } else {
                 text += "\u{fffd}"
-                i += i + 1 < line.count && line[i + 1] >= 0x80 ? 2 : 1
+                // 0x81 to 0xFE begin a character of two bytes.
+                i += i + 1 < line.count && (0x81...0xfe).contains(line[i]) && line[i + 1] >= 0x80 ? 2 : 1
             }
         }
         return text
