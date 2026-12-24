@@ -413,7 +413,7 @@ final class AppModel: ObservableObject {
                 }
                 if c.state != .running { self.coherenceDesired.remove(key) }
                 if self.coherenceDesired.contains(key), !self.coherenceActive.contains(key),
-                   c.state == .running, c.agent?.guestHello != nil {
+                   c.state == .running, c.agent?.guestHello != nil, !c.agentLacksDesktop {
                     self.enterCoherence(bundle, userInitiated: false)
                 }
             }
@@ -566,6 +566,11 @@ final class AppModel: ObservableObject {
         guard let session = c.agent, let hello = session.guestHello else {
             alert = .init(title: String(localized: "Vitrine Agent not connected"),
                           message: String(localized: "Seamless mode needs the Vitrine Agent running inside the VM. Choose Actions ▸ Install Vitrine Agent."))
+            return
+        }
+        guard !c.agentLacksDesktop else {
+            alert = .init(title: String(localized: "No desktop to show"),
+                          message: String(localized: "Seamless mode needs somebody logged in to a desktop in the VM (X11, not Wayland)."))
             return
         }
         guard hello.capabilities.contains("coherence") else {

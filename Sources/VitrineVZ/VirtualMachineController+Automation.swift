@@ -135,13 +135,16 @@ extension VirtualMachineController {
         var via = "agent"
         try await automationInput.run(until: deadline) { [self] in
             guard state == .running, let agent, let hello = agent.guestHello else {
-                throw VitrineError.unsupported("\(bundle.name)'s guest agent isn't connected (it runs once a user is logged in)")
+                throw VitrineError.unsupported("\(bundle.name)'s guest agent isn't connected (it may still be starting, or nobody is logged in)")
             }
             if hello.capabilities.contains("input") {
                 for event in events where !agent.send(.key(event)) {
                     throw VitrineError.backend("the guest agent disconnected while typing")
                 }
                 return
+            }
+            guard !agentLacksDesktop else {
+                throw VitrineError.unsupported("nobody is logged in to a desktop in \(bundle.name), which the guest agent needs to type")
             }
             // The macOS agent only offers input once it may post events (Accessibility), which only
             // a person can allow. It can still set the clipboard, and ⌘V needs no permission.

@@ -558,6 +558,50 @@
         }
       }
     },
+    "No desktop to show": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示できるデスクトップがありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可显示的桌面"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有可顯示的桌面"
+          }
+        }
+      }
+    },
+    "Seamless mode needs somebody logged in to a desktop in the VM (X11, not Wayland).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シームレスモードを使用するには、仮想マシン内のデスクトップ（Wayland ではなく X11）にログインしている必要があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无缝模式需要在虚拟机内登录桌面（X11，不支持 Wayland）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無縫模式需要在虛擬機器內登入桌面（X11，不支援 Wayland）。"
+          }
+        }
+      }
+    },
     "The first boot downloads and installs the desktop. This takes some minutes, and it appears by itself; you don't need to log in.": {
       "localizations": {
         "ja": {

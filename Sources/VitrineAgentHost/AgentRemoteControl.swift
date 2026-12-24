@@ -11,7 +11,7 @@ public enum AgentRemoteControl {
 
     public static func handle(_ request: VMControl.Request, ops: AgentRemoteOps?) async -> VMControl.Response {
         guard let ops else {
-            return VMControl.Response(ok: false, error: "the guest agent isn't connected (it runs once a user is logged in)",
+            return VMControl.Response(ok: false, error: "the guest agent isn't connected (it may still be starting, or nobody is logged in)",
                                       agentUnavailable: true)
         }
         do {

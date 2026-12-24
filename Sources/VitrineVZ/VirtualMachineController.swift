@@ -1103,6 +1103,16 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         Self.lacksFullDiskAccess(guestOS: config.guestOS, capabilities: agent?.guestHello?.capabilities)
     }
 
+    /// Whether the connected Linux agent runs without a desktop: a server, or nobody is logged in to the desktop yet.
+    public var agentLacksDesktop: Bool {
+        Self.lacksDesktop(guestOS: config.guestOS, capabilities: agent?.guestHello?.capabilities)
+    }
+
+    nonisolated static func lacksDesktop(guestOS: VMConfig.GuestOS, capabilities: [String]?) -> Bool {
+        guard guestOS == .linux, let caps = capabilities else { return false }
+        return !caps.contains("coherence")
+    }
+
     nonisolated static func lacksSeamlessPermissions(guestOS: VMConfig.GuestOS, capabilities: [String]?) -> Bool {
         guard guestOS == .macOS, let caps = capabilities else { return false }
         return !caps.contains("coherence") || !caps.contains("input")

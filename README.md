@@ -123,7 +123,7 @@ Verified end-to-end on an M1 Max running macOS 27:
 - **AI agents (MCP)**: `vitrinectl mcp` lets an MCP client create VMs with unattended Debian,
   Ubuntu, Fedora, Windows 11 or macOS installs, clone them, start and stop them, see their screens, type
   and click (as the VM's own keyboard and pointer, so also at login screens and in installers), run
-  commands and copy files (through the guest agent while a user is logged in, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
+  commands and copy files (through the guest agent when it is connected, otherwise over SSH), and take snapshots — see [docs/mcp.md](docs/mcp.md). Text a US
   keyboard can't type (accents, CJK, emoji) goes through the guest agent. Created end to end through
   MCP so far: headless Debian 13, Windows 11 Arm and macOS 27; Unicode typing checked byte for byte
   in a Debian Xfce terminal, Windows PowerShell and macOS Terminal (pasted through the guest
@@ -362,8 +362,7 @@ and scripted agents; they never boot guests.
   AI inference and other matrix-heavy work. Whether Virtualization.framework and QEMU can expose it
   still needs to be checked.
 - Guest menu bar in seamless mode; dragging files from guest to host.
-- Networking: a bridged run through the installed root helper on more Macs; a headless Linux agent
-  mode so servers without X report their address.
+- Networking: a bridged run through the installed root helper on more Macs.
 - Broader USB passthrough acceptance testing; VZ physical USB and VZ's own bridged networking need
   restricted entitlements, so they work only in builds signed by a team ([docs/signing.md](docs/signing.md)).
 - The Windows guest camera tested on Windows 11; the macOS guest camera tested end to end with a

@@ -93,6 +93,30 @@ final class AgentRemoteOpsTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
     }
 
+    /// On QEMU's serial port the connection outlives the agent that had the command.
+    func testAnotherAgentFailsPendingOps() async throws {
+        let g = ScriptedGuest(capabilities: ["exec"])
+        try await g.waitReady()
+        let ops = AgentRemoteOps(session: g.session)
+        let again = Hello(role: "guest", os: "Scripted", agentVersion: "t", capabilities: ["exec"])
+        g.onMessage = { m in
+            guard case .execRequest(let r) = m else { return }
+            g.send(.hello(again)) // the same agent
+            if r.command == "quick" {
+                g.send(.execResult(ExecResult(id: r.id, exitCode: 0, stdout: Data(), stderr: Data(), stdoutTruncated: false,
+                                             stderrTruncated: false, timedOut: false, error: nil)))
+            } else {
+                g.send(.hello(Hello(role: "guest", os: "Scripted", agentVersion: "t", capabilities: ["coherence", "exec"])))
+            }
+        }
+        _ = try await ops.exec("quick", timeout: 5)
+        XCTAssertTrue(g.session.isReady)
+        let start = Date()
+        do { _ = try await ops.exec("sleep 100", timeout: 100); XCTFail("no error") } catch RemoteOpsError.disconnected {}
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        XCTAssertFalse(g.session.isReady, "the caller connects again")
+    }
+
     func testExecDeadlineSendsCancel() async throws {
         let g = ScriptedGuest(capabilities: ["exec"])
         try await g.waitReady()

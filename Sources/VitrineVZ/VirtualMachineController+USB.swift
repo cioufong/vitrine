@@ -124,7 +124,7 @@ extension VirtualMachineController {
                 return VMControl.Response(ok: false, error: "only macOS guests ask for these permissions")
             }
             guard agent?.guestHello != nil else {
-                return VMControl.Response(ok: false, error: "\(bundle.name)'s guest agent isn't connected (it runs once a user is logged in)")
+                return VMControl.Response(ok: false, error: "\(bundle.name)'s guest agent isn't connected (it may still be starting, or nobody is logged in)")
             }
             // ok with a note: nothing to ask for.
             guard agentLacksPermissions || agentLacksFullDiskAccess else {

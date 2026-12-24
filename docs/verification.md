@@ -8,6 +8,28 @@ lowers the display and latency numbers below.
 Legend: **PASS** works as documented · **N/A** not available for this guest (see note) ·
 **known** works with a documented limitation · **—** not tested in this round.
 
+## Linux agent without a desktop (2026-12-23)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/headless-linux-agent`, debug build of `vitrinectl`, throwaway
+library, agent 0.6.0. Commands and copies through `vitrinectl mcp`, which says whether the agent or SSH was used.
+
+| Check | Virtualization.framework | QEMU |
+|---|---|---|
+| Ubuntu 26.04 without a desktop: agent connects, `exec` as the account, a file there and back | PASS | PASS |
+| The same after a restart with nobody logged in | PASS, on a host-only network after 2 minutes, which Ubuntu waits for its network | PASS |
+| Address on a host-only network (`vitrinectl ip`) | PASS | — |
+| Fedora 45: without a desktop first, the full agent once Xfce is installed | PASS | — |
+| Fedora 45 started with its desktop: the full agent | PASS | PASS |
+| Logging out of Xfce: back to the agent without a desktop | PASS | PASS |
+| Logging in again | PASS | — |
+| A command running while the user logs out | — | PASS: reported as failed at once |
+| Another account's desktop: its agent talks to the host, and the first account's again after it logs out | PASS | — |
+| The same with the other account's services staying after its logout (linger) | PASS | — |
+| Installed again by another account: that one's agent starts with the guest, the first one's doesn't | PASS | — |
+| Update from agent 0.5.1 with `vitrinectl agent install` | PASS | — |
+
+The QEMU guests were copies of the disks of the others. Not tried: Debian, distributions other than these, a Wayland desktop.
+
 ## Ubuntu and Fedora desktops round (2026-12-23)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1, with other work running on the Mac. Branch

@@ -33,6 +33,8 @@ type backendOptions struct {
 	display string
 	scale   float64
 	mode    keymap.CommandMode
+	// headless: without a display, run without one instead of failing (Linux).
+	headless bool
 }
 
 func main() {
@@ -49,6 +51,7 @@ func main() {
 		scale      = flag.Float64("scale", 0, "points-to-pixels scale (Linux; 0 = auto from the desktop's settings)")
 		commandKey = flag.String("command-key", defaultCommandKey, "what the Mac ⌘ key becomes: super (alias win) or ctrl")
 		noResize   = flag.Bool("no-auto-resize", false, "do not switch X outputs to the host-requested (preferred) display mode")
+		headless   = flag.Bool("headless-fallback", false, "without an X display, run without one until it appears (Linux; needs a service manager that starts the agent again)")
 		logPath    = flag.String("log", defaultLogPath(), "append logs to `FILE` (\"-\" = stderr)")
 		verbose    = flag.Bool("verbose", false, "log more detail")
 		version    = flag.Bool("version", false, "print version and exit")
@@ -71,7 +74,7 @@ func main() {
 		fatalf("--command-key must be super/win or ctrl")
 	}
 
-	backend, err := openBackend(backendOptions{display: *display, scale: *scale, mode: mode})
+	backend, err := openBackend(backendOptions{display: *display, scale: *scale, mode: mode, headless: *headless})
 	if err != nil {
 		fatalf("%v", err)
 	}
