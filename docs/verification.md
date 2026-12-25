@@ -184,7 +184,7 @@ Chinese) on QEMU. `vitrinectl terminal` ran in a real pseudo-terminal, driven by
 
 | A terminal | Ubuntu (bash) | Windows (PowerShell) |
 |---|---|---|
-| a key until it shows (median) | 6 ms | 19 ms |
+| a key until it shows (median) | 6 ms | 15 to 19 ms |
 | size at the start and after a change, Chinese text, Ctrl-C, exit code | PASS | PASS |
 | a password that is asked for isn't in the output (`read -s`, `Read-Host -AsSecureString`) | PASS | PASS |
 | `vi`, and `su` asking for a password | PASS | not tried |
@@ -209,6 +209,9 @@ Chinese) on QEMU. `vitrinectl terminal` ran in a real pseudo-terminal, driven by
 | a program of the same user that isn't elevated: read the folder of jobs or make one there, open a terminal's input | denied |
 
 On QEMU a guest whose agent is replaced by the same version, not a newer one, is only noticed after 30 s.
+
+After the review's last fixes only the terminal rows, the Chinese text and the permissions ran again; suspend and the other rows of
+Windows jobs ran just before them. A full disk in Windows was only simulated in a Linux container.
 
 Not run: macOS guests (the agent's own code was tested on the Mac itself), Windows 11 x64, a Windows user who isn't
 an administrator, signing out of Windows.
