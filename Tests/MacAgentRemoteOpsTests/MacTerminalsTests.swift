@@ -65,6 +65,9 @@ final class MacTerminalsTests: XCTestCase {
 
     /// zsh, the usual shell, doesn't take the terminal itself, as sh does: Ctrl-C would reach nothing.
     func testTheShellHasTheTerminalAndCtrlC() {
+        let shell = ProcessInfo.processInfo.environment["SHELL"]
+        setenv("SHELL", "/bin/zsh", 1)
+        defer { if let shell { setenv("SHELL", shell, 1) } else { unsetenv("SHELL") } }
         start("00000009", nil)
         type("00000009", "(: </dev/tty) && echo controlling$((1+1))\r")
         shows("00000009", "controlling2")

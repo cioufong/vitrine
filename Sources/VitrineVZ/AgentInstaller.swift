@@ -203,8 +203,12 @@ public enum AgentInstaller {
     $src = Join-Path $env:USERPROFILE 'vitrine-agent.new.exe'
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Remove-Item -Force "$dst.new" -ErrorAction SilentlyContinue
-    Copy-Item $src "$dst.new"
-    Remove-Item -Force $src
+    try { Copy-Item $src "$dst.new" } catch {
+      [Console]::Error.WriteLine("could not copy the new agent: $_")
+      Remove-Item -Force $src, "$dst.new" -ErrorAction SilentlyContinue
+      exit 1
+    }
+    Remove-Item -Force $src -ErrorAction SilentlyContinue
     Get-Process vitrine-agent -ErrorAction SilentlyContinue | Stop-Process -Force
     Get-Process vitrine-agent -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
     $ok = $false

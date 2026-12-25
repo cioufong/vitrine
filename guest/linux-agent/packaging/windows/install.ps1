@@ -115,6 +115,7 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item -Path $Exe -Destination $target -Force
 # A copy keeps the permissions of the file it replaces; these are the folder's again.
 & icacls.exe $target /reset | Out-Null
+if ($LASTEXITCODE) { Write-Warning "The permissions of $target could not be reset" }
 Write-Host "Installed $target"
 
 # Firewall: allow the agent's listener on any profile (QEMU user-net is a
