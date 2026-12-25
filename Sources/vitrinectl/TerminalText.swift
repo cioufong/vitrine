@@ -100,6 +100,8 @@ private struct TerminalLine {
     private static let blank: Character = "\0"
     /// The most cells there were: rows that were erased again are still below.
     private var most = 0
+    /// The rows that a line feed began, not text that was too long for the one above.
+    private var breaks: Set<Int> = []
     /// Where the text begins that is asked for. What is changed before it belongs to it.
     private var from = 0
     private var at = 0
@@ -120,7 +122,7 @@ private struct TerminalLine {
         while start < end {
             let rowEnd = (start / cols + 1) * cols
             // A row that isn't full didn't go on in the next one.
-            let cut = rowEnd < end && cells[rowEnd - 1] == Self.blank
+            let cut = rowEnd < end && (cells[rowEnd - 1] == Self.blank || breaks.contains(rowEnd))
             let stop = cut ? trimmed(start, rowEnd) : min(rowEnd, end)
             for case let c? in cells[start..<stop] { out.append(c == Self.blank ? " " : c) }
             if cut { out += "\n" }
@@ -151,20 +153,26 @@ private struct TerminalLine {
             if both.count == 1 { cells[i] = Character(both) }
             return
         }
-        if width == 2, at % cols == cols - 1 { set(at, " "); at += 1 }
+        if width == 2, at % cols == cols - 1 { set(at, " "); (at, full) = (at + 1, true) }
+        if full { breaks.remove(at) }
         set(at, c)
         if width == 2 { set(at + 1, nil) }
         at += width
         full = at % cols == 0
     }
     /// The cursor goes to another line, and there is nothing of this one to show.
-    mutating func forget() { (cells, most, from) = ([], 0, 0) }
+    mutating func forget() { (cells, breaks, at, full, most, from) = ([], [], column, false, 0, 0) }
     mutating func move(to column: Int) { (at, full) = (row + min(max(column, 0), cols - 1), false) }
     mutating func move(by n: Int) { move(to: column + n) }
     /// Within the line; false if that is another one.
     mutating func goUp(_ rows: Int) -> Bool {
         guard cursor >= rows * cols else { return false }
         (at, full) = (cursor - rows * cols, false)
+        return true
+    }
+    mutating func feed() -> Bool {
+        guard goDown(1) else { return false }
+        if row >= cells.count || cells[row..<min(row + cols, cells.count)].allSatisfy({ $0 == Self.blank }) { breaks.insert(row) }
         return true
     }
     mutating func goDown(_ rows: Int) -> Bool {
@@ -245,7 +253,7 @@ enum TerminalText {
         func take(_ piece: TerminalPiece, _: ArraySlice<UInt8>) {
             switch piece {
             case .text(let t): t.forEach { line.put($0) }
-            case .control(0x0A): if !line.goDown(1) { newLine() }
+            case .control(0x0A): if !line.feed() { newLine() }
             case .control(0x0D): line.move(to: 0)
             case .control(0x08): line.move(by: -1)
             case .control(0x09): line.move(to: line.column / 8 * 8 + 8)

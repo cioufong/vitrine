@@ -103,7 +103,7 @@ final class TerminalTests: XCTestCase {
         for (before, raw, want) in [
             ("x\r\n$ ", "01234567 \r\u{1B}[K9", "012345679"),
             ("$ ", "01234567 \r\u{1B}[Kab\r\nout", "01234567ab\nout"),
-            ("$ ab", "\u{8}\u{8}cd", "cd"), ("$ ", "\r\nout", "\nout"), ("$ ", "\u{1B}[Hnew", "new"), ("a\u{1B}[3", "1mb", "b"), ("", "a", "a")
+            ("$ ab", "\u{8}\u{8}cd", "cd"), ("$ ", "\r\nout", "\nout"), ("$ ", "\u{1B}[Hnew", "new"), ("a prompt of two $ ", "\u{1B}[Hnew", "new"), ("a\u{1B}[3", "1mb", "b"), ("", "a", "a")
         ] {
             XCTAssertEqual(TerminalText.plain(raw, after: before, cols: 10).text, want, "\(before.debugDescription) \(raw.debugDescription)")
         }
@@ -115,6 +115,9 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(TerminalText.plain(back + "Z", cols: 10).text, "01234567Z")
         XCTAssertEqual(TerminalText.plain(back + "\r\n\u{1B}[AZ", cols: 10).text, "Z1234567")
         XCTAssertEqual(TerminalText.plain(back + "\r\nout\r\n", cols: 10).text, "01234567\nout\n")
+        let full = "0123456789a\u{8}\u{1B}[K\u{1B}[A" // back to exactly one row
+        XCTAssertEqual(TerminalText.plain(full + "\r\nout", cols: 10).text, "0123456789\nout")
+        XCTAssertEqual(TerminalText.plain(full + "\r\n\u{1B}[A\u{1B}[9C9ab", cols: 10).text, "0123456789ab")
     }
 
     func testPlainTakesNoLongForAnything() {
