@@ -24,7 +24,17 @@ var (
 	kernel32          = windows.NewLazySystemDLL("kernel32.dll")
 	procAttachConsole = kernel32.NewProc("AttachConsole")
 	procFreeConsole   = kernel32.NewProc("FreeConsole")
+	procCtrlHandler   = kernel32.NewProc("SetConsoleCtrlHandler")
 )
+
+// ignoreCtrlC is also what programs started from now on do.
+func ignoreCtrlC(ignore bool) {
+	var on uintptr
+	if ignore {
+		on = 1
+	}
+	procCtrlHandler.Call(0, on)
+}
 
 // tree is a command in a job object, which has all that it starts.
 type tree struct {
@@ -109,6 +119,7 @@ func system(name string) string {
 
 // startCommand runs a command with cmd.exe, as exec does.
 func startCommand(job jobRecord, folder string) (command, error) {
+	ignoreCtrlC(false)
 	if job.Terminal {
 		return startTerminal(job, folder)
 	}
@@ -124,8 +135,8 @@ func startCommand(job jobRecord, folder string) (command, error) {
 	}
 	defer null.Close()
 	handles := []windows.Handle{windows.Handle(null.Fd()), windows.Handle(w.Fd())}
-	// A console that isn't shown, and a group of its own, for Ctrl-Break.
-	t, err := launch(remote.CommandLine(job.Command), windows.CREATE_NEW_PROCESS_GROUP,
+	// It gets a console that isn't shown, where askToEnd can press Ctrl-C.
+	t, err := launch(remote.CommandLine(job.Command), windows.CREATE_NEW_CONSOLE,
 		func(si *windows.StartupInfoEx, attributes *windows.ProcThreadAttributeListContainer) error {
 			for _, h := range handles {
 				if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
@@ -157,11 +168,14 @@ func (p *piped) copyOutput(w io.Writer) {
 	t.flush()
 }
 
-// askToEnd presses Ctrl-Break in the command's console.
+// askToEnd presses Ctrl-C in the command's console. (Ctrl-Break would only make
+// PowerShell stop in its debugger.)
 func (p *piped) askToEnd() {
 	procFreeConsole.Call()
 	if ok, _, _ := procAttachConsole.Call(uintptr(p.pid)); ok != 0 {
-		windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, p.pid)
+		ignoreCtrlC(true) // it is for all that have this console
+		windows.GenerateConsoleCtrlEvent(windows.CTRL_C_EVENT, 0)
+		time.Sleep(poll / 2) // until it was delivered
 		procFreeConsole.Call()
 	}
 }

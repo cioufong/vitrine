@@ -87,7 +87,8 @@ func spawnSupervisor(folder string) error {
 	}
 	si := windows.StartupInfo{Cb: uint32(sizeofStartupInfo)}
 	var pi windows.ProcessInformation
-	const flags = windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_UNICODE_ENVIRONMENT
+	// Not in a process group of its own: what is started from there ignores Ctrl-C.
+	const flags = windows.DETACHED_PROCESS | windows.CREATE_UNICODE_ENVIRONMENT
 	err = windows.CreateProcess(nil, line, nil, nil, false, flags|windows.CREATE_BREAKAWAY_FROM_JOB, nil, nil, &si, &pi)
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) { // a job object that nothing may leave
 		err = windows.CreateProcess(nil, line, nil, nil, false, flags, nil, nil, &si, &pi)
