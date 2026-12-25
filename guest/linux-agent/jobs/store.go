@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -342,5 +343,24 @@ func writeJSON(path string, v any) error {
 	if err := os.WriteFile(path+".new", data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(path+".new", path)
+	err = os.Rename(path+".new", path)
+	for i := 0; err != nil && runtime.GOOS == "windows" && i < 20; i++ { // while somebody reads the old one
+		time.Sleep(poll / 10)
+		err = os.Rename(path+".new", path)
+	}
+	return err
+}
+
+// fileSize asks the open file: Windows is late to update what the folder says about one that is being written.
+func fileSize(path string) (int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return st.Size(), nil
 }

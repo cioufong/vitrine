@@ -1,0 +1,232 @@
+//go:build windows
+
+package jobs
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+// Signing out ends the supervisor without a word; the job then counts as interrupted.
+var endSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
+
+func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+// root is the folder that has a folder per job. The agent usually runs
+// elevated: then programs that don't may read there, but not change what the
+// supervisor is about to run.
+func root() (string, error) {
+	local, err := os.UserCacheDir() // %LocalAppData%
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(local, "Vitrine", "jobs")
+	if !elevated() {
+		return dir, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	sd, err := windows.SecurityDescriptorFromString("S:(ML;OICI;NW;;;HI)")
+	if err != nil {
+		return "", err
+	}
+	label, _, err := sd.SACL()
+	if err != nil {
+		return "", err
+	}
+	return dir, windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, label)
+}
+
+// takeLock makes the folder's lock file and keeps it open without sharing. It
+// fails when there was one before.
+func takeLock(folder string) (*os.File, error) {
+	path := filepath.Join(folder, lockFile)
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
+// locked says whether a supervisor holds the folder's lock.
+func locked(folder string) bool {
+	f, err := os.Open(filepath.Join(folder, lockFile))
+	if err == nil {
+		f.Close()
+	}
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
+
+// spawnSupervisor starts the supervisor outside of the agent's scheduled task.
+// It is a copy of the agent under another name: an update ends the programs
+// that have the agent's name, and replaces its file.
+func spawnSupervisor(folder string) error {
+	exe, err := supervisorProgram()
+	if err != nil {
+		return err
+	}
+	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{exe, SuperviseCommand, folder}))
+	if err != nil {
+		return err
+	}
+	si := windows.StartupInfo{Cb: uint32(sizeofStartupInfo)}
+	var pi windows.ProcessInformation
+	const flags = windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_UNICODE_ENVIRONMENT
+	err = windows.CreateProcess(nil, line, nil, nil, false, flags|windows.CREATE_BREAKAWAY_FROM_JOB, nil, nil, &si, &pi)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) { // a job object that nothing may leave
+		err = windows.CreateProcess(nil, line, nil, nil, false, flags, nil, nil, &si, &pi)
+	}
+	if err != nil {
+		return err
+	}
+	windows.CloseHandle(pi.Thread)
+	windows.CloseHandle(pi.Process)
+	return nil
+}
+
+const supervisorPrefix = "vitrine-job-"
+
+// supervisorProgram returns the copy of this program that supervises jobs. An
+// elevated one is next to the agent, where only administrators can write.
+func supervisorProgram() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(exe)
+	if !elevated() {
+		local, err := os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(local, "Vitrine")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	sum := sha256.Sum256(data)
+	path := filepath.Join(dir, supervisorPrefix+hex.EncodeToString(sum[:8])+".exe")
+	if have, err := os.ReadFile(path); err == nil && sha256.Sum256(have) == sum {
+		return path, nil
+	}
+	// Those of older agents go; one that still runs can't be removed.
+	old, _ := filepath.Glob(filepath.Join(dir, supervisorPrefix+"*"))
+	for _, p := range old {
+		os.Remove(p)
+	}
+	if err := os.WriteFile(path+".new", data, 0o700); err != nil {
+		return "", err
+	}
+	return path, os.Rename(path+".new", path)
+}
+
+// inputPipe makes the pipe a terminal's keys come through and writes its name
+// down. Nobody else can guess the name, and only this user may open it (with
+// the same rights, if elevated).
+func inputPipe(folder string) (windows.Handle, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return 0, err
+	}
+	sddl := "D:P(A;;GA;;;" + user.User.Sid.String() + ")"
+	if elevated() {
+		sddl += "S:(ML;;NW;;;HI)"
+	}
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return 0, err
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(sizeofSecurityAttributes)
+	secret := make([]byte, 16)
+	rand.Read(secret)
+	name := `\\.\pipe\vitrine-` + hex.EncodeToString(secret)
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateNamedPipe(p, windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
+		windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 0, maxInput, 0, &sa)
+	if err != nil {
+		return 0, err
+	}
+	if err := os.WriteFile(filepath.Join(folder, inputFile), []byte(name), 0o600); err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
+}
+
+// copyKeys passes on what is typed, from one writer after the other.
+func copyKeys(pipe windows.Handle, to io.Writer) {
+	buf := make([]byte, 4096)
+	for {
+		if err := windows.ConnectNamedPipe(pipe, nil); err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) &&
+			!errors.Is(err, windows.ERROR_NO_DATA) {
+			return
+		}
+		for {
+			var n uint32
+			if err := windows.ReadFile(pipe, buf, &n, nil); err != nil {
+				break
+			}
+			if _, err := to.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+		windows.DisconnectNamedPipe(pipe)
+	}
+}
+
+// typeInput writes to the pipe that the terminal's supervisor reads.
+func typeInput(ctx context.Context, folder string, input []byte) error {
+	deadline := time.Now().Add(inputWait)
+	for ; ; time.Sleep(poll / 10) {
+		name, err := os.ReadFile(filepath.Join(folder, inputFile))
+		if err == nil && len(name) > 0 {
+			var p *uint16
+			if p, err = windows.UTF16PtrFromString(string(name)); err != nil {
+				return err
+			}
+			var h windows.Handle
+			h, err = windows.CreateFile(p, windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING,
+				windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
+			if err == nil {
+				f := os.NewFile(uintptr(h), string(name))
+				defer f.Close()
+				f.SetWriteDeadline(deadline)
+				n, err := f.Write(input)
+				if errors.Is(err, os.ErrDeadlineExceeded) {
+					return fmt.Errorf("the program doesn't read what is typed (%d bytes left)", len(input)-n)
+				} else if err != nil {
+					return errEnded
+				}
+				return nil
+			}
+		}
+		// It is still coming up, or somebody else is typing.
+		if !locked(folder) || ctx.Err() != nil || time.Now().After(deadline) {
+			return errEnded
+		}
+	}
+}

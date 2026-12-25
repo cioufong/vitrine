@@ -116,10 +116,9 @@ func parts(folder string) []part {
 		if err != nil {
 			continue
 		}
-		// Not DirEntry's size: Windows doesn't keep that up to date while the file is written.
 		path := filepath.Join(folder, e.Name())
-		if st, err := os.Stat(path); err == nil {
-			all = append(all, part{start, st.Size(), path})
+		if size, err := fileSize(path); err == nil {
+			all = append(all, part{start, size, path})
 		}
 	}
 	slices.SortFunc(all, func(a, b part) int { return cmp.Compare(a.start, b.start) })
@@ -254,10 +253,8 @@ func outputSize(folder string) int64 {
 	if p := parts(folder); len(p) > 0 {
 		return p[len(p)-1].end()
 	}
-	if st, err := os.Stat(filepath.Join(folder, outputFile)); err == nil {
-		return st.Size()
-	}
-	return 0
+	size, _ := fileSize(filepath.Join(folder, outputFile))
+	return size
 }
 
 // keptModes are the private modes (CSI ? n h) that matter to whoever comes

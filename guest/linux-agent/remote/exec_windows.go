@@ -70,6 +70,12 @@ func (t *processTree) close() {
 // text is a command's output as UTF-8.
 func text(b []byte, cut bool) []byte { return toUTF8(b, cut, fromCodePage) }
 
+// CommandLine is what cmd.exe gets for the command c.
+func CommandLine(c string) string { return windowsCmdLine(c) }
+
+// Text is a command's output as UTF-8.
+func Text(b []byte) []byte { return text(b, false) }
+
 // fromCodePage decodes text in the system's OEM code page (950 in Taiwan), in which console programs write to a pipe.
 func fromCodePage(b []byte) ([]byte, bool) {
 	const oem = 1 // CP_OEMCP
