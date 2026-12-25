@@ -43,6 +43,31 @@ Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, mov
 Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Debian
 itself, direct kernel boot, and 3D in a moved VM with a desktop.
 
+## Networks, isolation, sandboxes and backups with macOS (2026-12-25)
+
+macOS 27.3.1 (26C91) installed with `create --ipsw` and an account (6 vCPU, 8 GB, 60 GB disk), agent 0.5.0, on a MacBook Pro M1 Max with macOS 27.2.1.
+Debug build of `vitrinectl` at main after 0.5.0 (`2d0b1bf`). The WireGuard and SOCKS5 servers were the test's own, on the same Mac, and the keys were in a keychain made for the test.
+
+| Check | Result |
+|---|---|
+| First start: account, SSH and agent without a click in Setup Assistant | PASS: SSH after 23 s, then the desktop with the agent |
+| Only `example.com` allowed | PASS: it opens; `github.com`, `www.example.com`, `http://1.1.1.1`, the router and the Mac's LAN address don't, nor ping and IPv6; a DNS query to 8.8.8.8 gets "no such name" |
+| Suspended and resumed, and a snapshot with memory restored, with one allowed site | PASS: it answers at once, others are still refused |
+| Gateway killed | nothing connects any more, no other gateway starts, the VM's log says so |
+| Offline, also after suspend and resume | nothing reachable |
+| WireGuard | PASS: sites, DNS and UDP (network time); the Mac's and the VPN's private addresses are refused; no socket but WireGuard's. Server frozen and continued: online again by itself. Suspend and resume: PASS |
+| A clone, which has no key | doesn't start, and says why |
+| SOCKS5 with a password | PASS for TCP and DNS; connections to the proxy only |
+| Isolated, on the shared network | PASS: “My Shared Files” is there but empty and can't be written to, also after `share add` while it runs; `drop` and `usb attach` refused |
+| Sandbox through `vitrinectl mcp`, one site, disposable | PASS: that site only, a file is gone after a restart, `delete_sandbox` refuses the original. Agent after 23 and 39 s |
+| `exec` with stderr and Chinese output, `push` and `pull` of a folder with Chinese names, over SSH and through the agent | PASS |
+| Jobs: output and exit code; one that goes on through suspend and resume; one running at shutdown | PASS; the last is reported as interrupted |
+| Not isolated: `drop`, `usb attach` of a FAT image, `share add` while it runs | PASS |
+| `read-screen` | reads the menu bar, a notification and most widgets, with some characters wrong; more than two minutes the first time |
+| `export` without a password, `import` as a new VM while the original is there | PASS: 25.45 GB in 57 s, restored in 66 s; it starts, a file written before is there, the MAC address is new and the network works for SSH |
+
+Not tested: the clipboard, camera, microphone and Bluetooth of an isolated VM, the app's windows, and seamless mode.
+
 ## Networks, isolation and sandboxes with Windows (2026-12-24)
 
 Windows 11 Pro on Arm, build 26300.9457 from the zh-TW ISO, installed with `create-windows` (6 vCPU, 8 GB), agent 0.7.0, QEMU 11.2.0, macOS 27.2.1.
@@ -71,7 +96,7 @@ A gateway that was frozen (`SIGSTOP`) could block Force Stop for good; a test co
 Windows shows such a VM as without internet when only some sites are allowed, because its own test site isn't. Once, on the first start after the change from allowed sites back to the
 shared network, SSH took about three minutes to answer; two later starts took 13 and 18 s, and the cause wasn't found.
 
-Not tested: the clipboard, camera, microphone and Bluetooth of an isolated VM, the app's windows, x64 Windows, and macOS guests.
+Not tested: the clipboard, camera, microphone and Bluetooth of an isolated VM, the app's windows, and x64 Windows.
 
 ## Isolation and sandboxes (2026-12-24)
 
@@ -320,7 +345,7 @@ The guest was prepared by hand before the export, so not everything below is wha
 - With a real VM: an export without clones (the VMs not on APFS, or 5 GB or less free), where the VM stays locked until the
   file is written; and cancelling an export or a restore. `scripts/tests/backup-cli.sh` and the unit tests do both with
   small disks and no guest.
-- macOS guests: no installer (IPSW) on this Mac.
+- macOS guests: no installer (IPSW) on this Mac then; tested since, see the top of this file.
 - Guests on Virtualization.framework, and x86_64 guests.
 - macOS 14 and 15 as the host, and restoring on a different Mac.
 - Backups on network shares and in iCloud Drive.

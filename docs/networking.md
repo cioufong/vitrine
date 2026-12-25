@@ -117,7 +117,8 @@ vitrinectl set web --sites example.com,*.example.org      # only these, through 
 - Keys and passwords are in the login keychain, as “Vitrine VM network”, not in the VM's folder: clones,
   backups and copies on another Mac don't have them, and such a VM doesn't start until it gets them again. Any program that runs as you can read
   them there, because Vitrine and `vitrinectl` must do so without asking. Deleting a VM with `vitrinectl` deletes them; for one
-  in the Trash they stay, since it can be put back.
+  in the Trash they stay, since it can be put back. They also stay when you change to a network without a gateway, such as the Shared Network, so
+  that you can change back; choosing Offline or allowed sites deletes them.
 - One key can't be used by two VMs at a time: ask the VPN service for a file for each.
 
 What still tells where a VM really is: its language and keyboard, its time zone unless you set one (Configuration ▸ Options, or
