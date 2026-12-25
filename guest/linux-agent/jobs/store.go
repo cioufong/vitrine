@@ -213,7 +213,7 @@ func inspect(folder string) (protocol.JobInfo, bool) {
 		}
 		if !ended() {
 			info.State = protocol.JobInterrupted
-			why := "the guest restarted, or the job's supervisor was killed"
+			why := interruptedBy
 			info.Reason = &why
 			return info, true
 		}

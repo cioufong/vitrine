@@ -22,6 +22,9 @@ import (
 // Signing out ends the supervisor without a word; the job then counts as interrupted.
 var endSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
+// interruptedBy is what may have ended a job that has no end record.
+const interruptedBy = "the user signed out, the guest restarted, or the job's supervisor was killed"
+
 func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 // root is the folder that has a folder per job. The agent usually runs

@@ -16,6 +16,9 @@ import (
 
 var endSignals = []os.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP}
 
+// interruptedBy is what may have ended a job that has no end record.
+const interruptedBy = "the guest restarted, or the job's supervisor was killed"
+
 // root is the folder that has a folder per job.
 func root() (string, error) {
 	if d := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(d) {
