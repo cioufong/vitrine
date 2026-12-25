@@ -49,6 +49,10 @@ func (t *tree) wait() endRecord {
 		why := err.Error()
 		return endRecord{Reason: &why}
 	}
+	if code == 0x40010004 { // DBG_TERMINATE_PROCESS: how Windows ends what is left at the end of a session
+		why := "stopped by Windows, as when the user signs out or the guest shuts down"
+		return endRecord{Reason: &why}
+	}
 	// As %ERRORLEVEL% shows it.
 	exit := int(int32(code))
 	return endRecord{ExitCode: &exit}
