@@ -31,7 +31,7 @@ an editor needs SSH, which ends with the connection. Windows guests have no jobs
 - **Following**: a read may wait until there is output past its offset, not only until the end.
 - **Windows supervisor**: must not end with the agent's scheduled task. To try in a real guest, in this order: breaking away from the task's job object, then a
   scheduled task per job. The command runs in a job object. Stop sends Ctrl-Break and ends what is left after five seconds. The lock is a file opened without sharing.
-  Terminals use ConPTY. Output of a job that isn't UTF-8 is converted from the system's code page when it is read.
+  Terminals use ConPTY. Output of a job that isn't UTF-8 is converted from the system's code page as it is written, so that offsets stay right.
 - Older agents and hosts don't see any of it: new fields are optional, and the host asks only agents with the capability.
 
 ## Tested by
