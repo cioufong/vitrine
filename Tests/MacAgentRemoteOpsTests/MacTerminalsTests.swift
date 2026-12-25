@@ -63,6 +63,20 @@ final class MacTerminalsTests: XCTestCase {
         XCTAssertEqual(end("00000002")?.exitCode, 3)
     }
 
+    /// zsh, the usual shell, doesn't take the terminal itself, as sh does: Ctrl-C would reach nothing.
+    func testTheShellHasTheTerminalAndCtrlC() {
+        start("00000009", nil)
+        type("00000009", "(: </dev/tty) && echo controlling$((1+1))\r")
+        shows("00000009", "controlling2")
+        type("00000009", "sleep 60\r")
+        usleep(700_000)
+        type("00000009", "\u{3}")
+        usleep(200_000)
+        type("00000009", "echo after$((1+1)); exit 4\r")
+        shows("00000009", "after2")
+        XCTAssertEqual(end("00000009")?.exitCode, 4)
+    }
+
     func testCtrlCReachesOnlyTheProgram() {
         start("00000003", "trap 'echo caught' INT; echo ready; sleep 60; echo after; exit 0")
         shows("00000003", "ready")

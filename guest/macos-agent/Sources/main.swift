@@ -5,10 +5,15 @@ import VitrineAgentProtocol
 //   vitrine-agent                 listen on vsock port AgentProtocol.vsockPort
 //   vitrine-agent --unix <path>   listen on a Unix socket (development: mirror the host itself)
 //   vitrine-agent job-run <folder>  run a job to its end (started by the agent, see Jobs.swift)
+//   vitrine-agent terminal-run <program> <arguments, the name first>  run it with standard input as its terminal
 
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == Jobs.superviseCommand {
     signal(SIGPIPE, SIG_IGN)
     exit(Jobs.supervise(URL(fileURLWithPath: CommandLine.arguments[2])))
+}
+
+if CommandLine.arguments.count > 3, CommandLine.arguments[1] == Jobs.terminalCommand {
+    Jobs.takeTerminal(CommandLine.arguments[2], Array(CommandLine.arguments[3...]))
 }
 
 var endpoint = Listener.Endpoint.vsock(port: AgentProtocol.vsockPort)

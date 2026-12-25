@@ -155,15 +155,14 @@ final class MacRemoteOps {
     }
 
     /// Starts `argv` in the user's home without input, or on `terminal` (a device; `stdout` and
-    /// `stderr` don't matter then). `flags`: POSIX_SPAWN_SETPGROUP or POSIX_SPAWN_SETSID. `path` is the
-    /// program, if not `argv[0]`. Returns 0, or why it failed (errno).
-    static func spawn(_ argv: [String], path: String? = nil, extraEnvironment: [String] = [], terminal: String? = nil,
+    /// `stderr` don't matter then). `flags`: POSIX_SPAWN_SETPGROUP or POSIX_SPAWN_SETSID.
+    /// Returns 0, or why it failed (errno).
+    static func spawn(_ argv: [String], extraEnvironment: [String] = [], terminal: String? = nil,
                       stdout: Int32 = -1, stderr: Int32 = -1, flags: Int32, pid: inout pid_t) -> Int32 {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         if let terminal {
-            // The first terminal that a session's leader opens becomes the session's.
             posix_spawn_file_actions_addopen(&actions, 0, terminal, O_RDWR, 0)
             posix_spawn_file_actions_adddup2(&actions, 0, 1)
             posix_spawn_file_actions_adddup2(&actions, 0, 2)
@@ -185,7 +184,7 @@ final class MacRemoteOps {
         posix_spawnattr_setsigmask(&attr, &none)
         let words: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
         defer { words.forEach { free($0) } }
-        guard !extraEnvironment.isEmpty else { return posix_spawn(&pid, path ?? argv[0], &actions, &attr, words, environ) }
+        guard !extraEnvironment.isEmpty else { return posix_spawn(&pid, argv[0], &actions, &attr, words, environ) }
         var merged = ProcessInfo.processInfo.environment
         for v in extraEnvironment {
             let pair = v.split(separator: "=", maxSplits: 1)
@@ -193,7 +192,7 @@ final class MacRemoteOps {
         }
         let variables: [UnsafeMutablePointer<CChar>?] = merged.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { variables.forEach { free($0) } }
-        return posix_spawn(&pid, path ?? argv[0], &actions, &attr, words, variables)
+        return posix_spawn(&pid, argv[0], &actions, &attr, words, variables)
     }
 
     /// Runs `req.command` with sh in the user's home and waits (a blocking call).

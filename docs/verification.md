@@ -210,11 +210,41 @@ Chinese) on QEMU. `vitrinectl terminal` ran in a real pseudo-terminal, driven by
 
 On QEMU a guest whose agent is replaced by the same version, not a newer one, is only noticed after 30 s.
 
-After the review's last fixes only the terminal rows, the Chinese text and the permissions ran again; suspend and the other rows of
-Windows jobs ran just before them. A full disk in Windows was only simulated in a Linux container.
+Then, on the same guest:
 
-Not run: macOS guests (the agent's own code was tested on the Mac itself), Windows 11 x64, a Windows user who isn't
-an administrator, signing out of Windows.
+| Windows | Result |
+|---|---|
+| disk with 15 MB left: a job that writes 40 MB goes on, ends with its own exit code; the output says that some was dropped | PASS |
+| disk with 0 bytes left: jobs, a terminal and `exec` start; a job's end is recorded; jobs work once there is room | PASS |
+| signing out: a terminal says it was stopped by Windows, other jobs that they were interrupted; an attached `vitrinectl terminal` ends after 33 s | PASS |
+| signed in again: jobs start | PASS |
+| x64 build of the agent, under Windows' own x64 emulation: the terminal's rows but suspend, a job's exit code, streams, Chinese text and stop, an update of the agent, the permissions | PASS |
+| a user who isn't an administrator, after `install.ps1`: the agent runs, but Windows lets only administrators open its channel to the Mac, so it isn't connected at all | as before |
+| the jobs' code as that user, in a program of its own: start, read, stop, a terminal | PASS |
+
+The agent that the unattended setup installs starts only for the account it made. Signing in as another user showed that `vitrinectl agent
+install` left the agent's file with the permissions of the home folder it came from: other users couldn't run it, and programs that
+aren't elevated could have changed it. An update now gives it those of its folder (checked with `icacls`).
+
+macOS 27.3.1 (26C91) guest on Virtualization.framework, agent 0.6.0, zsh:
+
+| macOS | Result |
+|---|---|
+| a key until it shows (median) | 27 to 44 ms |
+| the terminal's rows above, with `vi` and `su`; `sudo sleep` stopped; `write_job` through MCP | PASS after a fix: Ctrl-C did nothing in zsh (below) |
+| open or a job running while the agent is updated; while the VM is suspended and resumed | go on after 2 s; 3 s |
+| exit code, both streams, Chinese in pieces, stop (also of a command that ignores it), 16 at once, 75 MB of output | PASS |
+| the jobs' folder on a full 30 MB volume: running jobs end with their own codes; a new one is refused with the reason | PASS |
+| signing out (`launchctl bootout`, signed in again by itself) | jobs and terminals go on |
+| after a restart of the guest | `interrupted`; new jobs start |
+
+A terminal that `posix_spawn` opens isn't its session's until the program takes it, which `sh` does and `zsh` doesn't: Ctrl-C, Ctrl-Z and
+`/dev/tty` didn't work in a macOS guest's default shell. The agent's tests had only pressed Ctrl-C under `sh`; there is one for the shell now.
+
+After the review's last fixes only the terminal rows, the Chinese text and the permissions ran again; suspend and the other rows of
+Windows jobs ran just before them.
+
+Not run: Windows 11 on an x64 processor.
 
 ## Reading the screen as text (2026-12-24)
 

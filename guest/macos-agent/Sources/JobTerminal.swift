@@ -6,6 +6,7 @@ import VitrineAgentProtocol
 /// Its output has no end to keep the start of, so it is written in parts and the newest two are kept.
 /// Mirrors guest/linux-agent/jobs/terminal.go.
 extension Jobs {
+    static let terminalCommand = "terminal-run"
     /// The most one request types.
     static let maxInput = 64 << 10
     /// How long the program has to read what is typed.
@@ -294,11 +295,11 @@ extension Jobs {
         if ["LC_ALL", "LC_CTYPE", "LANG"].allSatisfy({ (has[$0] ?? "").isEmpty }) { environment.append("LC_CTYPE=UTF-8") }
         var pid: pid_t = 0
         let shell = userShell()
-        let rc = record.command.isEmpty
-            ? MacRemoteOps.spawn(["-" + (shell as NSString).lastPathComponent], path: shell, extraEnvironment: environment, // a login shell, as over SSH
-                                 terminal: device, flags: POSIX_SPAWN_SETSID, pid: &pid)
-            : MacRemoteOps.spawn([MacRemoteOps.shell, "-c", record.command], extraEnvironment: environment, terminal: device,
-                                 flags: POSIX_SPAWN_SETSID, pid: &pid)
+        let command = record.command.isEmpty
+            ? [shell, "-" + (shell as NSString).lastPathComponent] // a login shell, as over SSH
+            : [MacRemoteOps.shell, MacRemoteOps.shell, "-c", record.command]
+        let rc = MacRemoteOps.spawn([CommandLine.arguments[0], terminalCommand] + command, extraEnvironment: environment, terminal: device,
+                                    flags: POSIX_SPAWN_SETSID, pid: &pid)
         guard rc == 0 else { throw Failure(why: String(cString: strerror(rc))) }
 
         Thread.detachNewThread {
@@ -331,6 +332,17 @@ extension Jobs {
             signal(SIGHUP)
             signal(SIGCONT) // one that is stopped (Ctrl-Z) hears nothing
         }, kill: { signal(SIGKILL); master.hangUp() }, isAlive: { !session(leader).isEmpty })
+    }
+
+    /// Makes standard input the terminal of this session and becomes `program`. A terminal that
+    /// posix_spawn opens isn't the session's yet: sh takes it itself, zsh doesn't, and then Ctrl-C,
+    /// Ctrl-Z and /dev/tty don't work.
+    static func takeTerminal(_ program: String, _ arguments: [String]) -> Never {
+        _ = ioctl(0, UInt(TIOCSCTTY), 0)
+        let words: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+        execv(program, words)
+        print("\(program): \(String(cString: strerror(errno)))")
+        exit(127)
     }
 
     /// The processes of the session that `leader` began.
