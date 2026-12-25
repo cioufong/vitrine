@@ -10,7 +10,7 @@ import VitrineAgentHost
 /// can delete are sandboxes it made itself, and no tool gives an existing VM more access.
 /// Everything runs as the current user with the same reach as `vitrinectl` itself.
 enum MCPServer {
-    static let version = "0.5.0"
+    static let version = "0.5.1"
     static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     static let output = DispatchQueue(label: "vitrine.mcp.output")
     static let work = DispatchQueue(label: "vitrine.mcp.work", attributes: .concurrent)
