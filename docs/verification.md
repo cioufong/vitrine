@@ -179,33 +179,38 @@ lowered instead), an older Vitrine as the VM's owner. Windows guests: see the ne
 ## Terminals to come back to, and jobs in Windows (2026-12-26)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `feat/windows-jobs-terminals`, debug build of `vitrinectl`, throwaway
-library, agent 0.8.0. Ubuntu 26.04 without a desktop on Virtualization.framework, Windows 11 Pro 26H2 on Arm (build 26300.9457, Traditional
+library, agent 0.8.0. Ubuntu 26.04 without a desktop, first on Virtualization.framework and then moved to QEMU, Windows 11 Pro 26H2 on Arm (build 26300.9457, Traditional
 Chinese) on QEMU. `vitrinectl terminal` ran in a real pseudo-terminal, driven by a script.
 
 | A terminal | Ubuntu (bash) | Windows (PowerShell) |
 |---|---|---|
-| a key until it shows (median) | 6 ms | 30 to 38 ms |
+| a key until it shows (median) | 6 ms | 19 ms |
 | size at the start and after a change, Chinese text, Ctrl-C, exit code | PASS | PASS |
 | a password that is asked for isn't in the output (`read -s`, `Read-Host -AsSecureString`) | PASS | PASS |
 | `vi`, and `su` asking for a password | PASS | not tried |
 | left with Ctrl-], opened again: the same shell, with what it had shown | PASS | PASS |
 | open twice at the same time | PASS | PASS |
 | 3000 characters pasted at once | PASS | PASS |
-| open while the agent is updated | goes on after 2 s | after 2 s; 30 s when the same version is installed again |
-| open while the VM is suspended and resumed | goes on after 2 s | after 4 s |
+| open while the agent is updated | goes on after 2 s | after 2 s |
+| open while the VM is suspended and resumed | goes on after 2 s | after 3 to 4 s |
+| its window closed; left with Ctrl-] as the kitty keyboard protocol sends it | PASS | PASS |
+| `sudo sleep` in it stopped with `job stop` | PASS | |
 | `write_job` through `vitrinectl mcp` | PASS | PASS |
 
 | A job in Windows | Result |
 |---|---|
 | exit code, both output streams, Chinese output of `cmd` | PASS |
+| Chinese text in UTF-8 and in code page 950, written five bytes at a time with pauses | PASS |
 | goes on while the agent is updated, and after a suspend and resume | PASS |
 | stopped: `ping`, and PowerShell, with what they started | PASS, 1 to 4 s |
 | 16 at once, a 17th is refused | PASS |
 | 75 MB of output | the first 64 MiB are kept |
 | after a restart of the guest | `interrupted` |
-| a program of the same user that isn't elevated: write to a job's folder, open its input | denied |
+| a program of the same user that isn't elevated: read the folder of jobs or make one there, open a terminal's input | denied |
 
-Not run: macOS guests (the agent's own code was tested on the Mac itself), Linux guests on QEMU, Windows 11 x64, a Windows user who isn't
+On QEMU a guest whose agent is replaced by the same version, not a newer one, is only noticed after 30 s.
+
+Not run: macOS guests (the agent's own code was tested on the Mac itself), Windows 11 x64, a Windows user who isn't
 an administrator, signing out of Windows.
 
 ## Reading the screen as text (2026-12-24)

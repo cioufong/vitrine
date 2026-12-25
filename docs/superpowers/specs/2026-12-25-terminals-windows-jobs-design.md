@@ -29,6 +29,7 @@ an editor needs SSH, which ends with the connection. Windows guests have no jobs
 - **Output** of a terminal keeps the newest 8 to 16 MiB in two parts, instead of the first 64 MiB. Offsets go on counting; one that is gone moves to the oldest kept.
 - **Coming back** shows the last 16 KiB again. A shell looks as before; a full-screen program draws itself.
 - **Following**: a read may wait until there is output past its offset, not only until the end.
+- **Windows folder**: next to the agent, where only administrators can write; a label on one in the user's folder could be got around with a link.
 - **Windows supervisor**: must not end with the agent's scheduled task. To try in a real guest, in this order: breaking away from the task's job object, then a
   scheduled task per job. The command runs in a job object. Stop sends Ctrl-C and ends what is left after five seconds. The lock is a file opened without sharing.
   Terminals use ConPTY. Output of a job that isn't UTF-8 is converted from the system's code page as it is written, so that offsets stay right.
