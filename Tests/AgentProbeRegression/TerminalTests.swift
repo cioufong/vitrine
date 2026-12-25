@@ -73,6 +73,7 @@ final class TerminalTests: XCTestCase {
         m.feed("\u{1B}[?1049;1l\u{1B}[?25h\u{1B}>")
         XCTAssertEqual(m.undo, TerminalModes.always)
         m.feed("\u{1B}[>1u\u{1B}[>4;2m\u{1B}[?1049h")
+        XCTAssertFalse(TerminalModes.always.contains("?6l"), "it moves the cursor")
         XCTAssertEqual(m.undo, "\u{1B}[<99u\u{1B}[=0u\u{1B}[?1049l\u{1B}[<99u\u{1B}[=0u\u{1B}[>4m" + TerminalModes.always)
     }
 
@@ -96,6 +97,24 @@ final class TerminalTests: XCTestCase {
         ] {
             XCTAssertEqual(TerminalText.plain(raw, cols: cols).text, want, raw.debugDescription)
         }
+    }
+
+    func testPlainAfterWhatWasThere() {
+        for (before, raw, want) in [
+            ("x\r\n$ ", "01234567 \r\u{1B}[K9", "012345679"),
+            ("$ ", "01234567 \r\u{1B}[Kab\r\nout", "01234567ab\nout"),
+            ("$ ab", "\u{8}\u{8}cd", "cd"), ("$ ", "\r\nout", "\nout"), ("$ ", "\u{1B}[Hnew", "new"), ("a\u{1B}[3", "1mb", "b"), ("", "a", "a")
+        ] {
+            XCTAssertEqual(TerminalText.plain(raw, after: before, cols: 10).text, want, "\(before.debugDescription) \(raw.debugDescription)")
+        }
+    }
+
+    func testPlainAfterRowsWereErased() {
+        // Deleted back to the row above, then more is typed; and a line that ends there.
+        let back = "0123456789abc\r\u{1B}[K\u{1B}[A\u{1B}[8C\u{1B}[K"
+        XCTAssertEqual(TerminalText.plain(back + "Z", cols: 10).text, "01234567Z")
+        XCTAssertEqual(TerminalText.plain(back + "\r\n\u{1B}[AZ", cols: 10).text, "Z1234567")
+        XCTAssertEqual(TerminalText.plain(back + "\r\nout\r\n", cols: 10).text, "01234567\nout\n")
     }
 
     func testPlainTakesNoLongForAnything() {

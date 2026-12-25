@@ -104,9 +104,7 @@ func (t *textWriter) convert(b []byte, ended bool) ([]byte, int) {
 		if !ended {
 			n = wholeUTF8(b)
 		}
-		if t.line == lineUTF8 {
-			return b[:n], n
-		}
+		// Also when it seemed to be UTF-8 so far: some characters of a code page look like that.
 		if utf8.Valid(b[:n]) {
 			if bytes.ContainsFunc(b[:n], func(r rune) bool { return r >= utf8.RuneSelf }) {
 				t.line = lineUTF8

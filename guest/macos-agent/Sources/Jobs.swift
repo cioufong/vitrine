@@ -367,13 +367,13 @@ final class Jobs {
             // All that it started has the time to end, not only the shell, which often goes first.
             command.askToEnd()
             let deadline = Date().addingTimeInterval(stopGrace)
-            var shellGone = false
+            var shellGone = false, clean = false
             while Date() < deadline {
                 if !shellGone { shellGone = waitpid(pid, &status, WNOHANG) == pid }
-                if shellGone, !command.isAlive() { break }
+                if shellGone, !command.isAlive() { clean = true; break }
                 usleep(poll / 5)
             }
-            command.kill()
+            if !clean { command.kill() } // it would cut off the last of the output
             let killed = Date()
             while !shellGone, Date().timeIntervalSince(killed) < killGrace {
                 shellGone = waitpid(pid, &status, WNOHANG) == pid

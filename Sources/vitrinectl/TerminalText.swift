@@ -96,26 +96,49 @@ private enum TerminalPiece {
 /// A line as the terminal has it: cells, of which a wide character takes two, on as many rows as it needs.
 private struct TerminalLine {
     let cols: Int
-    private var cells: [Character?] = [] // nil: the second half of the one before
+    private var cells: [Character?] = [] // nil: the second half of the one before; blank: nothing written, or erased
+    private static let blank: Character = "\0"
+    /// The most cells there were: rows that were erased again are still below.
+    private var most = 0
+    /// Where the text begins that is asked for. What is changed before it belongs to it.
+    private var from = 0
     private var at = 0
     /// The last column was written. The cursor stays on it until something else is.
     private var full = false
 
     init(cols: Int) { self.cols = max(cols, 2) }
 
-    var isEmpty: Bool { cells.isEmpty }
+    var isEmpty: Bool { cells.count <= from }
     var text: String {
-        var end = cells.count
-        while end > 0, cells[end - 1] == " " { end -= 1 }
-        return String(cells[..<end].compactMap { $0 })
+        func trimmed(_ start: Int, _ end: Int) -> Int {
+            var end = end
+            while end > start, cells[end - 1] == " " || cells[end - 1] == Self.blank { end -= 1 }
+            return end
+        }
+        let end = trimmed(from, max(from, cells.count))
+        var out = "", start = from
+        while start < end {
+            let rowEnd = (start / cols + 1) * cols
+            // A row that isn't full didn't go on in the next one.
+            let cut = rowEnd < end && cells[rowEnd - 1] == Self.blank
+            let stop = cut ? trimmed(start, rowEnd) : min(rowEnd, end)
+            for case let c? in cells[start..<stop] { out.append(c == Self.blank ? " " : c) }
+            if cut { out += "\n" }
+            start = rowEnd
+        }
+        return out
     }
+    /// Only what comes from now on is asked for.
+    mutating func begin() { from = cursor + (full ? 1 : 0) }
     private var cursor: Int { full ? at - 1 : at }
     private var row: Int { cursor / cols * cols }
     var column: Int { cursor - row }
 
     /// Writes one cell, and not half of a wide character that was there.
     private mutating func set(_ i: Int, _ c: Character?) {
-        while cells.count <= i { cells.append(" ") }
+        while cells.count <= i { cells.append(Self.blank) }
+        most = max(most, cells.count)
+        from = min(from, i)
         if cells[i] == nil, c != nil, i > 0 { cells[i - 1] = " " }
         if i + 1 < cells.count, cells[i + 1] == nil { cells[i + 1] = " " }
         cells[i] = c
@@ -128,12 +151,14 @@ private struct TerminalLine {
             if both.count == 1 { cells[i] = Character(both) }
             return
         }
-        if width == 2, at % cols == cols - 1 { at += 1 }
+        if width == 2, at % cols == cols - 1 { set(at, " "); at += 1 }
         set(at, c)
         if width == 2 { set(at + 1, nil) }
         at += width
         full = at % cols == 0
     }
+    /// The cursor goes to another line, and there is nothing of this one to show.
+    mutating func forget() { (cells, most, from) = ([], 0, 0) }
     mutating func move(to column: Int) { (at, full) = (row + min(max(column, 0), cols - 1), false) }
     mutating func move(by n: Int) { move(to: column + n) }
     /// Within the line; false if that is another one.
@@ -143,7 +168,7 @@ private struct TerminalLine {
         return true
     }
     mutating func goDown(_ rows: Int) -> Bool {
-        guard row + rows * cols < cells.count else { return false }
+        guard row + rows * cols < most else { return false }
         (at, full) = (cursor + rows * cols, false)
         return true
     }
@@ -169,7 +194,7 @@ private struct TerminalLine {
     }
     private mutating func clear(_ from: Int, _ to: Int) {
         guard from < to else { return }
-        for i in from..<to { set(i, " ") }
+        for i in from..<to { set(i, Self.blank) }
         if to == cells.count { cells.removeSubrange(from...) }
     }
     /// Moves the rest of the row to the right, or to the left over what is at the cursor.
@@ -182,11 +207,12 @@ private struct TerminalLine {
         if rest.first == .some(nil) { rest[0] = " " }
         let room = (isLast ? row + cols : end) - at
         if rest.count > room { rest.removeSubrange(room...) }
-        if !isLast { while rest.count < room { rest.append(" ") } }
+        if !isLast { while rest.count < room { rest.append(Self.blank) } }
         clear(at, end)
         for (i, c) in rest.enumerated() {
             if at + i < cells.count { cells[at + i] = c } else { cells.append(c) }
         }
+        most = max(most, cells.count)
     }
 
     private static let wide: [ClosedRange<UInt32>] = [
@@ -208,14 +234,15 @@ private struct TerminalLine {
 enum TerminalText {
     /// What a terminal wrote as plain text: without colors and the like, with the last of what was
     /// written over a line, and a new line where the cursor went to another one. `left`: how many bytes
-    /// at the end are the beginning of an escape sequence, for the next read.
-    static func plain(_ s: String, cols: Int = TerminalKeys.cols) -> (text: String, left: Int) {
+    /// at the end are the beginning of an escape sequence, for the next read. `before`: what it wrote
+    /// before that, for where the cursor is.
+    static func plain(_ s: String, after before: String = "", cols: Int = TerminalKeys.cols) -> (text: String, left: Int) {
         var done = "", line = TerminalLine(cols: cols)
         func newLine() {
             done += line.text + "\n"
             line = TerminalLine(cols: cols)
         }
-        let left = TerminalPiece.read(s) { piece, _ in
+        func take(_ piece: TerminalPiece, _: ArraySlice<UInt8>) {
             switch piece {
             case .text(let t): t.forEach { line.put($0) }
             case .control(0x0A): if !line.goDown(1) { newLine() }
@@ -236,13 +263,21 @@ enum TerminalText {
                 case "X": line.blank(count)
                 case "A" where line.goUp(count), "B" where line.goDown(count): break
                 case "H", "f", "A", "B", "E", "F", "d":
-                    if !line.isEmpty { newLine() }
+                    if !line.isEmpty { newLine() } else { line.forget() }
                     if final == "H" || final == "f" { line.move(to: n.count > 1 ? min(max(n[1], 1), cols) - 1 : 0) }
                 default: break
                 }
             default: break
             }
         }
+        var s = s
+        if !before.isEmpty {
+            let cut = TerminalPiece.read(before, take)
+            s = String(decoding: Array(before.utf8).suffix(cut), as: UTF8.self) + s
+            done = ""
+            line.begin()
+        }
+        let left = TerminalPiece.read(s, take)
         // What wasn't UTF-8 has another length here than in the guest: then nothing is kept for the next read.
         let cut = Array(s.utf8).suffix(left)
         return (done + line.text, String(decoding: cut, as: UTF8.self).contains("\u{FFFD}") ? 0 : left)
@@ -277,7 +312,7 @@ enum TerminalText {
 /// The modes that a terminal's output has set, to undo them when leaving it.
 struct TerminalModes {
     /// Private modes, with what is normal.
-    private static let normal = ["1": false, "7": true, "25": true, "47": false, "1000": false, "1002": false, "1003": false, "1004": false,
+    private static let normal = ["1": false, "6": false, "7": true, "25": true, "47": false, "1000": false, "1002": false, "1003": false, "1004": false,
                                  "1005": false, "1006": false, "1015": false, "1016": false, "1047": false, "1049": false, "2004": false,
                                  "2026": false, "2031": false, "2048": false, "9001": false]
     private struct State {
@@ -315,7 +350,7 @@ struct TerminalModes {
 
     /// What programs change without a mode: margins (setting them moves the cursor), the line-drawing
     /// characters, inserting, the cursor's shape, colors.
-    static let always = "\u{1B}[?6l\u{1B}7\u{1B}[r\u{1B}8\u{1B}(B\u{0F}\u{1B}[4l\u{1B}[0 q\u{1B}[0m"
+    static let always = "\u{1B}7\u{1B}[r\u{1B}8\u{1B}(B\u{0F}\u{1B}[4l\u{1B}[0 q\u{1B}[0m"
 
     /// Brings the terminal back to normal.
     var undo: String {

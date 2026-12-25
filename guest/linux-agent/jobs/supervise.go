@@ -148,18 +148,20 @@ func runJob(told context.Context, folder string) endRecord {
 		}
 		// All that it started has the time to end, not only the shell, which often goes first.
 		cmd.askToEnd()
-		gone := false
+		gone, clean := false, false
 		for deadline := time.Now().Add(stopGrace); time.Now().Before(deadline); time.Sleep(poll / 5) {
 			select {
 			case <-done:
 				gone = true
 			default:
 			}
-			if gone && !cmd.alive() {
+			if clean = gone && !cmd.alive(); clean {
 				break
 			}
 		}
-		cmd.kill()
+		if !clean { // it would cut off the last of the output
+			cmd.kill()
+		}
 		if !gone {
 			select {
 			case <-done:

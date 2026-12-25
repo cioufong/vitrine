@@ -27,7 +27,20 @@ func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 // root is the folder that has a folder per job. The agent usually runs
 // elevated: then it is next to the agent, where programs that don't can neither
 // change what the supervisor is about to run nor put another folder in its place.
-var root = sync.OnceValues(func() (string, error) {
+func root() (string, error) {
+	dir, err := rootPath()
+	if err != nil || !elevated() {
+		return dir, err
+	}
+	for _, d := range []string{filepath.Dir(dir), dir} { // each time: somebody may have removed it
+		if err := makePrivate(d); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+var rootPath = sync.OnceValues(func() (string, error) {
 	if !elevated() {
 		local, err := os.UserCacheDir() // %LocalAppData%
 		return filepath.Join(local, "Vitrine", "jobs"), err
@@ -40,19 +53,13 @@ var root = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	all := filepath.Join(filepath.Dir(exe), "jobs")
-	dir := filepath.Join(all, user.User.Sid.String())
-	for _, d := range []string{all, dir} {
-		if err := makePrivate(d); err != nil {
-			return "", err
-		}
-	}
-	return dir, nil
+	return filepath.Join(filepath.Dir(exe), "jobs", user.User.Sid.String()), nil
 })
 
-// makePrivate makes a folder that only elevated programs may open.
+// makePrivate makes a folder that only elevated programs may open. It isn't
+// the user's own, who could let others in again, and has a label for the same reason.
 func makePrivate(dir string) error {
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	sd, err := windows.SecurityDescriptorFromString("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)S:(ML;OICI;NW;;;HI)")
 	if err != nil {
 		return err
 	}

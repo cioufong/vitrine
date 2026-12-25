@@ -167,7 +167,7 @@ In a terminal: `vitrinectl job start|read|stop|list`.
 - If the connection breaks while a job is being started, the error says so: look with `list_jobs` before starting it again.
 - At most 16 jobs run at once. Ended ones are removed after a week, or once there are more than 50. Their files, with the command
   and its output, are in `~/.local/state/vitrine/jobs` (macOS: `~/Library/Application Support/Vitrine/jobs`, Windows:
-  `C:\Program Files\Vitrine\jobs`), readable by that user only (in Windows by administrators, as the agent runs elevated).
+  `C:\Program Files\Vitrine\jobs`), readable by that user only (in Windows by administrators, as the agent runs elevated; where it doesn't, `%LOCALAPPDATA%\Vitrine\jobs`).
 
 ## Terminals
 
@@ -193,6 +193,8 @@ vitrinectl terminal dev 0a1b2c3d        # come back; `vitrinectl job list dev` h
 - `read_job` and `write_job` leave out colors and cursor movements. What a full-screen program draws is hard to read that way.
 - While the agent is updated or the VM is suspended the terminal waits, up to a minute, and what is typed then arrives later. After that
   `vitrinectl terminal` ends and the guest's terminal goes on.
+- `vitrinectl job read` shows a terminal's output as plain text in a terminal, and as it was written in a pipe or file. Plain text assumes
+  a terminal of 120 columns; a read that begins in the middle of a line may break or lose part of that line.
 - When the shell or command ends, so does what still uses the terminal. A program that should go on needs a job of its own.
 
 ## Reading the screen

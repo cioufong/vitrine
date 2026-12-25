@@ -40,6 +40,7 @@ func TestTextWriterDoesNotCutCharacters(t *testing.T) {
 		"code page":      {"a " + big5 + " b\n" + big5 + "\n", "a 中文 b\n中文\n"},
 		"both":           {"第一步\n" + big5 + "\n完成", "第一步\n中文\n完成"},
 		"without an end": {"x" + big5, "x中文"},
+		"like UTF-8":     {"\xC4\xB3" + big5 + "\n", ""}, // 0xC4 0xB3 is one in both
 	} {
 		// Every place where a program may pause.
 		for cut := 0; cut <= len(c.in); cut++ {
@@ -51,7 +52,11 @@ func TestTextWriterDoesNotCutCharacters(t *testing.T) {
 			w.mu.Unlock()
 			w.Write([]byte(c.in[cut:]))
 			w.finish()
-			if out.String() != c.want {
+			if name == "like UTF-8" {
+				if !strings.HasSuffix(out.String(), "中文\n") {
+					t.Errorf("%s, cut at %d: %q", name, cut, out.String())
+				}
+			} else if out.String() != c.want {
 				t.Errorf("%s, cut at %d: %q", name, cut, out.String())
 			}
 		}

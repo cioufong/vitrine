@@ -348,9 +348,11 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	_, err = f.Write(data)
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), path)
+	if err = errors.Join(err, f.Close()); err != nil { // a full disk: what there is of it must not take the place
+		os.Remove(f.Name())
+		return err
 	}
+	err = os.Rename(f.Name(), path)
 	for i := 0; err != nil && runtime.GOOS == "windows" && i < 20; i++ { // while somebody reads the old one
 		time.Sleep(poll / 10)
 		err = os.Rename(f.Name(), path)

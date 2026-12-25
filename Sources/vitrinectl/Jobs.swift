@@ -142,10 +142,10 @@ enum Jobs {
         return s
     }
 
-    static func formatRead(_ a: VMControl.JobAnswer, now: Date = Date()) -> String {
+    static func formatRead(_ a: VMControl.JobAnswer, after before: String = "", now: Date = Date()) -> String {
         var a = a
         if a.jobs.first?.terminal == true {
-            let (text, left) = TerminalText.plain(a.output)
+            let (text, left) = TerminalText.plain(a.output, after: before)
             a.output = text
             if a.nextOffset < a.size || a.jobs.first?.state == "running" { a.nextOffset = max(a.offset, a.nextOffset - Int64(left)) }
         }
@@ -172,8 +172,8 @@ enum Jobs {
     }
 
     /// Types into a terminal and returns what it wrote from then on, once it has been quiet for a
-    /// moment or `wait` seconds have passed.
-    static func type(_ id: String, _ input: (_ applicationKeys: Bool) throws -> Data, wait: Int, in bundle: VMBundle) throws -> VMControl.JobAnswer {
+    /// moment or `wait` seconds have passed; and what it wrote before.
+    static func type(_ id: String, _ input: (_ applicationKeys: Bool) throws -> Data, wait: Int, in bundle: VMBundle) throws -> (VMControl.JobAnswer, before: String) {
         let before = try ask(.init(action: .read, id: id), in: bundle)
         var modes = TerminalModes()
         modes.feed((before.terminalState ?? "") + before.output)
@@ -188,6 +188,6 @@ enum Jobs {
             all.output += more.output
             if quiet { break }
         }
-        return all
+        return (all, before.output)
     }
 }

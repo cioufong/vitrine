@@ -43,7 +43,7 @@ final class MacTerminalsTests: XCTestCase {
     func end(_ id: String) -> JobInfo? { jobs.handle(JobRequest(id: 2, action: "read", job: id, maxBytes: 1, waitSeconds: 20)).jobs.first }
 
     func testTakesInputAndEndsWithItsCode() throws {
-        start("00000001", "test -t 0 && test -t 1 && echo \"on a terminal, $TERM\"; : </dev/tty && echo controlling; printf 'Password: '; stty -echo; read p; stty echo; echo \"got ${#p}\"; exit 7")
+        start("00000001", "test -t 0 && test -t 1 && echo \"on a terminal, $TERM\"; : </dev/tty && echo controlling; stty -echo; printf 'Password: '; read p; stty echo; echo \"got ${#p}\"; exit 7")
         shows("00000001", "Password: ")
         type("00000001", "hunter2\r")
         let all = shows("00000001", "got 7")

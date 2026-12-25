@@ -1144,7 +1144,7 @@ do {
     case "job":
         let (vm, call) = try Jobs.parse(argv.dropFirst(2))
         let b = try VMLibrary.find(vm)
-        let answer = try call.action == .read ? Jobs.read(call, in: b) : Jobs.ask(call, in: b)
+        var answer = try call.action == .read ? Jobs.read(call, in: b) : Jobs.ask(call, in: b)
         switch call.action {
         case .write: break
         case .start: print(call.id ?? "")
@@ -1154,7 +1154,12 @@ do {
             // The output alone on stdout; what it is on stderr.
             // A terminal's would change this one, and ask it questions.
             let raw = answer.jobs.first?.terminal != true || isatty(STDOUT_FILENO) == 0
-            print(raw ? answer.output : TerminalText.plain(answer.output).text + "\n", terminator: "")
+            if !raw {
+                let (text, left) = TerminalText.plain(answer.output)
+                answer.output = text + "\n"
+                answer.nextOffset = max(answer.offset, answer.nextOffset - Int64(left))
+            }
+            print(answer.output, terminator: "")
             fflush(stdout)
             let state = answer.jobs.first.map { Jobs.state($0) } ?? ""
             FileHandle.standardError.write(Data("[\(state); \(Jobs.position(answer))]\n".utf8))

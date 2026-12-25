@@ -58,7 +58,7 @@ func shows(t *testing.T, id, text string) string {
 
 func TestTerminalTakesInputAndEndsWithItsCode(t *testing.T) {
 	setup(t)
-	open(t, "00000201", `test -t 0 && test -t 1 && echo "on a terminal, $TERM"; printf 'Password: '; stty -echo; read p; stty echo; echo "got ${#p}"; exit 7`)
+	open(t, "00000201", `test -t 0 && test -t 1 && echo "on a terminal, $TERM"; stty -echo; printf 'Password: '; read p; stty echo; echo "got ${#p}"; exit 7`)
 	shows(t, "00000201", "Password: ")
 	enter(t, "00000201", "hunter2\r")
 	j, _ := finish(t, "00000201")

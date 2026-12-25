@@ -551,10 +551,10 @@ enum MCPServer {
             let keys = a.values["keys"] as? [String] ?? []
             guard !typed.isEmpty || !keys.isEmpty else { throw VitrineError.invalidConfig("nothing to type: give text or keys") }
             let wait = a.values["wait"] == nil ? 5 : min(max(0, try a.int("wait")), 30)
-            let answer = try Jobs.type(id, { application in
+            let (answer, before) = try Jobs.type(id, { application in
                 try keys.reduce(Data(typed.utf8)) { try $0 + TerminalKeys.bytes($1, applicationKeys: application) }
             }, wait: wait, in: try a.vm())
-            return [text(Jobs.formatRead(answer))]
+            return [text(Jobs.formatRead(answer, after: before))]
         },
         Tool(name: "stop_job", title: "Stop a job",
              description: "Stops a job's command and what it started (except what moved to a session of its own, such as a daemon): asks them to end, and kills what is left after five seconds.",
