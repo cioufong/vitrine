@@ -49,7 +49,7 @@ final class Jobs {
 
     struct Failure: Error { var why: String }
 
-    private enum File {
+    enum File {
         static let job = "job.json", end = "end.json", output = "output"
         /// Held by the supervisor while it lives.
         static let lock = "lock"
@@ -57,9 +57,11 @@ final class Jobs {
         static let stop = "stop", cut = "cut"
         /// Only takes up space until the end is written.
         static let reserve = "reserve"
+        /// A terminal's: what is typed (a pipe), its size, and its output in parts named after their first byte.
+        static let input = "input", size = "size", part = "output."
     }
 
-    private struct Record: Codable { var command: String; var started: Int64 }
+    struct Record: Codable { var command: String; var started: Int64; var terminal: Bool? }
     private struct End: Codable { var ended: Int64; var exitCode: Int?; var reason: String? }
 
     // MARK: Requests
@@ -80,10 +82,11 @@ final class Jobs {
         let id = req.job ?? ""
         guard Self.isID(id) else { throw Failure(why: "\"\(id)\" is not a job ID") }
         let job = folder.appendingPathComponent(id)
-        if req.action == JobRequest.start { try start(job, req.command ?? "") }
+        if req.action == JobRequest.start { try start(job, req) }
         guard var info = Self.inspect(job) else { throw Failure(why: "no job \(id)") }
         switch req.action {
         case JobRequest.start: break
+        case JobRequest.write: try Self.type(job, info, req, wait)
         case JobRequest.stop:
             if info.state == JobInfo.running {
                 try Data().write(to: job.appendingPathComponent(File.stop))
@@ -92,8 +95,13 @@ final class Jobs {
             }
         case JobRequest.read:
             // The state first: once it says ended, the output is complete.
-            info = waitForEnd(job, info, seconds: TimeInterval(min(max(req.waitSeconds, 0), Self.maxWaitSeconds)), wait)
-            try readOutput(job, req, &result)
+            let seconds = TimeInterval(min(max(req.waitSeconds, 0), Self.maxWaitSeconds))
+            if req.waitForOutput == true, let offset = req.offset {
+                info = Self.waitForOutput(job, info, past: offset, seconds: seconds, wait)
+            } else {
+                info = waitForEnd(job, info, seconds: seconds, wait)
+            }
+            if info.terminal == true { try Self.readTerminal(job, req, &result) } else { try readOutput(job, req, &result) }
         default: throw Failure(why: "unknown job action \"\(req.action)\"")
         }
         result.jobs = [info]
@@ -115,8 +123,11 @@ final class Jobs {
     }
 
     /// Makes the job's folder and its supervisor, and returns once that runs.
-    private func start(_ job: URL, _ command: String) throws {
-        guard !command.isEmpty else { throw Failure(why: "no command") }
+    private func start(_ job: URL, _ req: JobRequest) throws {
+        let command = req.command ?? "", terminal = req.terminal == true
+        guard !command.isEmpty || terminal else { throw Failure(why: "no command") }
+        let size = WindowSize(cols: req.cols ?? 0, rows: req.rows ?? 0, set: 0)
+        guard !terminal || size.isValid else { throw Self.badSize }
         starting.lock(); defer { starting.unlock() }
         let fm = FileManager.default, mode: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: mode)
@@ -125,7 +136,8 @@ final class Jobs {
         guard !fm.fileExists(atPath: job.path) else { throw Failure(why: "job \(job.lastPathComponent) exists already") }
         try fm.createDirectory(at: job, withIntermediateDirectories: false, attributes: mode)
         do {
-            try Self.write(Record(command: command, started: Int64(Date().timeIntervalSince1970)), job, File.job)
+            if terminal { try Self.write(size, job, File.size) }
+            try Self.write(Record(command: command, started: Int64(Date().timeIntervalSince1970), terminal: terminal ? true : nil), job, File.job)
             try spawnSupervisor(job)
         } catch {
             try? fm.removeItem(at: job)
@@ -160,7 +172,8 @@ final class Jobs {
 
     static func inspect(_ job: URL) -> JobInfo? {
         guard let record: Record = read(job, File.job) else { return nil }
-        var info = JobInfo(job: job.lastPathComponent, command: shorten(record.command), state: JobInfo.running, started: record.started)
+        var info = JobInfo(job: job.lastPathComponent, command: shorten(record.command), state: JobInfo.running, started: record.started,
+                           terminal: record.terminal)
         var end: End? = read(job, File.end)
         if end == nil {
             // In this order: the lock can appear between the two.
@@ -190,7 +203,7 @@ final class Jobs {
         return flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK
     }
 
-    private static func exists(_ job: URL, _ name: String) -> Bool {
+    static func exists(_ job: URL, _ name: String) -> Bool {
         FileManager.default.fileExists(atPath: job.appendingPathComponent(name).path)
     }
 
@@ -216,7 +229,11 @@ final class Jobs {
             if info.state == JobInfo.running { running += 1; continue }
             var at = Date(timeIntervalSince1970: TimeInterval(info.ended ?? info.started))
             // Interrupted: about when it last wrote something.
-            if info.ended == nil, let written = modified(job.appendingPathComponent(File.output)) { at = max(at, written) }
+            if info.ended == nil {
+                for file in [job.appendingPathComponent(File.output)] + Self.parts(job).map(\.url) {
+                    if let written = modified(file) { at = max(at, written) }
+                }
+            }
             ended.append((job, at))
         }
         for (i, job) in ended.sorted(by: { $0.at > $1.at }).enumerated()
@@ -246,10 +263,10 @@ final class Jobs {
         return String(decoding: bytes[..<cut], as: UTF8.self) + "…"
     }
 
-    private static func read<T: Decodable>(_ job: URL, _ name: String) -> T? {
+    static func read<T: Decodable>(_ job: URL, _ name: String) -> T? {
         (try? Data(contentsOf: job.appendingPathComponent(name))).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
-    private static func write<T: Encodable>(_ value: T, _ job: URL, _ name: String) throws {
+    static func write<T: Encodable>(_ value: T, _ job: URL, _ name: String) throws {
         try JSONEncoder().encode(value).write(to: job.appendingPathComponent(name), options: .atomic)
     }
 
@@ -315,23 +332,26 @@ final class Jobs {
         func failed(_ why: String) -> End { End(ended: 0, exitCode: nil, reason: why) }
         guard let record: Record = read(job, File.job) else { return failed("could not start the command: \(File.job) is unreadable") }
         guard !exists(job, File.stop) else { return failed("stopped before it started") }
-        let output = open(job.appendingPathComponent(File.output).path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
-        guard output >= 0 else { return failed("could not start the command: \(String(cString: strerror(errno)))") }
-        var pipes: [Int32] = [0, 0] // one for both streams, so the order stays
-        guard pipe(&pipes) == 0 else { return failed("could not start the command: pipe failed") }
-        var pid: pid_t = 0
-        let rc = MacRemoteOps.spawn([MacRemoteOps.shell, "-c", record.command], stdout: pipes[1], stderr: pipes[1],
-                                    flags: POSIX_SPAWN_SETPGROUP, pid: &pid)
-        close(pipes[1])
-        guard rc == 0 else { return failed("could not start the command: \(String(cString: strerror(rc)))") }
-
-        let input = pipes[0], read = DispatchSemaphore(value: 0)
-        let copying = OutputCopy(to: output, limit: maxOutput) { try? Data().write(to: job.appendingPathComponent(File.cut)) }
+        let command: Running, append: (ArraySlice<UInt8>) -> Void, finish: () -> Void
+        do {
+            if record.terminal == true {
+                let parts = try PartWriter(job)
+                command = try startTerminal(record, job)
+                (append, finish) = (parts.append, parts.finish)
+            } else {
+                let output = open(job.appendingPathComponent(File.output).path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
+                guard output >= 0 else { throw Failure(why: String(cString: strerror(errno))) }
+                let copying = OutputCopy(to: output, limit: maxOutput) { try? Data().write(to: job.appendingPathComponent(File.cut)) }
+                command = try startPiped(record)
+                (append, finish) = (copying.append, copying.finish)
+            }
+        } catch { return failed("could not start the command: \((error as? Failure)?.why ?? error.localizedDescription)") }
+        let pid = command.pid, input = command.output, read = DispatchSemaphore(value: 0)
         Thread.detachNewThread {
             var buffer = [UInt8](repeating: 0, count: 64 << 10)
             while true {
                 let n = Darwin.read(input, &buffer, buffer.count)
-                if n > 0 { copying.append(buffer[..<n]) } else if n == 0 || errno != EINTR { break }
+                if n > 0 { append(buffer[..<n]) } else if n == 0 || errno != EINTR { break }
             }
             read.signal()
         }
@@ -339,22 +359,22 @@ final class Jobs {
         // What the command left in the background may keep the pipe open.
         func drain() {
             _ = read.wait(timeout: .now() + MacRemoteOps.pipeGrace)
-            copying.finish()
+            finish()
         }
         var status: Int32 = 0
         while waitpid(pid, &status, WNOHANG) != pid {
             let why = exists(job, File.stop) ? "stopped" : told.toStop ? "stopped with its supervisor, as when the guest shuts down" : nil
             guard let why else { usleep(poll / 2); continue }
-            // All of the group has the time to end, not only the shell, which often goes first.
-            kill(-pid, SIGTERM)
+            // All that it started has the time to end, not only the shell, which often goes first.
+            command.askToEnd()
             let deadline = Date().addingTimeInterval(stopGrace)
             var shellGone = false
             while Date() < deadline {
                 if !shellGone { shellGone = waitpid(pid, &status, WNOHANG) == pid }
-                if shellGone, kill(-pid, 0) != 0, errno == ESRCH { break }
+                if shellGone, !command.isAlive() { break }
                 usleep(poll / 5)
             }
-            kill(-pid, SIGKILL)
+            command.kill()
             if !shellGone { while waitpid(pid, &status, 0) == -1 && errno == EINTR {} }
             drain()
             return failed(why)
@@ -362,6 +382,31 @@ final class Jobs {
         drain()
         let signal = status & 0x7f
         return signal == 0 ? End(ended: 0, exitCode: Int((status >> 8) & 0xff), reason: nil) : failed("the command was killed by signal \(signal)")
+    }
+
+    /// A job's running command, with all that it started.
+    struct Running {
+        var pid: pid_t
+        /// Where its output is read.
+        var output: Int32
+        var askToEnd: () -> Void
+        var kill: () -> Void
+        /// Something that it started still runs.
+        var isAlive: () -> Bool
+    }
+
+    /// A process group whose output is a pipe.
+    private static func startPiped(_ record: Record) throws -> Running {
+        var pipes: [Int32] = [0, 0] // one for both streams, so the order stays
+        guard pipe(&pipes) == 0 else { throw Failure(why: "pipe failed") }
+        var pid: pid_t = 0
+        let rc = MacRemoteOps.spawn([MacRemoteOps.shell, "-c", record.command], stdout: pipes[1], stderr: pipes[1],
+                                    flags: POSIX_SPAWN_SETPGROUP, pid: &pid)
+        close(pipes[1])
+        guard rc == 0 else { throw Failure(why: String(cString: strerror(rc))) }
+        let group = -pid
+        return Running(pid: pid, output: pipes[0], askToEnd: { Darwin.kill(group, SIGTERM) }, kill: { Darwin.kill(group, SIGKILL) },
+                       isAlive: { !(Darwin.kill(group, 0) != 0 && errno == ESRCH) })
     }
 
     /// Keeps the first `limit` bytes and drops the rest, so the command never blocks on its output.

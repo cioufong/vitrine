@@ -172,20 +172,30 @@ const (
 	JobRead  = "read"
 	JobStop  = "stop"
 	JobList  = "list"
+	JobWrite = "write" // to a terminal
 )
 
 // JobRequest starts, reads, stops or lists jobs, answered with JobResult. Job
 // is the job's ID, chosen by the host. For JobRead: Offset is where to read
 // from (nil: the end of the output) and WaitSeconds how long to wait for the
-// job to end.
+// job to end, or with WaitForOutput until there is more than Offset.
+//
+// Terminal (JobStart) gives the command a terminal of Cols by Rows; without a
+// Command it is the user's shell. JobWrite types Input there, and sets the
+// size if there is one. Agents with the capability "terminals" know these.
 type JobRequest struct {
-	Action      string `json:"action"`
-	Command     string `json:"command,omitempty"`
-	ID          uint32 `json:"id"`
-	Job         string `json:"job,omitempty"`
-	MaxBytes    int    `json:"maxBytes"`
-	Offset      *int64 `json:"offset,omitempty"`
-	WaitSeconds int    `json:"waitSeconds"`
+	Action        string `json:"action"`
+	Cols          int    `json:"cols,omitempty"`
+	Command       string `json:"command,omitempty"`
+	ID            uint32 `json:"id"`
+	Input         []byte `json:"input,omitempty"`
+	Job           string `json:"job,omitempty"`
+	MaxBytes      int    `json:"maxBytes"`
+	Offset        *int64 `json:"offset,omitempty"`
+	Rows          int    `json:"rows,omitempty"`
+	Terminal      bool   `json:"terminal,omitempty"`
+	WaitForOutput bool   `json:"waitForOutput,omitempty"`
+	WaitSeconds   int    `json:"waitSeconds"`
 }
 
 // Job states. JobInterrupted: it is gone without having ended by itself, as
@@ -206,11 +216,13 @@ type JobInfo struct {
 	Reason   *string `json:"reason,omitempty"`
 	Started  int64   `json:"started"`
 	State    string  `json:"state"`
+	Terminal bool    `json:"terminal,omitempty"`
 }
 
 // JobResult answers a JobRequest. Output is what JobRead found from Offset
 // on; OutputSize is all there is so far, OutputTruncated that the job wrote
-// more than is kept.
+// more than is kept. TerminalState is the escape sequences for the modes a
+// terminal was in at Offset, for a JobRead without an offset.
 type JobResult struct {
 	Error           *string   `json:"error,omitempty"`
 	ID              uint32    `json:"id"`
@@ -219,6 +231,7 @@ type JobResult struct {
 	Output          []byte    `json:"output"`
 	OutputSize      int64     `json:"outputSize"`
 	OutputTruncated bool      `json:"outputTruncated"`
+	TerminalState   []byte    `json:"terminalState,omitempty"`
 }
 
 // Message is any protocol message.

@@ -1,5 +1,3 @@
-//go:build !windows
-
 package jobs
 
 import (
@@ -14,15 +12,11 @@ import (
 	"regexp"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 )
-
-// Supported says that this guest can run jobs.
-const Supported = true
 
 // Files in a job's folder.
 const (
@@ -34,6 +28,10 @@ const (
 	cutFile    = "cut"  // its presence says that output was dropped
 	// reserveFile only takes up space until the end is written.
 	reserveFile = "reserve"
+	// A terminal's: what is typed (a pipe), its size, and its output in parts named after their first byte.
+	inputFile  = "input"
+	sizeFile   = "size"
+	partPrefix = "output."
 )
 
 const (
@@ -47,8 +45,9 @@ const (
 )
 
 type jobRecord struct {
-	Command string `json:"command"`
-	Started int64  `json:"started"`
+	Command  string `json:"command"`
+	Started  int64  `json:"started"`
+	Terminal bool   `json:"terminal,omitempty"`
 }
 
 type endRecord struct {
@@ -64,18 +63,6 @@ var (
 	// spawn starts the supervisor for a folder (a variable for tests).
 	spawn = spawnSupervisor
 )
-
-// root is the folder that has a folder per job.
-func root() (string, error) {
-	if d := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(d) {
-		return filepath.Join(d, "vitrine", "jobs"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".local", "state", "vitrine", "jobs"), nil
-}
 
 // Handle answers one request. Cancelling ctx ends a wait early; it never
 // touches the job.
@@ -102,7 +89,7 @@ func handle(ctx context.Context, req protocol.JobRequest, res *protocol.JobResul
 	}
 	folder := filepath.Join(dir, req.Job)
 	if req.Action == protocol.JobStart {
-		if err := start(dir, folder, req.Command); err != nil {
+		if err := start(dir, folder, req); err != nil {
 			return err
 		}
 	}
@@ -112,6 +99,10 @@ func handle(ctx context.Context, req protocol.JobRequest, res *protocol.JobResul
 	}
 	switch req.Action {
 	case protocol.JobStart:
+	case protocol.JobWrite:
+		if err := write(ctx, folder, info, req); err != nil {
+			return err
+		}
 	case protocol.JobStop:
 		if info.State == protocol.JobRunning {
 			if err := os.WriteFile(filepath.Join(folder, stopFile), nil, 0o600); err != nil {
@@ -125,8 +116,16 @@ func handle(ctx context.Context, req protocol.JobRequest, res *protocol.JobResul
 	case protocol.JobRead:
 		wait := time.Duration(max(0, min(req.WaitSeconds, MaxWaitSeconds))) * time.Second
 		// The state first: once it says ended, the output is complete.
-		info = waitForEnd(ctx, folder, info, wait)
-		if err := readOutput(folder, req, res); err != nil {
+		if req.WaitForOutput && req.Offset != nil {
+			info = waitForOutput(ctx, folder, info, *req.Offset, wait)
+		} else {
+			info = waitForEnd(ctx, folder, info, wait)
+		}
+		read := readOutput
+		if info.Terminal {
+			read = readTerminal
+		}
+		if err := read(folder, req, res); err != nil {
 			return err
 		}
 	default:
@@ -148,9 +147,12 @@ func waitForEnd(ctx context.Context, folder string, info protocol.JobInfo, wait 
 }
 
 // start makes the job's folder and its supervisor, and returns once that runs.
-func start(dir, folder, command string) error {
-	if command == "" {
+func start(dir, folder string, req protocol.JobRequest) error {
+	if req.Command == "" && !req.Terminal {
 		return errors.New("no command")
+	}
+	if req.Terminal && !(windowSize{Cols: req.Cols, Rows: req.Rows}).ok() {
+		return errBadSize
 	}
 	starting.Lock()
 	defer starting.Unlock()
@@ -166,7 +168,13 @@ func start(dir, folder, command string) error {
 		}
 		return err
 	}
-	err := writeJSON(filepath.Join(folder, jobFile), jobRecord{Command: command, Started: time.Now().Unix()})
+	var err error
+	if req.Terminal {
+		err = writeJSON(filepath.Join(folder, sizeFile), windowSize{Cols: req.Cols, Rows: req.Rows})
+	}
+	if err == nil {
+		err = writeJSON(filepath.Join(folder, jobFile), jobRecord{Command: req.Command, Started: time.Now().Unix(), Terminal: req.Terminal})
+	}
 	if err == nil {
 		err = spawn(folder)
 	}
@@ -190,7 +198,7 @@ func inspect(folder string) (protocol.JobInfo, bool) {
 	if readJSON(filepath.Join(folder, jobFile), &job) != nil {
 		return protocol.JobInfo{}, false
 	}
-	info := protocol.JobInfo{Job: filepath.Base(folder), Command: shorten(job.Command), Started: job.Started, State: protocol.JobRunning}
+	info := protocol.JobInfo{Job: filepath.Base(folder), Command: shorten(job.Command), Started: job.Started, State: protocol.JobRunning, Terminal: job.Terminal}
 	var end endRecord
 	ended := func() bool { return readJSON(filepath.Join(folder, endFile), &end) == nil }
 	// The end is written before the lock goes, so a free lock without an end, looked for again, means it is gone.
@@ -214,16 +222,6 @@ func inspect(folder string) (protocol.JobInfo, bool) {
 func comingUp(folder string, job jobRecord) bool {
 	age := time.Since(time.Unix(job.Started, 0))
 	return !exists(folder, lockFile) && age >= -comingUpFor && age < comingUpFor
-}
-
-// locked says whether a supervisor holds the folder's lock.
-func locked(folder string) bool {
-	f, err := os.Open(filepath.Join(folder, lockFile))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
 }
 
 func exists(folder, name string) bool {
@@ -273,8 +271,14 @@ func prune(dir string, now time.Time) int {
 			ended = append(ended, past{folder, time.Unix(*job.Ended, 0)})
 		default: // interrupted: about when it last wrote something
 			at := time.Unix(job.Started, 0)
-			if st, err := os.Stat(filepath.Join(folder, outputFile)); err == nil && st.ModTime().After(at) {
-				at = st.ModTime()
+			written := []string{filepath.Join(folder, outputFile)}
+			for _, p := range parts(folder) {
+				written = append(written, p.path)
+			}
+			for _, path := range written {
+				if st, err := os.Stat(path); err == nil && st.ModTime().After(at) {
+					at = st.ModTime()
+				}
 			}
 			ended = append(ended, past{folder, at})
 		}

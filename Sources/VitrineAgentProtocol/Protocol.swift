@@ -668,9 +668,14 @@ public struct RemoteCancel: Codable, Equatable, Sendable {
 
 /// host → guest: start, read, stop or list jobs, answered with `jobResult`. `job` is the job's ID,
 /// chosen by the host. For `read`: `offset` is where to read from (nil: the end of the output) and
-/// `waitSeconds` how long to wait for the job to end.
+/// `waitSeconds` how long to wait for the job to end, or with `waitForOutput` until there is more
+/// than `offset`.
+///
+/// `terminal` (`start`) gives the command a terminal of `cols` by `rows`; without a `command` it is
+/// the user's shell. `write` types `input` there, and sets the size if there is one. Agents with the
+/// capability "terminals" know these.
 public struct JobRequest: Codable, Equatable, Sendable {
-    public static let start = "start", read = "read", stop = "stop", list = "list"
+    public static let start = "start", read = "read", stop = "stop", list = "list", write = "write"
     public var id: UInt32
     public var action: String
     public var job: String?
@@ -678,10 +683,17 @@ public struct JobRequest: Codable, Equatable, Sendable {
     public var offset: Int64?
     public var maxBytes: Int
     public var waitSeconds: Int
+    public var terminal: Bool?
+    public var cols: Int?
+    public var rows: Int?
+    public var input: Data?
+    public var waitForOutput: Bool?
     public init(id: UInt32, action: String, job: String? = nil, command: String? = nil, offset: Int64? = nil,
-                maxBytes: Int = 0, waitSeconds: Int = 0) {
+                maxBytes: Int = 0, waitSeconds: Int = 0, terminal: Bool? = nil, cols: Int? = nil, rows: Int? = nil,
+                input: Data? = nil, waitForOutput: Bool? = nil) {
         self.id = id; self.action = action; self.job = job; self.command = command; self.offset = offset
         self.maxBytes = maxBytes; self.waitSeconds = waitSeconds
+        self.terminal = terminal; self.cols = cols; self.rows = rows; self.input = input; self.waitForOutput = waitForOutput
     }
 }
 
@@ -697,15 +709,18 @@ public struct JobInfo: Codable, Equatable, Sendable {
     public var ended: Int64?
     public var exitCode: Int?
     public var reason: String?
+    public var terminal: Bool?
     public init(job: String, command: String, state: String, started: Int64, ended: Int64? = nil, exitCode: Int? = nil,
-                reason: String? = nil) {
+                reason: String? = nil, terminal: Bool? = nil) {
         self.job = job; self.command = command; self.state = state; self.started = started; self.ended = ended
-        self.exitCode = exitCode; self.reason = reason
+        self.exitCode = exitCode; self.reason = reason; self.terminal = terminal
     }
 }
 
 /// guest → host: the answer to a `jobRequest`. `output` is what `read` found from `offset` on,
 /// `outputSize` all there is so far, `outputTruncated` that the job wrote more than is kept.
+/// `terminalState` is the escape sequences for the modes a terminal was in at `offset`, for a `read`
+/// without an offset.
 public struct JobResult: Codable, Equatable, Sendable {
     public var id: UInt32
     public var error: String?
@@ -714,8 +729,10 @@ public struct JobResult: Codable, Equatable, Sendable {
     public var output: Data
     public var outputSize: Int64
     public var outputTruncated: Bool
+    public var terminalState: Data?
     public init(id: UInt32, error: String? = nil, jobs: [JobInfo] = [], offset: Int64 = 0, output: Data = Data(),
-                outputSize: Int64 = 0, outputTruncated: Bool = false) {
+                outputSize: Int64 = 0, outputTruncated: Bool = false, terminalState: Data? = nil) {
+        self.terminalState = terminalState
         self.id = id; self.error = error; self.jobs = jobs; self.offset = offset; self.output = output
         self.outputSize = outputSize; self.outputTruncated = outputTruncated
     }

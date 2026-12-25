@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cioufong/vitrine/guest/linux-agent/jobs"
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 )
 
@@ -309,9 +308,7 @@ func (a *Agent) capabilities() []string {
 	}
 	if a.RemoteOps {
 		caps = append(caps, remoteCapabilities...)
-		if jobs.Supported {
-			caps = append(caps, "jobs")
-		}
+		caps = append(caps, "jobs", "terminals")
 	}
 	return caps
 }

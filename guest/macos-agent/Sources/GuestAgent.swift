@@ -100,7 +100,7 @@ final class GuestAgent {
         if CameraSink.isBundled { caps.append("camera") }
         if listener.isVsock {
             remote = MacRemoteOps(send: { [weak ch] in ch?.send($0) })
-            caps += ["exec", "fileCopy", "jobs"]
+            caps += ["exec", "fileCopy", "jobs", "terminals"]
             if FullDiskAccess.isGranted { caps.append("fullDisk") }
         }
         let v = ProcessInfo.processInfo.operatingSystemVersion
