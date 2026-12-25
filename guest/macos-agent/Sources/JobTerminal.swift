@@ -216,6 +216,56 @@ extension Jobs {
 
     // MARK: Supervisor
 
+    /// The supervisor's end of a terminal. It can be hung up while others read and write it, which is
+    /// all that ends a program of another user (sudo): no signal of ours reaches that.
+    final class Master: @unchecked Sendable {
+        private let lock = NSLock() // the descriptor, against its end
+        private let fd: Int32
+        private var closed = false
+
+        init(_ fd: Int32) {
+            self.fd = fd
+            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        }
+
+        /// Calls `f` with the descriptor, unless it is closed.
+        func with(_ f: (Int32) -> Int32) -> Int32 { Int32(locked { Int(f($0)) }) }
+
+        private func locked(_ f: (Int32) -> Int) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            guard !closed else { errno = EBADF; return -1 }
+            return f(fd)
+        }
+        /// Calls `f` until it doesn't have to wait. The wait is short, to see a hangup.
+        private func retry(_ events: Int32, _ f: (Int32) -> Int) -> Int {
+            while true {
+                var why: Int32 = 0
+                let n = locked { let n = f($0); why = errno; return n }
+                if n >= 0 { return n }
+                guard why == EAGAIN || why == EINTR else { return -1 }
+                lock.lock(); let gone = closed; lock.unlock()
+                if gone { return -1 }
+                var p = pollfd(fd: fd, events: Int16(events), revents: 0)
+                _ = Darwin.poll(&p, 1, 100)
+            }
+        }
+        func read(_ buffer: inout [UInt8]) -> Int { max(0, retry(POLLIN) { Darwin.read($0, &buffer, buffer.count) }) }
+
+        func write(_ bytes: ArraySlice<UInt8>) -> Bool {
+            var left = bytes
+            while !left.isEmpty {
+                let n = retry(POLLOUT) { fd in left.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } }
+                guard n >= 0 else { return false }
+                left = left.dropFirst(n)
+            }
+            return true
+        }
+        func hangUp() {
+            lock.lock(); defer { lock.unlock() }
+            if !closed { closed = true; close(fd) }
+        }
+    }
+
     /// The command with a pseudo-terminal, in a session of its own.
     static func startTerminal(_ record: Record, _ job: URL) throws -> Running {
         func failed(_ what: String) -> Failure { Failure(why: "\(what): \(String(cString: strerror(errno)))") }
@@ -224,8 +274,9 @@ extension Jobs {
         // For writing too, so that it doesn't end when whoever types goes away.
         let keys = open(input, O_RDWR | O_CLOEXEC)
         guard keys >= 0 else { throw failed("no pipe for input") }
-        let master = posix_openpt(O_RDWR | O_NOCTTY)
-        guard master >= 0, grantpt(master) == 0, unlockpt(master) == 0, let name = ptsname(master) else { throw failed("no terminal") }
+        let fd = posix_openpt(O_RDWR | O_NOCTTY)
+        guard fd >= 0, grantpt(fd) == 0, unlockpt(fd) == 0, let name = ptsname(fd) else { throw failed("no terminal") }
+        let master = Master(fd)
         let device = String(cString: name)
         // Held until the command has it: a size needs an open terminal.
         let slave = open(device, O_RDWR | O_NOCTTY | O_CLOEXEC)
@@ -233,7 +284,7 @@ extension Jobs {
         defer { close(slave) }
         func resize(_ cols: Int, _ rows: Int) {
             var size = winsize(ws_row: UInt16(rows), ws_col: UInt16(cols), ws_xpixel: 0, ws_ypixel: 0)
-            _ = ioctl(master, TIOCSWINSZ, &size)
+            _ = master.with { ioctl($0, TIOCSWINSZ, &size) }
         }
         let first: WindowSize? = read(job, File.size)
         if let first, first.isValid { resize(first.cols, first.rows) }
@@ -256,11 +307,7 @@ extension Jobs {
                 let n = Darwin.read(keys, &buffer, buffer.count)
                 if n < 0, errno == EINTR { continue }
                 guard n > 0 else { return }
-                var done = 0
-                while done < n {
-                    let w = buffer.withUnsafeBytes { Darwin.write(master, $0.baseAddress! + done, n - done) }
-                    if w > 0 { done += w } else if errno != EINTR { return }
-                }
+                guard master.write(buffer[..<n]) else { return }
             }
         }
         Thread.detachNewThread { // the size, whenever it is set
@@ -279,11 +326,11 @@ extension Jobs {
         }
         let leader = pid
         func signal(_ s: Int32) { for p in session(leader) { Darwin.kill(p, s) } }
-        return Running(pid: pid, output: master, askToEnd: {
+        return Running(pid: pid, read: { master.read(&$0) }, askToEnd: {
             // What closing a terminal's window does. A shell has a process group for each of its jobs.
             signal(SIGHUP)
             signal(SIGCONT) // one that is stopped (Ctrl-Z) hears nothing
-        }, kill: { signal(SIGKILL) }, isAlive: { !session(leader).isEmpty })
+        }, kill: { signal(SIGKILL); master.hangUp() }, isAlive: { !session(leader).isEmpty })
     }
 
     /// The processes of the session that `leader` began.

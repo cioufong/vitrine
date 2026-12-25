@@ -343,13 +343,20 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".new", data, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), "new-*") // two may write at once
+	if err != nil {
 		return err
 	}
-	err = os.Rename(path+".new", path)
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), path)
+	}
 	for i := 0; err != nil && runtime.GOOS == "windows" && i < 20; i++ { // while somebody reads the old one
 		time.Sleep(poll / 10)
-		err = os.Rename(path+".new", path)
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
 	}
 	return err
 }

@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -89,6 +91,53 @@ func TestNoOutputIsStillOutput(t *testing.T) {
 		if data, _ := json.Marshal(r); r.Output == nil || bytes.Contains(data, []byte("null")) {
 			t.Errorf("%s", data)
 		}
+	}
+}
+
+// Nothing of ours reaches a program that runs as another user (sudo), but a hangup does.
+func TestHangupEndsReadsAndWrites(t *testing.T) {
+	master, slave, err := openPTY()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slave.Close()
+	ended := make(chan error, 2)
+	go func() { _, err := io.Copy(io.Discard, master); ended <- err }()
+	go func() { // nobody reads it
+		for {
+			if _, err := master.Write(bytes.Repeat([]byte("x"), 4096)); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	time.Sleep(200 * time.Millisecond)
+	master.Close()
+	for range 2 {
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Fatal("still waiting after the hangup")
+		}
+	}
+}
+
+func TestSizesAtTheSameTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), sizeFile)
+	var all sync.WaitGroup
+	for i := range 8 {
+		all.Go(func() {
+			for range 50 {
+				if err := writeJSON(path, windowSize{Cols: 80 + i, Rows: 24}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	all.Wait()
+	var size windowSize
+	if err := readJSON(path, &size); err != nil || !size.ok() {
+		t.Error(err, size)
 	}
 }
 

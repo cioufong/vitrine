@@ -60,6 +60,17 @@ func (t *tree) wait() endRecord {
 
 func (t *tree) kill() { windows.TerminateJobObject(t.job, 1) }
 
+// limit sets what holds for a job object.
+func limit(job windows.Handle, flags uint32) error {
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	info.BasicLimitInformation.LimitFlags = flags
+	_, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return err
+}
+
+// release lets go on what the command left in the background.
+func (t *tree) release() { limit(t.job, 0) }
+
 func (t *tree) alive() bool {
 	// JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
 	var info struct {
@@ -71,9 +82,10 @@ func (t *tree) alive() bool {
 	return err == nil && info.ActiveProcesses > 0
 }
 
-// launch starts a command line in the user's home, in a new job object. More
+// launch starts program with a command line in the user's home, in a new job
+// object that ends with the supervisor. More
 // attributes and the standard handles are set by prepare.
-func launch(line string, flags uint32, prepare func(*windows.StartupInfoEx, *windows.ProcThreadAttributeListContainer) error) (*tree, error) {
+func launch(program, line string, flags uint32, prepare func(*windows.StartupInfoEx, *windows.ProcThreadAttributeListContainer) error) (*tree, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
@@ -81,6 +93,13 @@ func launch(line string, flags uint32, prepare func(*windows.StartupInfoEx, *win
 	fail := func(err error) (*tree, error) {
 		windows.CloseHandle(job)
 		return nil, err
+	}
+	if err := limit(job, windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE); err != nil {
+		return fail(err)
+	}
+	app, err := windows.UTF16PtrFromString(program)
+	if err != nil {
+		return fail(err)
 	}
 	attributes, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
@@ -104,7 +123,7 @@ func launch(line string, flags uint32, prepare func(*windows.StartupInfoEx, *win
 		dir, _ = windows.UTF16PtrFromString(home)
 	}
 	var pi windows.ProcessInformation
-	err = windows.CreateProcess(nil, command, nil, nil, si.Flags&windows.STARTF_USESTDHANDLES != 0 && si.StdOutput != 0,
+	err = windows.CreateProcess(app, command, nil, nil, si.Flags&windows.STARTF_USESTDHANDLES != 0 && si.StdOutput != 0,
 		flags|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, nil, dir, &si.StartupInfo, &pi)
 	if err != nil {
 		return fail(err)
@@ -140,7 +159,7 @@ func startCommand(job jobRecord, folder string) (command, error) {
 	defer null.Close()
 	handles := []windows.Handle{windows.Handle(null.Fd()), windows.Handle(w.Fd())}
 	// It gets a console that isn't shown, where askToEnd can press Ctrl-C.
-	t, err := launch(remote.CommandLine(job.Command), windows.CREATE_NEW_CONSOLE,
+	t, err := launch(system("cmd.exe"), remote.CommandLine(job.Command), windows.CREATE_NEW_CONSOLE,
 		func(si *windows.StartupInfoEx, attributes *windows.ProcThreadAttributeListContainer) error {
 			for _, h := range handles {
 				if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
@@ -167,9 +186,9 @@ type piped struct {
 }
 
 func (p *piped) copyOutput(w io.Writer) {
-	t := &textWriter{w: w}
+	t := &textWriter{page: systemPage, w: w}
 	io.Copy(t, p.r)
-	t.flush()
+	t.finish()
 }
 
 // askToEnd presses Ctrl-C in the command's console. (Ctrl-Break would only make
@@ -184,55 +203,21 @@ func (p *piped) askToEnd() {
 	}
 }
 
-func (p *piped) close() {}
+func (p *piped) close() { p.release() }
 
-// textWriter converts what isn't UTF-8 from the system's code page, by lines. A
-// line without an end, such as a prompt, waits a moment for the rest.
-type textWriter struct {
-	mu      sync.Mutex
-	w       io.Writer
-	pending []byte
-	timer   *time.Timer
-}
+var procIsLeadByte = kernel32.NewProc("IsDBCSLeadByteEx")
 
-const (
-	lineWait = 300 * time.Millisecond
-	maxLine  = 64 << 10
-)
-
-func (t *textWriter) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.timer != nil {
-		t.timer.Stop()
-	}
-	t.pending = append(t.pending, p...)
-	whole := 0
-	for i, c := range t.pending {
-		if c == '\n' {
-			whole = i + 1
+// systemPage is the code page that Windows' own commands write in.
+var systemPage = codePage{
+	decode: remote.FromCodePage,
+	lead: func(b byte) bool {
+		const oem = 1 // CP_OEMCP
+		if b < 0x80 {
+			return false
 		}
-	}
-	if len(t.pending)-whole > maxLine {
-		whole = len(t.pending)
-	}
-	if whole > 0 {
-		t.w.Write(remote.Text(t.pending[:whole]))
-		t.pending = append([]byte(nil), t.pending[whole:]...)
-	}
-	if len(t.pending) > 0 {
-		t.timer = time.AfterFunc(lineWait, t.flush)
-	}
-	return len(p), nil
-}
-
-func (t *textWriter) flush() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if len(t.pending) > 0 {
-		t.w.Write(remote.Text(t.pending))
-		t.pending = nil
-	}
+		is, _, _ := procIsLeadByte.Call(oem, uintptr(b))
+		return is != 0
+	},
 }
 
 // terminal is a command with a pseudo-console.
@@ -269,11 +254,12 @@ func startTerminal(job jobRecord, folder string) (command, error) {
 	if err := windows.CreatePseudoConsole(coord(size.Cols, size.Rows), windows.Handle(inR.Fd()), windows.Handle(outW.Fd()), 0, &t.console); err != nil {
 		return nil, err
 	}
-	line := remote.CommandLine(job.Command)
+	program, line := system("cmd.exe"), remote.CommandLine(job.Command)
 	if job.Command == "" {
-		line = `"` + system(`WindowsPowerShell\v1.0\powershell.exe`) + `" -NoLogo`
+		program = system(`WindowsPowerShell\v1.0\powershell.exe`)
+		line = `"` + program + `" -NoLogo`
 	}
-	t.tree, err = launch(line, 0, func(si *windows.StartupInfoEx, attributes *windows.ProcThreadAttributeListContainer) error {
+	t.tree, err = launch(program, line, 0, func(si *windows.StartupInfoEx, attributes *windows.ProcThreadAttributeListContainer) error {
 		si.Flags = windows.STARTF_USESTDHANDLES // none: those of the console, not the supervisor's
 		// The attribute's value is the handle itself.
 		return attributes.Update(windows.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, *(*unsafe.Pointer)(unsafe.Pointer(&t.console)), unsafe.Sizeof(t.console))
@@ -317,4 +303,7 @@ func (t *terminal) endConsole() {
 	}
 }
 
-func (t *terminal) close() { close(t.done) }
+func (t *terminal) close() {
+	close(t.done)
+	t.release()
+}

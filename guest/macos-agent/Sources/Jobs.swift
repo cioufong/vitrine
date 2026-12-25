@@ -17,6 +17,8 @@ final class Jobs {
     static let keepFor: TimeInterval = 7 * 24 * 3600
     /// How long a stopped command has to end by itself.
     static let stopGrace: TimeInterval = 5
+    /// How long one that was killed has to be gone.
+    static let killGrace: TimeInterval = 2
     /// How long a supervisor may take to come up.
     static let startWait: TimeInterval = 10
     /// How long a job without a supervisor counts as starting (longer than a start takes).
@@ -346,13 +348,10 @@ final class Jobs {
                 (append, finish) = (copying.append, copying.finish)
             }
         } catch { return failed("could not start the command: \((error as? Failure)?.why ?? error.localizedDescription)") }
-        let pid = command.pid, input = command.output, read = DispatchSemaphore(value: 0)
+        let pid = command.pid, more = command.read, read = DispatchSemaphore(value: 0)
         Thread.detachNewThread {
             var buffer = [UInt8](repeating: 0, count: 64 << 10)
-            while true {
-                let n = Darwin.read(input, &buffer, buffer.count)
-                if n > 0 { append(buffer[..<n]) } else if n == 0 || errno != EINTR { break }
-            }
+            while case let n = more(&buffer), n > 0 { append(buffer[..<n]) }
             read.signal()
         }
 
@@ -375,9 +374,13 @@ final class Jobs {
                 usleep(poll / 5)
             }
             command.kill()
-            if !shellGone { while waitpid(pid, &status, 0) == -1 && errno == EINTR {} }
+            let killed = Date()
+            while !shellGone, Date().timeIntervalSince(killed) < killGrace {
+                shellGone = waitpid(pid, &status, WNOHANG) == pid
+                if !shellGone { usleep(poll / 5) }
+            }
             drain()
-            return failed(why)
+            return failed(shellGone ? why : why + "; the command could not be ended, as when it runs as another user")
         }
         drain()
         let signal = status & 0x7f
@@ -387,8 +390,8 @@ final class Jobs {
     /// A job's running command, with all that it started.
     struct Running {
         var pid: pid_t
-        /// Where its output is read.
-        var output: Int32
+        /// Reads its output; 0 at the end.
+        var read: (inout [UInt8]) -> Int
         var askToEnd: () -> Void
         var kill: () -> Void
         /// Something that it started still runs.
@@ -405,7 +408,13 @@ final class Jobs {
         close(pipes[1])
         guard rc == 0 else { throw Failure(why: String(cString: strerror(rc))) }
         let group = -pid
-        return Running(pid: pid, output: pipes[0], askToEnd: { Darwin.kill(group, SIGTERM) }, kill: { Darwin.kill(group, SIGKILL) },
+        let output = pipes[0]
+        return Running(pid: pid, read: { buffer in
+            while true {
+                let n = Darwin.read(output, &buffer, buffer.count)
+                if n >= 0 || errno != EINTR { return max(n, 0) }
+            }
+        }, askToEnd: { Darwin.kill(group, SIGTERM) }, kill: { Darwin.kill(group, SIGKILL) },
                        isAlive: { !(Darwin.kill(group, 0) != 0 && errno == ESRCH) })
     }
 

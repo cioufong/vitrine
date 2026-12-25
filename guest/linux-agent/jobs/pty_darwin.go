@@ -13,7 +13,7 @@ import (
 
 var itoa = strconv.Itoa
 
-func openPTY() (master, slave *os.File, err error) {
+func openPTY() (master *ptyMaster, slave *os.File, err error) {
 	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, err
@@ -31,7 +31,12 @@ func openPTY() (master, slave *os.File, err error) {
 		unix.Close(fd)
 		return nil, nil, err
 	}
-	return os.NewFile(uintptr(fd), "terminal"), slave, nil
+	if master, err = newMaster(fd); err != nil {
+		unix.Close(fd)
+		slave.Close()
+		return nil, nil, err
+	}
+	return master, slave, nil
 }
 
 func processes() []int {

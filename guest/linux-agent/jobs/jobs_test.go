@@ -199,7 +199,7 @@ func TestTheCommandEndsWithASupervisorThatIsToldTo(t *testing.T) {
 func TestTheEndIsWrittenOnceThereIsRoom(t *testing.T) {
 	setup(t)
 	begin(t, "0000000b", "sleep 1; exit 4")
-	blocked := filepath.Join(mustFolder("0000000b"), endFile+".new")
+	blocked := filepath.Join(mustFolder("0000000b"), endFile)
 	os.Mkdir(blocked, 0o700)
 	time.Sleep(2 * time.Second)
 	if j, _ := inspect(mustFolder("0000000b")); j.State != protocol.JobRunning {

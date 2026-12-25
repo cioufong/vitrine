@@ -17,8 +17,8 @@ final class MacRemoteOps {
     /// How long output is still read after the shell exits (a background child may keep the pipe open).
     static let pipeGrace: TimeInterval = 1
     static let shell = "/bin/sh"
-    /// Open requests about jobs (reads may wait).
-    static let maxJobRequests = 8
+    /// Open requests about jobs. Every open terminal has a read that waits, and more than one window may show it.
+    static let maxJobRequests = 64
 
     private let send: (AgentMessage) -> Void
     private var execs: [UInt32: ProcessGroup] = [:]
@@ -78,7 +78,7 @@ final class MacRemoteOps {
         }
         let wait = Jobs.Wait()
         jobRequests[req.id] = wait
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Thread.detachNewThread { [weak self] in // it may wait; a queue has only so many threads
             let result = Jobs.shared.handle(req, wait: wait)
             DispatchQueue.main.async {
                 guard let self else { return }

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,29 +25,47 @@ var endSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 // root is the folder that has a folder per job. The agent usually runs
-// elevated: then programs that don't may read there, but not change what the
-// supervisor is about to run.
-func root() (string, error) {
-	local, err := os.UserCacheDir() // %LocalAppData%
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(local, "Vitrine", "jobs")
+// elevated: then it is next to the agent, where programs that don't can neither
+// change what the supervisor is about to run nor put another folder in its place.
+var root = sync.OnceValues(func() (string, error) {
 	if !elevated() {
-		return dir, nil
+		local, err := os.UserCacheDir() // %LocalAppData%
+		return filepath.Join(local, "Vitrine", "jobs"), err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	sd, err := windows.SecurityDescriptorFromString("S:(ML;OICI;NW;;;HI)")
+	exe, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	label, _, err := sd.SACL()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return "", err
 	}
-	return dir, windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, label)
+	all := filepath.Join(filepath.Dir(exe), "jobs")
+	dir := filepath.Join(all, user.User.Sid.String())
+	for _, d := range []string{all, dir} {
+		if err := makePrivate(d); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+})
+
+// makePrivate makes a folder that only elevated programs may open.
+func makePrivate(dir string) error {
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	if err != nil {
+		return err
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(sizeofSecurityAttributes)
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	if err = windows.CreateDirectory(name, &sa); errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return nil
+	}
+	return err
 }
 
 // takeLock makes the folder's lock file and keeps it open without sharing. It
@@ -85,13 +104,17 @@ func spawnSupervisor(folder string) error {
 	if err != nil {
 		return err
 	}
+	dir, err := windows.UTF16PtrFromString(system(""))
+	if err != nil {
+		return err
+	}
 	si := windows.StartupInfo{Cb: uint32(sizeofStartupInfo)}
 	var pi windows.ProcessInformation
 	// Not in a process group of its own: what is started from there ignores Ctrl-C.
 	const flags = windows.DETACHED_PROCESS | windows.CREATE_UNICODE_ENVIRONMENT
-	err = windows.CreateProcess(nil, line, nil, nil, false, flags|windows.CREATE_BREAKAWAY_FROM_JOB, nil, nil, &si, &pi)
+	err = windows.CreateProcess(nil, line, nil, nil, false, flags|windows.CREATE_BREAKAWAY_FROM_JOB, nil, dir, &si, &pi)
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) { // a job object that nothing may leave
-		err = windows.CreateProcess(nil, line, nil, nil, false, flags, nil, nil, &si, &pi)
+		err = windows.CreateProcess(nil, line, nil, nil, false, flags, nil, dir, &si, &pi)
 	}
 	if err != nil {
 		return err
@@ -103,9 +126,13 @@ func spawnSupervisor(folder string) error {
 
 const supervisorPrefix = "vitrine-job-"
 
+var supervisorMu sync.Mutex // jobs that start at the same time
+
 // supervisorProgram returns the copy of this program that supervises jobs. An
 // elevated one is next to the agent, where only administrators can write.
 func supervisorProgram() (string, error) {
+	supervisorMu.Lock()
+	defer supervisorMu.Unlock()
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -216,18 +243,23 @@ func typeInput(ctx context.Context, folder string, input []byte) error {
 				f := os.NewFile(uintptr(h), string(name))
 				defer f.Close()
 				f.SetWriteDeadline(deadline)
-				n, err := f.Write(input)
-				if errors.Is(err, os.ErrDeadlineExceeded) {
-					return fmt.Errorf("the program doesn't read what is typed (%d bytes left)", len(input)-n)
-				} else if err != nil {
-					return errEnded
+				for len(input) > 0 { // in pieces, to know what arrived
+					n, err := f.Write(input[:min(len(input), 1024)])
+					input = input[n:]
+					if errors.Is(err, os.ErrDeadlineExceeded) {
+						return fmt.Errorf("the program doesn't read what is typed (%d bytes left)", len(input))
+					} else if err != nil {
+						return errEnded
+					}
 				}
 				return nil
 			}
 		}
 		// It is still coming up, or somebody else is typing.
-		if !locked(folder) || ctx.Err() != nil || time.Now().After(deadline) {
+		if !locked(folder) || ctx.Err() != nil {
 			return errEnded
+		} else if time.Now().After(deadline) {
+			return errors.New("somebody else is typing into this terminal")
 		}
 	}
 }

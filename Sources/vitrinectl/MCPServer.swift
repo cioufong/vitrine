@@ -520,6 +520,7 @@ enum MCPServer {
                           "terminal": ["type": "boolean", "description": "Give it a terminal, \(TerminalKeys.cols) by \(TerminalKeys.rows) (default false)"]],
              required: ["name"], destructive: true) { a in
             var call = VMControl.JobCall(action: .start, id: VMControl.JobCall.newID())
+            guard a.values["terminal"] == nil || a.values["terminal"] is Bool else { throw VitrineError.invalidConfig("terminal must be true or false") }
             if a.values["terminal"] as? Bool == true {
                 call.command = a.values["command"] == nil ? nil : try a.string("command")
                 (call.terminal, call.cols, call.rows) = (true, TerminalKeys.cols, TerminalKeys.rows)
@@ -546,6 +547,7 @@ enum MCPServer {
              required: ["name", "job"], destructive: true) { a in
             let id = try Jobs.checkedID(try a.string("job"))
             let typed = a.values["text"] == nil ? "" : try a.string("text")
+            guard a.values["keys"] == nil || a.values["keys"] is [String] else { throw VitrineError.invalidConfig("keys must be a list of names") }
             let keys = a.values["keys"] as? [String] ?? []
             guard !typed.isEmpty || !keys.isEmpty else { throw VitrineError.invalidConfig("nothing to type: give text or keys") }
             let wait = a.values["wait"] == nil ? 5 : min(max(0, try a.int("wait")), 30)

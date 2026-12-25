@@ -15,6 +15,8 @@ import (
 const (
 	// stopGrace is how long a stopped command has to end by itself.
 	stopGrace = 5 * time.Second
+	// killGrace is how long one that was killed has to be gone.
+	killGrace = 2 * time.Second
 	// pipeGrace is how long output is still read after the shell exits.
 	pipeGrace = time.Second
 	// endTries is how often, a second apart, writing the end down is tried on a full disk.
@@ -159,7 +161,11 @@ func runJob(told context.Context, folder string) endRecord {
 		}
 		cmd.kill()
 		if !gone {
-			<-done
+			select {
+			case <-done:
+			case <-time.After(killGrace):
+				why += "; the command could not be ended, as when it runs as another user"
+			}
 		}
 		drain()
 		return failed("%s", why)

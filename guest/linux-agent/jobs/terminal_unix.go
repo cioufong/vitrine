@@ -17,7 +17,7 @@ import (
 // terminal is a command with a pseudo-terminal, in a session of its own.
 type terminal struct {
 	process
-	master *os.File
+	master *ptyMaster
 	done   chan struct{}
 }
 
@@ -38,7 +38,7 @@ func startTerminal(job jobRecord, folder string) (command, error) {
 	defer slave.Close()
 	var size windowSize
 	if readJSON(filepath.Join(folder, sizeFile), &size) == nil {
-		resize(slave, size.Cols, size.Rows)
+		resize(int(slave.Fd()), size.Cols, size.Rows)
 	}
 	cmd := exec.Command("/bin/sh", "-c", job.Command)
 	if job.Command == "" {
@@ -61,12 +61,14 @@ func startTerminal(job jobRecord, folder string) (command, error) {
 	}
 	t := &terminal{process{cmd}, master, make(chan struct{})}
 	go io.Copy(master, keys)
-	go followSize(folder, t.done, func(cols, rows int) { resize(master, cols, rows) })
+	go followSize(folder, t.done, func(cols, rows int) {
+		master.with(func(fd int) (int, error) { return 0, resize(fd, cols, rows) })
+	})
 	return t, nil
 }
 
-func resize(f *os.File, cols, rows int) {
-	unix.IoctlSetWinsize(int(f.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)})
+func resize(fd, cols, rows int) error {
+	return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)})
 }
 
 func (t *terminal) copyOutput(w io.Writer) { io.Copy(w, t.master) }
@@ -77,7 +79,10 @@ func (t *terminal) askToEnd() {
 	t.signal(syscall.SIGHUP)
 	t.signal(syscall.SIGCONT) // one that is stopped (Ctrl-Z) hears nothing
 }
-func (t *terminal) kill()       { t.signal(syscall.SIGKILL) }
+func (t *terminal) kill() {
+	t.signal(syscall.SIGKILL)
+	t.master.Close()
+}
 func (t *terminal) alive() bool { return len(session(t.cmd.Process.Pid)) > 0 }
 
 func (t *terminal) signal(s syscall.Signal) {

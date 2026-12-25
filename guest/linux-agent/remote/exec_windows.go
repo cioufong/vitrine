@@ -74,7 +74,7 @@ func text(b []byte, cut bool) []byte { return toUTF8(b, cut, fromCodePage) }
 func CommandLine(c string) string { return windowsCmdLine(c) }
 
 // Text is a command's output as UTF-8.
-func Text(b []byte) []byte { return text(b, false) }
+func FromCodePage(b []byte) ([]byte, bool) { return fromCodePage(b) }
 
 // fromCodePage decodes text in the system's OEM code page (950 in Taiwan), in which console programs write to a pipe.
 func fromCodePage(b []byte) ([]byte, bool) {

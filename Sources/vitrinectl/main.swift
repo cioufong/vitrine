@@ -1152,7 +1152,9 @@ do {
         case .stop: print(answer.jobs.first.map { Jobs.state($0) } ?? "stopped")
         case .read:
             // The output alone on stdout; what it is on stderr.
-            print(answer.output, terminator: "")
+            // A terminal's would change this one, and ask it questions.
+            let raw = answer.jobs.first?.terminal != true || isatty(STDOUT_FILENO) == 0
+            print(raw ? answer.output : TerminalText.plain(answer.output).text + "\n", terminator: "")
             fflush(stdout)
             let state = answer.jobs.first.map { Jobs.state($0) } ?? ""
             FileHandle.standardError.write(Data("[\(state); \(Jobs.position(answer))]\n".utf8))

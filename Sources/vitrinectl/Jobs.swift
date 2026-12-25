@@ -10,7 +10,7 @@ enum Jobs {
         let usage = VitrineError.invalidConfig("""
             usage: vitrinectl job start <name> [--] <command…>
                    vitrinectl job start <name> --terminal [[--] <command…>]
-                   vitrinectl job write <name> <id> [TEXT | --key NAME]…
+                   vitrinectl job write <name> <id> [TEXT | --key NAME]… [-- TEXT]
                    vitrinectl job read <name> <id> [--from BYTE] [--wait SECONDS]
                    vitrinectl job stop <name> <id>
                    vitrinectl job list <name>
@@ -37,13 +37,20 @@ enum Jobs {
         }
         if action == .write {
             guard !words.isEmpty else { throw usage }
-            var input = Data()
+            var input = Data(), afterText = false
+            func text(_ s: String) { // words next to each other as they were typed
+                input += Data(((afterText ? " " : "") + s).utf8)
+                afterText = true
+            }
             while !words.isEmpty {
                 let word = words.removeFirst()
-                guard word == "--key" else { input += Data(word.utf8); continue }
-                guard !words.isEmpty else { throw usage }
+                if word == "--" { words.forEach(text); break }
+                guard word.hasPrefix("--") else { text(word); continue }
+                guard word == "--key", !words.isEmpty else { throw usage }
                 input += try TerminalKeys.bytes(words.removeFirst())
+                afterText = false
             }
+            guard !input.isEmpty else { throw usage }
             call.input = input
             return (vm, call)
         }
@@ -75,6 +82,11 @@ enum Jobs {
         return seconds
     }
 
+    /// The guest wasn't asked: its agent isn't connected, or too old.
+    struct Unavailable: LocalizedError {
+        var errorDescription: String?
+    }
+
     static func ask(_ call: VMControl.JobCall, in bundle: VMBundle) throws -> VMControl.JobAnswer {
         let r: VMControl.Response
         do { r = try VMControl.send(VMControl.Request(op: .job, job: call), to: bundle, timeout: call.timeout) } catch let e as VMControl.OwnerUnreachable {
@@ -93,6 +105,7 @@ enum Jobs {
         guard r.via != nil || r.agentUnavailable != nil else {
             throw VitrineError.backend("\(bundle.name) runs in an older Vitrine, which has no jobs: shut the VM down and start it again with this one (\(r.error ?? "no answer"))")
         }
+        if r.agentUnavailable == true { throw Unavailable(errorDescription: r.error) }
         throw VitrineError.backend(r.error ?? "the guest agent failed")
     }
 
@@ -123,7 +136,9 @@ enum Jobs {
         guard a.size > 0 else { return "no output" + (a.jobs.first?.state == "running" ? " yet" : "") }
         var s = "output bytes \(a.offset)–\(a.nextOffset) of \(a.size)"
         if a.nextOffset < a.size || a.jobs.first?.state == "running" { s += "; next offset \(a.nextOffset)" }
-        if a.truncated { s += "; the job wrote more than the guest keeps, the rest was dropped" }
+        if a.truncated {
+            s += a.jobs.first?.terminal == true ? "; the oldest is no longer kept" : "; the job wrote more than the guest keeps, the rest was dropped"
+        }
         return s
     }
 
@@ -132,7 +147,7 @@ enum Jobs {
         if a.jobs.first?.terminal == true {
             let (text, left) = TerminalText.plain(a.output)
             a.output = text
-            if a.nextOffset < a.size || a.jobs.first?.state == "running" { a.nextOffset -= Int64(left) }
+            if a.nextOffset < a.size || a.jobs.first?.state == "running" { a.nextOffset = max(a.offset, a.nextOffset - Int64(left)) }
         }
         let head = "job \(a.jobs.first?.id ?? "?") \(a.jobs.first.map { state($0, now: now) } ?? "unknown")\n\(position(a))"
         return a.output.isEmpty ? head : head + "\n" + a.output
@@ -144,10 +159,16 @@ enum Jobs {
         var now = call
         now.wait = 0
         let answer = try ask(now, in: bundle)
-        guard let job = answer.jobs.first, job.state == "running", job.terminal != true || answer.output.isEmpty else { return answer }
+        guard let job = answer.jobs.first, job.state == "running" else { return answer }
         var call = call
-        call.waitForOutput = job.terminal
-        return try ask(call, in: bundle)
+        guard job.terminal == true else { return try ask(call, in: bundle) }
+        // Nothing but the beginning of an escape sequence is nothing yet.
+        guard answer.nextOffset >= answer.size, TerminalText.plain(answer.output).text.isEmpty else { return answer }
+        call.waitForOutput = true
+        call.offset = answer.nextOffset
+        var more = try ask(call, in: bundle)
+        if more.offset == answer.nextOffset { (more.output, more.offset) = (answer.output + more.output, answer.offset) }
+        return more
     }
 
     /// Types into a terminal and returns what it wrote from then on, once it has been quiet for a
