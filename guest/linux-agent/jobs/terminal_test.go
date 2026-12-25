@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,6 +74,21 @@ func TestTerminalTakesInputAndEndsWithItsCode(t *testing.T) {
 	})
 	if r := ask(protocol.JobRequest{Action: protocol.JobWrite, Job: "00000201", Input: []byte("x")}); r.Error == nil {
 		t.Error("typed into an ended terminal")
+	}
+}
+
+// The host can't decode "output":null and would end the session.
+func TestNoOutputIsStillOutput(t *testing.T) {
+	setup(t)
+	open(t, "00000209", "sleep 60")
+	for _, r := range []protocol.JobResult{
+		ask(protocol.JobRequest{Action: protocol.JobRead, Job: "00000209", MaxBytes: 1}),
+		ask(protocol.JobRequest{Action: protocol.JobRead, Job: "00000209", MaxBytes: 1, Offset: new(int64)}),
+		ask(protocol.JobRequest{Action: protocol.JobRead, Job: "nope"}),
+	} {
+		if data, _ := json.Marshal(r); r.Output == nil || bytes.Contains(data, []byte("null")) {
+			t.Errorf("%s", data)
+		}
 	}
 }
 

@@ -13,6 +13,8 @@ final class TerminalTests: XCTestCase {
         let start = try Jobs.parse(["start", "vm", "--terminal", "--", "python3"]).call
         XCTAssertEqual(start.terminal, true); XCTAssertEqual(start.command, "python3"); XCTAssertNotNil(start.cols)
         XCTAssertNil(try Jobs.parse(["start", "vm", "--", "x", "--terminal"]).call.terminal)
+        let shell = try Jobs.parse(["start", "vm", "--terminal"]).call
+        XCTAssertEqual(shell.terminal, true); XCTAssertNil(shell.command)
         XCTAssertEqual(try Jobs.parse(["write", "vm", "0a1b2c3d", "ls", "--key", "Enter"]).call.input, Data("ls\r".utf8))
         XCTAssertThrowsError(try Jobs.parse(["write", "vm", "0a1b2c3d"])); XCTAssertThrowsError(try Jobs.parse(["write", "vm", "0a1b2c3d", "--key"]))
     }

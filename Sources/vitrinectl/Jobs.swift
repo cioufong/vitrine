@@ -8,7 +8,8 @@ enum Jobs {
     /// `vitrinectl job …`. The command of `start` is everything after the VM's name, as with `exec`.
     static func parse(_ words: ArraySlice<String>) throws -> (vm: String, call: VMControl.JobCall) {
         let usage = VitrineError.invalidConfig("""
-            usage: vitrinectl job start <name> [--terminal] [--] <command…>
+            usage: vitrinectl job start <name> [--] <command…>
+                   vitrinectl job start <name> --terminal [[--] <command…>]
                    vitrinectl job write <name> <id> [TEXT | --key NAME]…
                    vitrinectl job read <name> <id> [--from BYTE] [--wait SECONDS]
                    vitrinectl job stop <name> <id>
@@ -25,8 +26,8 @@ enum Jobs {
                 (call.terminal, call.cols, call.rows) = (true, TerminalKeys.cols, TerminalKeys.rows)
             }
             if words.first == "--" { words.removeFirst() }
-            call.command = words.joined(separator: " ")
-            guard call.command?.isEmpty == false else { throw usage }
+            call.command = words.isEmpty ? nil : words.joined(separator: " ")
+            guard call.command?.isEmpty == false || call.terminal == true else { throw usage }
             call.id = VMControl.JobCall.newID()
             return (vm, call)
         }

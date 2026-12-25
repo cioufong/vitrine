@@ -73,6 +73,9 @@ func Handle(ctx context.Context, req protocol.JobRequest) protocol.JobResult {
 		msg := err.Error()
 		res.Error = &msg
 	}
+	if res.Output == nil { // null would end the session
+		res.Output = []byte{}
+	}
 	return res
 }
 
