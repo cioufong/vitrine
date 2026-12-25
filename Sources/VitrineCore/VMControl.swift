@@ -130,7 +130,7 @@ public enum VMControl {
 
     /// What to do with a guest's jobs.
     public struct JobCall: Codable, Equatable, Sendable {
-        public enum Action: String, Codable, Sendable { case start, read, stop, list }
+        public enum Action: String, Codable, Sendable { case start, read, stop, list, write }
         public var action: Action
         /// The job (all but `list`): eight hexadecimal digits, for `start` chosen by the client.
         public var id: String?
@@ -138,10 +138,21 @@ public enum VMControl {
         public var command: String?
         /// read: the byte of the output to begin at (nil: near its end).
         public var offset: Int64?
-        /// read: seconds to wait for the job to end (at most `maxWait`).
+        /// read: seconds to wait for the job to end (at most `maxWait`), or with `waitForOutput` until
+        /// there is output past `offset`.
         public var wait: Int?
-        public init(action: Action, id: String? = nil, command: String? = nil, offset: Int64? = nil, wait: Int? = nil) {
+        public var waitForOutput: Bool?
+        /// start: with a terminal of `cols` by `rows`; without a command it is the user's shell.
+        public var terminal: Bool?
+        /// start, write: the terminal's size.
+        public var cols: Int?
+        public var rows: Int?
+        /// write: what is typed into the terminal.
+        public var input: Data?
+        public init(action: Action, id: String? = nil, command: String? = nil, offset: Int64? = nil, wait: Int? = nil,
+                    waitForOutput: Bool? = nil, terminal: Bool? = nil, cols: Int? = nil, rows: Int? = nil, input: Data? = nil) {
             self.action = action; self.id = id; self.command = command; self.offset = offset; self.wait = wait
+            self.waitForOutput = waitForOutput; self.terminal = terminal; self.cols = cols; self.rows = rows; self.input = input
         }
         /// Below the minute after which many MCP clients give up on a call.
         public static let maxWait = 50
@@ -160,8 +171,11 @@ public enum VMControl {
         /// nil when the command was stopped or never started (`reason` says why).
         public var exitCode: Int?
         public var reason: String?
+        /// It can be typed into.
+        public var terminal: Bool?
         public init(id: String, command: String, state: String, started: Date, ended: Date? = nil, exitCode: Int? = nil,
-                    reason: String? = nil) {
+                    reason: String? = nil, terminal: Bool? = nil) {
+            self.terminal = terminal
             self.id = id; self.command = command; self.state = state; self.started = started; self.ended = ended
             self.exitCode = exitCode; self.reason = reason
         }
@@ -177,7 +191,11 @@ public enum VMControl {
         public var size: Int64
         /// The job wrote more than the guest keeps.
         public var truncated: Bool
-        public init(jobs: [Job], output: String = "", offset: Int64 = 0, nextOffset: Int64 = 0, size: Int64 = 0, truncated: Bool = false) {
+        /// read of a terminal without an offset: escape sequences for the modes it was in at `offset`.
+        public var terminalState: String?
+        public init(jobs: [Job], output: String = "", offset: Int64 = 0, nextOffset: Int64 = 0, size: Int64 = 0, truncated: Bool = false,
+                    terminalState: String? = nil) {
+            self.terminalState = terminalState
             self.jobs = jobs; self.output = output; self.offset = offset; self.nextOffset = nextOffset
             self.size = size; self.truncated = truncated
         }

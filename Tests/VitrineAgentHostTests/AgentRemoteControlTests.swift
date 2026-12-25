@@ -142,6 +142,29 @@ final class AgentRemoteControlTests: XCTestCase {
         XCTAssertEqual(r.job?.jobs.first?.started, Date(timeIntervalSince1970: 100))
     }
 
+    func testTerminalsNeedAnAgentThatHasThem() async throws {
+        let calls: [VMControl.JobCall] = [.init(action: .start, id: "0a1b2c3d", terminal: true, cols: 80, rows: 24),
+                                          .init(action: .write, id: "0a1b2c3d", input: Data("x".utf8)),
+                                          .init(action: .read, id: "0a1b2c3d", offset: 3, wait: 1, waitForOutput: true)]
+        for call in calls {
+            for capable in [false, true] {
+                let g = ScriptedGuest(capabilities: capable ? ["jobs", "terminals"] : ["jobs"])
+                g.onMessage = { m in
+                    guard case .jobRequest(let r) = m else { return }
+                    XCTAssertEqual(r.terminal, call.terminal); XCTAssertEqual(r.cols, call.cols); XCTAssertEqual(r.input, call.input)
+                    XCTAssertEqual(r.waitForOutput, call.waitForOutput)
+                    let job = JobInfo(job: "0a1b2c3d", command: "", state: "running", started: 1, terminal: true)
+                    g.send(.jobResult(JobResult(id: r.id, jobs: [job], offset: 3, outputSize: 3, terminalState: Data("\u{1B}=".utf8))))
+                }
+                try await g.waitReady()
+                let r = await AgentRemoteControl.handle(VMControl.Request(op: .job, job: call), ops: AgentRemoteOps(session: g.session))
+                XCTAssertEqual(r.ok, capable, "\(call.action)")
+                if capable { XCTAssertEqual(r.job?.jobs.first?.terminal, true) } else { XCTAssertEqual(r.agentUnavailable, true) }
+                if capable, call.action == .read { XCTAssertEqual(r.job?.terminalState, "\u{1B}=") }
+            }
+        }
+    }
+
     func testImpossibleJobAnswersAreRefused() async throws {
         let read = VMControl.Request(op: .job, job: .init(action: .read, id: "0a1b2c3d"))
         for (offset, size) in [(Int64.max, Int64.max), (-1, 5), (Int64.min, 0), (4, 5), (0, -1)] {
@@ -186,7 +209,7 @@ final class AgentRemoteControlTests: XCTestCase {
         let old = ScriptedGuest(capabilities: ["exec"])
         try await old.waitReady()
         r = await AgentRemoteControl.handle(start, ops: AgentRemoteOps(session: old.session))
-        XCTAssertEqual(r.agentUnavailable, true); XCTAssertTrue(r.error?.contains("Linux or macOS") == true, r.error ?? "")
+        XCTAssertEqual(r.agentUnavailable, true); XCTAssertTrue(r.error?.contains("current Vitrine agent") == true, r.error ?? "")
         let g = ScriptedGuest(capabilities: ["jobs"])
         g.onMessage = { m in if case .jobRequest(let r) = m { g.send(.jobResult(JobResult(id: r.id, error: "16 jobs are running already"))) } }
         try await g.waitReady()

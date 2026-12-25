@@ -48,7 +48,7 @@ public enum AgentRemoteControl {
                 throw VitrineError.invalidConfig("not an agent operation: \(request.op.rawValue)")
             }
         } catch RemoteOpsError.unavailable(let why) where request.op == .job {
-            return VMControl.Response(ok: false, error: why + " (jobs need a Linux or macOS guest with a current Vitrine agent)",
+            return VMControl.Response(ok: false, error: why + " (jobs need a current Vitrine agent in the guest)",
                                       agentUnavailable: true)
         } catch let error as RemoteOpsError where request.job?.action == .start && (error == .timedOut || error == .disconnected) {
             // Not started again: list the jobs to see.
@@ -66,7 +66,9 @@ public enum AgentRemoteControl {
     private static func job(_ call: VMControl.JobCall, ops: AgentRemoteOps) async throws -> VMControl.JobAnswer {
         let r = try await ops.job(JobRequest(id: 0, action: call.action.rawValue, job: call.id, command: call.command,
                                              offset: call.offset, maxBytes: AgentRemoteOps.maxJobRead,
-                                             waitSeconds: min(max(call.wait ?? 0, 0), VMControl.JobCall.maxWait)))
+                                             waitSeconds: min(max(call.wait ?? 0, 0), VMControl.JobCall.maxWait),
+                                             terminal: call.terminal, cols: call.cols, rows: call.rows, input: call.input,
+                                             waitForOutput: call.waitForOutput))
         // The guest's numbers are only trusted in a range where arithmetic with them can't overflow.
         guard r.output.count <= AgentRemoteOps.maxJobRead, (0...(1 << 50)).contains(r.outputSize),
               (0...r.outputSize).contains(r.offset), Int64(r.output.count) <= r.outputSize - r.offset else {
@@ -75,14 +77,15 @@ public enum AgentRemoteControl {
         func date(_ seconds: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(min(max(seconds, 0), 1 << 40))) }
         let jobs = r.jobs.map { j in
             VMControl.Job(id: j.job, command: j.command, state: j.state, started: date(j.started), ended: j.ended.map(date),
-                          exitCode: j.exitCode, reason: j.reason)
+                          exitCode: j.exitCode, reason: j.reason, terminal: j.terminal)
         }
         guard call.action == .read else { return VMControl.JobAnswer(jobs: jobs) }
         let more = r.offset + Int64(r.output.count) < r.outputSize || jobs.first?.state == JobInfo.running
         let (start, end) = wholeCharacters(r.output, fromMiddle: call.offset == nil && r.offset > 0, more: more)
         let bytes = [UInt8](r.output)[start..<end]
         return VMControl.JobAnswer(jobs: jobs, output: String(decoding: bytes, as: UTF8.self), offset: r.offset + Int64(start),
-                                   nextOffset: r.offset + Int64(end), size: r.outputSize, truncated: r.outputTruncated)
+                                   nextOffset: r.offset + Int64(end), size: r.outputSize, truncated: r.outputTruncated,
+                                   terminalState: r.terminalState.map { String(decoding: $0.prefix(1024), as: UTF8.self) })
     }
 
     /// The part of `data` that doesn't cut a UTF-8 character in two: without the rest of one at the

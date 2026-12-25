@@ -8,7 +8,8 @@ enum Jobs {
     /// `vitrinectl job …`. The command of `start` is everything after the VM's name, as with `exec`.
     static func parse(_ words: ArraySlice<String>) throws -> (vm: String, call: VMControl.JobCall) {
         let usage = VitrineError.invalidConfig("""
-            usage: vitrinectl job start <name> [--] <command…>
+            usage: vitrinectl job start <name> [--terminal] [--] <command…>
+                   vitrinectl job write <name> <id> [TEXT | --key NAME]…
                    vitrinectl job read <name> <id> [--from BYTE] [--wait SECONDS]
                    vitrinectl job stop <name> <id>
                    vitrinectl job list <name>
@@ -19,6 +20,10 @@ enum Jobs {
         guard !vm.hasPrefix("-") else { throw usage }
         var call = VMControl.JobCall(action: action)
         if action == .start {
+            if words.first == "--terminal" {
+                words.removeFirst()
+                (call.terminal, call.cols, call.rows) = (true, TerminalKeys.cols, TerminalKeys.rows)
+            }
             if words.first == "--" { words.removeFirst() }
             call.command = words.joined(separator: " ")
             guard call.command?.isEmpty == false else { throw usage }
@@ -28,6 +33,18 @@ enum Jobs {
         if action != .list {
             guard !words.isEmpty else { throw usage }
             call.id = try checkedID(words.removeFirst())
+        }
+        if action == .write {
+            guard !words.isEmpty else { throw usage }
+            var input = Data()
+            while !words.isEmpty {
+                let word = words.removeFirst()
+                guard word == "--key" else { input += Data(word.utf8); continue }
+                guard !words.isEmpty else { throw usage }
+                input += try TerminalKeys.bytes(words.removeFirst())
+            }
+            call.input = input
+            return (vm, call)
         }
         while !words.isEmpty {
             let option = words.removeFirst()
@@ -65,7 +82,12 @@ enum Jobs {
             // Not started again: list the jobs to see.
             throw VitrineError.backend("\(error.localizedDescription); job \(call.id ?? "") may have started all the same: list the jobs before you start it again")
         }
-        if let answer = r.job, r.ok { return answer }
+        if let answer = r.job, r.ok {
+            // An owner that predates terminals starts a job without one.
+            guard call.action == .start, call.terminal == true, answer.jobs.first?.terminal != true else { return answer }
+            _ = try? VMControl.send(VMControl.Request(op: .job, job: .init(action: .stop, id: call.id)), to: bundle, timeout: call.timeout)
+            throw VitrineError.backend("\(bundle.name) runs in an older Vitrine, which has no terminals: shut the VM down and start it again with this one")
+        }
         // An owner that predates jobs can't decode the request; it says neither `via` nor `agentUnavailable`.
         guard r.via != nil || r.agentUnavailable != nil else {
             throw VitrineError.backend("\(bundle.name) runs in an older Vitrine, which has no jobs: shut the VM down and start it again with this one (\(r.error ?? "no answer"))")
@@ -89,9 +111,9 @@ enum Jobs {
     static func formatList(_ jobs: [VMControl.Job], now: Date = Date()) -> String {
         guard !jobs.isEmpty else { return "no jobs" }
         return jobs.map { job in
-            let line = job.command.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-            let command = line.count > 100 ? line.prefix(100) + "…" : line == job.command ? line : line + " …"
-            return "\(job.id)  \(state(job, now: now))  \(command)"
+            let line = job.command.split(whereSeparator: \.isNewline).first.map(String.init) ?? (job.terminal == true ? "(shell)" : "")
+            let command = line.count > 100 ? line.prefix(100) + "…" : line == job.command || job.command.isEmpty ? line : line + " …"
+            return "\(job.id)  \(job.terminal == true ? "terminal, " : "")\(state(job, now: now))  \(command)"
         }.joined(separator: "\n")
     }
 
@@ -105,7 +127,45 @@ enum Jobs {
     }
 
     static func formatRead(_ a: VMControl.JobAnswer, now: Date = Date()) -> String {
+        var a = a
+        if a.jobs.first?.terminal == true {
+            let (text, left) = TerminalText.plain(a.output)
+            a.output = text
+            if a.nextOffset < a.size || a.jobs.first?.state == "running" { a.nextOffset -= Int64(left) }
+        }
         let head = "job \(a.jobs.first?.id ?? "?") \(a.jobs.first.map { state($0, now: now) } ?? "unknown")\n\(position(a))"
         return a.output.isEmpty ? head : head + "\n" + a.output
+    }
+
+    /// What a job wrote. With an offset a terminal is waited for until it writes, another job until it ends.
+    static func read(_ call: VMControl.JobCall, in bundle: VMBundle) throws -> VMControl.JobAnswer {
+        guard call.offset != nil, (call.wait ?? 0) > 0 else { return try ask(call, in: bundle) }
+        var now = call
+        now.wait = 0
+        let answer = try ask(now, in: bundle)
+        guard let job = answer.jobs.first, job.state == "running", job.terminal != true || answer.output.isEmpty else { return answer }
+        var call = call
+        call.waitForOutput = job.terminal
+        return try ask(call, in: bundle)
+    }
+
+    /// Types into a terminal and returns what it wrote from then on, once it has been quiet for a
+    /// moment or `wait` seconds have passed.
+    static func type(_ id: String, _ input: (_ applicationKeys: Bool) throws -> Data, wait: Int, in bundle: VMBundle) throws -> VMControl.JobAnswer {
+        let before = try ask(.init(action: .read, id: id), in: bundle)
+        var modes = TerminalModes()
+        modes.feed((before.terminalState ?? "") + before.output)
+        _ = try ask(.init(action: .write, id: id, input: input(modes.isSet("1"))), in: bundle)
+        let deadline = Date().addingTimeInterval(TimeInterval(wait))
+        var all = try ask(.init(action: .read, id: id, offset: before.nextOffset, wait: min(wait, 1), waitForOutput: true), in: bundle)
+        while Date() < deadline, all.jobs.first?.state == "running", all.output.utf8.count < 48 << 10 {
+            Thread.sleep(forTimeInterval: 0.3)
+            let more = try ask(.init(action: .read, id: id, offset: all.nextOffset), in: bundle)
+            let quiet = more.output.isEmpty && !all.output.isEmpty
+            (all.jobs, all.size, all.nextOffset, all.truncated) = (more.jobs, more.size, more.nextOffset, more.truncated)
+            all.output += more.output
+            if quiet { break }
+        }
+        return all
     }
 }
