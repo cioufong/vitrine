@@ -40,7 +40,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 功能 | Vitrine 支持情况与要求 |
 |---|---|
 | 价格／许可证 | 免费，Apache-2.0 |
-| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、读取屏幕文字、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、断开连接后仍继续运行的长时间命令（Linux 与 macOS 客户机）、快照、隔离的沙盒——[docs/mcp.md](docs/mcp.md) |
+| AI 智能体（MCP） | 创建（无人值守安装 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、克隆、启动／停止、屏幕截图、读取屏幕文字、点按、输入（美式键盘，或通过客户机代理输入任意字符）、执行命令与文件复制（客户机代理或 SSH）、断开连接后仍继续运行的长时间命令、断线后可重新接回的终端（`vitrinectl terminal`）、快照、隔离的沙盒——[docs/mcp.md](docs/mcp.md) |
 | 无缝客户机窗口 | macOS、Linux/X11 和 Windows 客户机代理 |
 | 一键安装 macOS | macOS 27 自动配置＋自动安装代理 |
 | 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13、Ubuntu 26.04 LTS 和 Fedora 45（Xfce）|

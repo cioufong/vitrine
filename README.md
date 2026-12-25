@@ -58,7 +58,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Feature | Vitrine support and requirements |
 |---|---|
 | Price / license | Free, Apache-2.0 |
-| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, the text on the screen, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), long commands that outlive the connection (Linux and macOS guests), snapshots, isolated sandboxes — [docs/mcp.md](docs/mcp.md) |
+| AI agents (MCP) | Create (unattended Debian 13, Ubuntu 26.04, Fedora 45, Windows 11, macOS), clone, start/stop, screenshots, the text on the screen, click, type (US keyboard, or any characters through the guest agent), exec and file copy (guest agent or SSH), long commands that outlive the connection, terminals to come back to (`vitrinectl terminal`), snapshots, isolated sandboxes — [docs/mcp.md](docs/mcp.md) |
 | Seamless guest windows | macOS, Linux/X11 and Windows guest agents |
 | One-click macOS | macOS 27 provisioning + automatic agent installation |
 | One-click Linux desktop | Debian 13, Ubuntu 26.04 LTS and Fedora 45 with Xfce, from cloud image + cloud-init |

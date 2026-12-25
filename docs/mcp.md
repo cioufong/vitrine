@@ -48,11 +48,12 @@ Set `"env": { "VITRINE_HOME": "…" }` to point the server at a different VM lib
 | `press_keys` | Key combinations such as `ctrl+alt+delete`, `cmd+space`, `alt+tab`, `f5` |
 | `exec`, `push_file`, `pull_file` | Commands (with exit code, and `timeout` up to 3600 s) and file copies, through the guest agent or else SSH; see [Commands and file copies](#commands-and-file-copies) |
 | `start_job`, `read_job`, `stop_job`, `list_jobs` | Commands that go on in the guest by themselves; see [Long commands](#long-commands) |
+| `write_job` | Types into a job that has a terminal; see [Terminals](#terminals) |
 | `serial_console` | Send to and read from a Linux guest's serial console, waiting for a regular expression |
 | `list_snapshots`, `create_snapshot`, `restore_snapshot`, `delete_snapshot` | Snapshots (restoring needs the VM shut down, and leaves its network, isolation and sharing with the Mac as they are now) |
 
 There is no tool that deletes a VM, except the sandboxes made with `create_sandbox`. Nor can an agent export a VM to a backup or restore one: a backup holds the
-guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, `start_job`, `stop_job`, file copies,
+guest account's password and everything on the VM's disks, and a restored VM runs whatever is in the file. Tools that change or lose state (`stop_vm`, `exec`, `start_job`, `write_job`, `stop_job`, file copies,
 `serial_console`, `restore_snapshot`, `delete_snapshot`, `delete_sandbox`) are marked destructive so clients can ask before running them.
 So are `click`, `type_text` and `press_keys`: keyboard and mouse input can do anything a user at the
 guest could, such as confirm a dialog or run a command in an open terminal. The server itself asks
@@ -151,12 +152,12 @@ This is on for every VM; there is no setting to turn it off. What it means:
 replaced. A job goes on by itself. `start_job` returns its ID at once, `read_job` its state and output, `stop_job` ends it.
 In a terminal: `vitrinectl job start|read|stop|list`.
 
-- Linux and macOS guests with a current Vitrine agent (`vitrinectl agent install NAME` updates it), and only through the agent,
-  never over SSH. Windows guests don't have jobs yet.
+- Guests need a current Vitrine agent (`vitrinectl agent install NAME` updates it); jobs go only through the agent, never over SSH.
 - A job has no time limit. It survives the end of the MCP server, of Vitrine (as long as the VM isn't shut down), and of the guest
   agent. It goes on after the VM was suspended and resumed. A shutdown or restart of the guest stops it (it
-  is then `ended` with that reason, or `interrupted` after a crash); it isn't started again.
-- Jobs run like `exec`: as the same guest user, in their home folder, without input. In Linux with systemd each has a unit of its own
+  is then `ended` with that reason, or `interrupted` after a crash); it isn't started again. In Windows signing out stops it too, and it is
+  always `interrupted` then.
+- Jobs run like `exec`: as the same guest user, in their home folder, without input (for that see the next section). In Linux with systemd each has a unit of its own
   (`vitrine-job-ID`). Another guest user's jobs aren't shown.
 - Output is stdout and stderr together, in order. `read_job` gives the last 16 KiB, or up to 64 KiB from `offset`, and the offset
   for the next read. The guest keeps the first 64 MiB of a job's output.
@@ -165,7 +166,33 @@ In a terminal: `vitrinectl job start|read|stop|list`.
 - `wait` (at most 50 s) answers when the job ends, or after that time.
 - If the connection breaks while a job is being started, the error says so: look with `list_jobs` before starting it again.
 - At most 16 jobs run at once. Ended ones are removed after a week, or once there are more than 50. Their files, with the command
-  and its output, are in `~/.local/state/vitrine/jobs` (macOS: `~/Library/Application Support/Vitrine/jobs`), readable by that user only.
+  and its output, are in `~/.local/state/vitrine/jobs` (macOS: `~/Library/Application Support/Vitrine/jobs`, Windows:
+  `%LOCALAPPDATA%\Vitrine\jobs`), readable by that user only (in Windows also by administrators).
+
+## Terminals
+
+A job with a terminal can be typed into: for programs that ask questions, for a REPL, or for a shell that stays. It goes on like any job
+when the connection ends, and both you and an agent can come back to it.
+
+```
+vitrinectl terminal dev                 # the user's shell (PowerShell in Windows)
+vitrinectl terminal dev -- python3      # or a command
+vitrinectl terminal dev 0a1b2c3d        # come back; `vitrinectl job list dev` has the IDs
+```
+
+**Ctrl-]** leaves it running. `exit` in the shell ends it, as does `vitrinectl job stop`.
+
+- An agent starts one with `terminal: true` in `start_job`, and types with `write_job`: `text`, then named `keys` such as `enter`,
+  `ctrl-c` or `up`. That returns what the terminal wrote after it. In a script: `vitrinectl job start NAME --terminal`, `job write`, `job read`.
+- You can open an agent's terminal while it works, and type too. There is no taking turns: the keys arrive in the order they are typed.
+  The size is that of whoever set it last.
+- What you type isn't kept, unless the program shows it. What the terminal shows is, as with every job: a password that a program
+  echoes is then in the job's files.
+- The guest keeps the newest 8 to 16 MiB of a terminal's output. Coming back shows the last 16 KiB again; a full-screen program, such as
+  an editor, draws itself anew.
+- `read_job` and `write_job` leave out colors and cursor movements. What a full-screen program draws is hard to read that way.
+- While the agent is updated or the VM is suspended the terminal waits, up to a minute; after that `vitrinectl terminal` ends and
+  the guest's terminal goes on.
 
 ## Reading the screen
 

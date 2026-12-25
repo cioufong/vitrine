@@ -223,7 +223,7 @@ enum MCPServer {
     Vitrine's unattended installs). Results say which was used. \
     To run something you don't trust, or that must not touch the user's VMs, use create_sandbox: a copy of a VM, isolated from the Mac \
     and offline or limited to the sites you name. Nothing here can loosen that afterwards: ask the user. \
-    For what takes more than a minute or two use start_job and read_job. A VM started with start_vm keeps running after this server exits.
+    For what takes more than a minute or two use start_job and read_job; for a program that asks questions, start_job with terminal and write_job. A VM started with start_vm keeps running after this server exits.
     """
 
     // MARK: Tools
