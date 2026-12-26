@@ -59,7 +59,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | 機能 | Vitrine の対応状況と要件 |
 |---|---|
 | 価格 / ライセンス | 無料、Apache-2.0 |
-| AI エージェント（MCP） | 作成（Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS の無人インストール）、複製、起動/停止、スクリーンショット、画面のテキスト読み取り、クリック、入力（US キーボード、またはゲストエージェント経由で任意の文字）、コマンド実行とファイルコピー（ゲストエージェントまたは SSH）、接続が切れても続く長時間コマンド（Linux と macOS のゲスト）、スナップショット、隔離されたサンドボックス — [docs/mcp.md](docs/mcp.md) |
+| AI エージェント（MCP） | 作成（Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS の無人インストール）、複製、起動/停止、スクリーンショット、画面のテキスト読み取り、クリック、入力（US キーボード、またはゲストエージェント経由で任意の文字）、コマンド実行とファイルコピー（ゲストエージェントまたは SSH）、接続が切れても続く長時間コマンド、後から接続し直せるターミナル（`vitrinectl terminal`）、スナップショット、隔離されたサンドボックス — [docs/mcp.md](docs/mcp.md) |
 | シームレスなゲストウインドウ | macOS、Linux/X11、Windows のゲストエージェント |
 | ワンクリック macOS | macOS 27 のプロビジョニング＋エージェントの自動インストール |
 | ワンクリック Linux デスクトップ | クラウドイメージ＋cloud-init による Debian 13、Ubuntu 26.04 LTS、Fedora 45（Xfce） |

@@ -57,7 +57,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 功能 | Vitrine 支援情況與需求 |
 |---|---|
 | 價格／授權 | 免費，Apache-2.0 |
-| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、複製、啟動／停止、截圖、讀取畫面文字、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、斷線後仍繼續執行的長時間指令（Linux 與 macOS 客體系統）、快照、隔離的沙盒——[docs/mcp.md](docs/mcp.md) |
+| AI agent（MCP） | 建立（無人值守安裝 Debian 13、Ubuntu 26.04、Fedora 45、Windows 11、macOS）、複製、啟動／停止、截圖、讀取畫面文字、點按、輸入（美式鍵盤，或透過客體系統 agent 輸入任何字元）、執行指令與複製檔案（客體系統 agent 或 SSH）、斷線後仍繼續執行的長時間指令、斷線後可重新接回的終端機（`vitrinectl terminal`）、快照、隔離的沙盒——[docs/mcp.md](docs/mcp.md) |
 | 無縫客體系統視窗 | macOS、Linux/X11 與 Windows 客體系統 agent |
 | 一鍵安裝 macOS | macOS 27 自動佈建＋自動安裝 agent |
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13、Ubuntu 26.04 LTS 與 Fedora 45（Xfce）|

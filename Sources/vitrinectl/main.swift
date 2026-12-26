@@ -73,7 +73,12 @@ VMs
   job start <name> [--] <command…>       Run a command that goes on when the connection ends; prints its ID
   job read <name> <id> [--from BYTE] [--wait SECONDS]
                                          Its output (the end of it without --from) and state; --wait: until it ends, at most 50 s
-  job stop <name> <id> | job list <name> (Linux and macOS guests, through the guest agent)
+  job stop <name> <id> | job list <name> (through the guest agent)
+  terminal <name> [-- <command…>]        A terminal in the guest, with the user's shell or a command. Ctrl-] leaves it
+                                         running, and it goes on when the connection ends
+  terminal <name> <id>                   Come back to it (`job list` has its ID)
+  job start <name> --terminal [-- <command…>] | job write <name> <id> [TEXT | --key NAME]…
+                                         The same for scripts: start one, and type into it (keys: enter, ctrl-c, up, …)
   push <name> <local-path> <guest-path>  Copy a file or folder into the guest (SSH)
   pull <name> <guest-path> <local-path>  Copy a file or folder out of the guest (SSH)
   keys <name> --text "…" [--via auto|keyboard|agent] | --combo NAME
@@ -1138,18 +1143,31 @@ do {
 
     case "job":
         let (vm, call) = try Jobs.parse(argv.dropFirst(2))
-        let answer = try Jobs.ask(call, in: try VMLibrary.find(vm))
+        let b = try VMLibrary.find(vm)
+        var answer = try call.action == .read ? Jobs.read(call, in: b) : Jobs.ask(call, in: b)
         switch call.action {
+        case .write: break
         case .start: print(call.id ?? "")
         case .list: print(Jobs.formatList(answer.jobs))
         case .stop: print(answer.jobs.first.map { Jobs.state($0) } ?? "stopped")
         case .read:
             // The output alone on stdout; what it is on stderr.
+            // A terminal's would change this one, and ask it questions.
+            let raw = answer.jobs.first?.terminal != true || isatty(STDOUT_FILENO) == 0
+            if !raw {
+                let (text, left) = TerminalText.plain(answer.output)
+                answer.output = text + "\n"
+                answer.nextOffset = max(answer.offset, answer.nextOffset - Int64(left))
+            }
             print(answer.output, terminator: "")
             fflush(stdout)
             let state = answer.jobs.first.map { Jobs.state($0) } ?? ""
             FileHandle.standardError.write(Data("[\(state); \(Jobs.position(answer))]\n".utf8))
         }
+
+    case "terminal":
+        let (vm, open) = try TerminalSession.parse(argv.dropFirst(2))
+        try TerminalSession.run(open, in: try VMLibrary.find(vm))
 
     case "agent":
         let sub = args.arg(0, "install")

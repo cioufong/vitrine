@@ -84,7 +84,8 @@ public final class AgentRemoteOps {
     /// Starts, reads, stops or lists jobs: commands the guest keeps running by itself. `request.id`
     /// is set here.
     public func job(_ request: JobRequest) async throws -> JobResult {
-        let (id, op) = try begin("jobs")
+        let forTerminal = request.terminal == true || request.waitForOutput == true || request.action == JobRequest.write
+        let (id, op) = try begin(forTerminal ? "terminals" : "jobs")
         defer { ops[id] = nil }
         var request = request
         request.id = id

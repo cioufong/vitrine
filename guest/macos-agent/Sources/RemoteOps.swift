@@ -17,8 +17,8 @@ final class MacRemoteOps {
     /// How long output is still read after the shell exits (a background child may keep the pipe open).
     static let pipeGrace: TimeInterval = 1
     static let shell = "/bin/sh"
-    /// Open requests about jobs (reads may wait).
-    static let maxJobRequests = 8
+    /// Open requests about jobs. Every open terminal has a read that waits, and more than one window may show it.
+    static let maxJobRequests = 64
 
     private let send: (AgentMessage) -> Void
     private var execs: [UInt32: ProcessGroup] = [:]
@@ -78,7 +78,7 @@ final class MacRemoteOps {
         }
         let wait = Jobs.Wait()
         jobRequests[req.id] = wait
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Thread.detachNewThread { [weak self] in // it may wait; a queue has only so many threads
             let result = Jobs.shared.handle(req, wait: wait)
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -154,15 +154,23 @@ final class MacRemoteOps {
         }
     }
 
-    /// Starts `argv` in the user's home without input. `flags`: POSIX_SPAWN_SETPGROUP or
-    /// POSIX_SPAWN_SETSID. Returns 0, or why it failed (errno).
-    static func spawn(_ argv: [String], stdout: Int32, stderr: Int32, flags: Int32, pid: inout pid_t) -> Int32 {
+    /// Starts `argv` in the user's home without input, or on `terminal` (a device; `stdout` and
+    /// `stderr` don't matter then). `flags`: POSIX_SPAWN_SETPGROUP or POSIX_SPAWN_SETSID.
+    /// Returns 0, or why it failed (errno).
+    static func spawn(_ argv: [String], extraEnvironment: [String] = [], terminal: String? = nil,
+                      stdout: Int32 = -1, stderr: Int32 = -1, flags: Int32, pid: inout pid_t) -> Int32 {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_adddup2(&actions, stdout, 1)
-        posix_spawn_file_actions_adddup2(&actions, stderr, 2)
+        if let terminal {
+            posix_spawn_file_actions_addopen(&actions, 0, terminal, O_RDWR, 0)
+            posix_spawn_file_actions_adddup2(&actions, 0, 1)
+            posix_spawn_file_actions_adddup2(&actions, 0, 2)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+            posix_spawn_file_actions_adddup2(&actions, stdout, 1)
+            posix_spawn_file_actions_adddup2(&actions, stderr, 2)
+        }
         posix_spawn_file_actions_addchdir_np(&actions, NSHomeDirectory())
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
@@ -176,7 +184,15 @@ final class MacRemoteOps {
         posix_spawnattr_setsigmask(&attr, &none)
         let words: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
         defer { words.forEach { free($0) } }
-        return posix_spawn(&pid, argv[0], &actions, &attr, words, environ)
+        guard !extraEnvironment.isEmpty else { return posix_spawn(&pid, argv[0], &actions, &attr, words, environ) }
+        var merged = ProcessInfo.processInfo.environment
+        for v in extraEnvironment {
+            let pair = v.split(separator: "=", maxSplits: 1)
+            merged[String(pair[0])] = String(pair[1])
+        }
+        let variables: [UnsafeMutablePointer<CChar>?] = merged.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { variables.forEach { free($0) } }
+        return posix_spawn(&pid, argv[0], &actions, &attr, words, variables)
     }
 
     /// Runs `req.command` with sh in the user's home and waits (a blocking call).

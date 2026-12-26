@@ -223,7 +223,7 @@ enum MCPServer {
     Vitrine's unattended installs). Results say which was used. \
     To run something you don't trust, or that must not touch the user's VMs, use create_sandbox: a copy of a VM, isolated from the Mac \
     and offline or limited to the sites you name. Nothing here can loosen that afterwards: ask the user. \
-    For what takes more than a minute or two use start_job and read_job. A VM started with start_vm keeps running after this server exits.
+    For what takes more than a minute or two use start_job and read_job; for a program that asks questions, start_job with terminal and write_job. A VM started with start_vm keeps running after this server exits.
     """
 
     // MARK: Tools
@@ -515,15 +515,21 @@ enum MCPServer {
             }
         },
         Tool(name: "start_job", title: "Start a long command",
-             description: "Starts a shell command that goes on in the guest by itself, for builds, downloads and anything that may take longer than a minute or two, and returns its job ID at once. It has no time limit and survives the end of this server, Vitrine and the guest agent, but not a restart of the guest. Follow it with read_job. Linux and macOS guests, through the guest agent only.",
-             properties: ["name": vmName, "command": ["type": "string"]],
-             required: ["name", "command"], destructive: true) { a in
-            let call = VMControl.JobCall(action: .start, id: VMControl.JobCall.newID(), command: try a.string("command"))
+             description: "Starts a shell command that goes on in the guest by itself, for builds, downloads and anything that may take longer than a minute or two, and returns its job ID at once. It has no time limit and survives the end of this server, Vitrine and the guest agent, but not a restart of the guest (in Windows, nor signing out). Follow it with read_job. With terminal it can be typed into with write_job, for programs that ask questions, REPLs and shells; the user can join in with `vitrinectl terminal <vm> <job>`. Through the guest agent only.",
+             properties: ["name": vmName, "command": ["type": "string", "description": "Required unless terminal is true: then the user's shell"],
+                          "terminal": ["type": "boolean", "description": "Give it a terminal, \(TerminalKeys.cols) by \(TerminalKeys.rows) (default false)"]],
+             required: ["name"], destructive: true) { a in
+            var call = VMControl.JobCall(action: .start, id: VMControl.JobCall.newID())
+            guard a.values["terminal"] == nil || a.values["terminal"] is Bool else { throw VitrineError.invalidConfig("terminal must be true or false") }
+            if a.values["terminal"] as? Bool == true {
+                call.command = a.values["command"] == nil ? nil : try a.string("command")
+                (call.terminal, call.cols, call.rows) = (true, TerminalKeys.cols, TerminalKeys.rows)
+            } else { call.command = try a.string("command") }
             _ = try Jobs.ask(call, in: try a.vm())
             return [text("started job \(call.id ?? "")")]
         },
         Tool(name: "read_job", title: "Read a job",
-             description: "A job's state (running, exit code) and output, stdout and stderr together. Without offset the last 16 KiB, with it up to 64 KiB from that byte; the answer has the offset for the next read. wait: seconds to wait for the job to end before answering, instead of asking again and again.",
+             description: "A job's state (running, exit code) and output, stdout and stderr together. Without offset the last 16 KiB, with it up to 64 KiB from that byte; the answer has the offset for the next read. wait: seconds to wait for the job to end before answering, instead of asking again and again; for a terminal with an offset, until it writes something. A terminal's output comes without its escape sequences, which leaves full-screen programs hard to read.",
              properties: ["name": vmName, "job": jobID,
                           "offset": ["type": "number", "description": "Byte of the output to begin at"],
                           "wait": ["type": "number", "description": "Seconds, at most \(VMControl.JobCall.maxWait) (default 0)"]],
@@ -531,7 +537,24 @@ enum MCPServer {
             var call = VMControl.JobCall(action: .read, id: try Jobs.checkedID(try a.string("job")))
             if a.values["offset"] != nil { call.offset = Int64(max(0, try a.int("offset"))) }
             if a.values["wait"] != nil { call.wait = min(max(0, try a.int("wait")), VMControl.JobCall.maxWait) }
-            return [text(Jobs.formatRead(try Jobs.ask(call, in: try a.vm())))]
+            return [text(Jobs.formatRead(try Jobs.read(call, in: try a.vm())))]
+        },
+        Tool(name: "write_job", title: "Type into a job's terminal",
+             description: "Types into a job that was started with terminal: first text, then keys, and returns what the terminal wrote after that. text is typed as it is; add the key enter to run a line.",
+             properties: ["name": vmName, "job": jobID, "text": ["type": "string"],
+                          "keys": ["type": "array", "items": ["type": "string"], "description": "Named keys, in order: \(TerminalKeys.help)"],
+                          "wait": ["type": "number", "description": "The most seconds to wait for its output, at most 30 (default 5); it answers earlier once the output has paused"]],
+             required: ["name", "job"], destructive: true) { a in
+            let id = try Jobs.checkedID(try a.string("job"))
+            let typed = a.values["text"] == nil ? "" : try a.string("text")
+            guard a.values["keys"] == nil || a.values["keys"] is [String] else { throw VitrineError.invalidConfig("keys must be a list of names") }
+            let keys = a.values["keys"] as? [String] ?? []
+            guard !typed.isEmpty || !keys.isEmpty else { throw VitrineError.invalidConfig("nothing to type: give text or keys") }
+            let wait = a.values["wait"] == nil ? 5 : min(max(0, try a.int("wait")), 30)
+            let (answer, before) = try Jobs.type(id, { application in
+                try keys.reduce(Data(typed.utf8)) { try $0 + TerminalKeys.bytes($1, applicationKeys: application) }
+            }, wait: wait, in: try a.vm())
+            return [text(Jobs.formatRead(answer, after: before))]
         },
         Tool(name: "stop_job", title: "Stop a job",
              description: "Stops a job's command and what it started (except what moved to a session of its own, such as a daemon): asks them to end, and kills what is left after five seconds.",

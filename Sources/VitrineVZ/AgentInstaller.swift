@@ -193,17 +193,27 @@ public enum AgentInstaller {
     /// Swaps in the uploaded agent. The killed process holds its executable open for a moment, so
     /// the move is retried; the agent is restarted either way (the old one if the swap failed),
     /// and a failed swap is reported instead of leaving the guest without an agent.
+    /// It is copied next to the agent first: a file that is moved there from the user's home keeps
+    /// the permissions it had, with which programs that aren't elevated could change it and other
+    /// users not run it.
     static let windowsSwapScript = #"""
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # progress records would reach the caller as CLIXML
     $dst = Join-Path $env:ProgramFiles 'Vitrine\vitrine-agent.exe'
     $src = Join-Path $env:USERPROFILE 'vitrine-agent.new.exe'
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+    Remove-Item -Force "$dst.new" -ErrorAction SilentlyContinue
+    try { Copy-Item $src "$dst.new" } catch {
+      [Console]::Error.WriteLine("could not copy the new agent: $_")
+      Remove-Item -Force $src, "$dst.new" -ErrorAction SilentlyContinue
+      exit 1
+    }
+    Remove-Item -Force $src -ErrorAction SilentlyContinue
     Get-Process vitrine-agent -ErrorAction SilentlyContinue | Stop-Process -Force
     Get-Process vitrine-agent -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
     $ok = $false
     for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
-      try { Move-Item -Force $src $dst; $ok = $true } catch { Start-Sleep -Milliseconds 250 }
+      try { Move-Item -Force "$dst.new" $dst; $ok = $true } catch { Start-Sleep -Milliseconds 250 }
     }
     Start-ScheduledTask -TaskName 'Vitrine Agent'
     if (-not $ok) { [Console]::Error.WriteLine('could not replace vitrine-agent.exe (still in use)'); exit 1 }

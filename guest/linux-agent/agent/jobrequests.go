@@ -7,8 +7,9 @@ import (
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 )
 
-// maxJobRequests bounds the job requests one session has open (reads may wait).
-const maxJobRequests = 8
+// maxJobRequests bounds the job requests one session has open. Every open
+// terminal has a read that waits, and more than one window may show it.
+const maxJobRequests = 64
 
 // startJobRequest answers off the read loop. The end of the session ends a
 // wait, never a job.

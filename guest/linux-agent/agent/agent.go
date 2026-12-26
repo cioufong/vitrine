@@ -14,12 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cioufong/vitrine/guest/linux-agent/jobs"
 	"github.com/cioufong/vitrine/guest/linux-agent/protocol"
 )
 
 // Version is reported in Hello.
-const Version = "0.7.1"
+const Version = "0.8.0"
 
 // Polling intervals.
 var (
@@ -309,9 +308,7 @@ func (a *Agent) capabilities() []string {
 	}
 	if a.RemoteOps {
 		caps = append(caps, remoteCapabilities...)
-		if jobs.Supported {
-			caps = append(caps, "jobs")
-		}
+		caps = append(caps, "jobs", "terminals")
 	}
 	return caps
 }
