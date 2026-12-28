@@ -247,6 +247,9 @@ public final class SPICEClient: @unchecked Sendable {
         var tokens: UInt32 = 0, initialTokens: UInt32 = 0
         /// The latest requested size not yet sent.
         var pendingSize: (width: UInt32, height: UInt32)?
+        /// The latest size QEMU was told; spice-vdagent gets it once `modeLeadTime` has passed.
+        var announcedSize: (width: UInt32, height: UInt32)?
+        var announcedAt = DispatchTime(uptimeNanoseconds: 0)
 
         mutating func reset(connected: Bool, tokens: UInt32) {
             self.connected = connected; started = false; self.tokens = tokens; initialTokens = tokens
@@ -263,14 +266,32 @@ public final class SPICEClient: @unchecked Sendable {
         flushResizeLocked(on: main)
     }
 
+    /// How long QEMU's new mode gets to reach the guest's X server (it took under 0.1 s).
+    static let modeLeadTime: TimeInterval = 0.5
+
+    /// Sends a size to QEMU first and `modeLeadTime` later to spice-vdagent. Told at the same time,
+    /// spice-vdagent finds no mode of that size yet and makes its own, whose clock is 1000 times too
+    /// slow (0.23): with Linux 6.19 or later the guest's display then freezes. Caller holds `agentLock`.
     private func flushResizeLocked(on main: SPICESocket) {
-        guard agent.started, agent.tokens > 0, let size = agent.pendingSize else { return }
-        guard (try? main.send(SPICEProtocol.monitorsConfig(width: size.width, height: size.height))) != nil else { return }
-        agent.tokens -= 1
-        agent.pendingSize = nil
+        guard agent.started, agent.tokens > 0 else { return }
+        if let size = agent.pendingSize {
+            guard (try? main.send(SPICEProtocol.monitorsConfig(width: size.width, height: size.height, forQEMUOnly: true))) != nil else { return }
+            agent.tokens -= 1
+            agent.pendingSize = nil
+            agent.announcedSize = size
+            agent.announcedAt = .now()
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: agent.announcedAt + Self.modeLeadTime) { [weak self] in
+                guard let self, let main = self.currentSession?.main else { return }
+                self.agentLock.lock(); self.flushResizeLocked(on: main); self.agentLock.unlock()
+            }
+        } else if let size = agent.announcedSize, .now() >= agent.announcedAt + Self.modeLeadTime {
+            guard (try? main.send(SPICEProtocol.monitorsConfig(width: size.width, height: size.height))) != nil else { return }
+            agent.tokens -= 1
+            agent.announcedSize = nil
+        }
     }
 
-    /// Sends a client monitors config through the guest agent; waits for the agent (and for agent
+    /// Sends client monitors configs through the guest agent (see `flushResizeLocked`); waits for the agent (and for agent
     /// tokens) if needed, keeping only the latest size. Then tells `onDesktopSizeRequest`.
     public func requestDesktopSize(width: Int, height: Int) {
         guard width > 0, height > 0 else { return }

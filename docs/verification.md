@@ -41,7 +41,27 @@ Copies of an Ubuntu 26.04 VM (cloud image) made on Virtualization.framework, mov
 | Snapshot restored: a Virtualization.framework VM again, with its sparse disk and `/mnt/vitrine` | PASS |
 
 Before the conversion kept them, the same disk was `nvme0n1` and the adapter `enp0s5`. Not tried: Debian
-itself, direct kernel boot, and 3D in a moved VM with a desktop.
+itself and direct kernel boot. 3D in a moved VM with a desktop: see the next section.
+
+## Fixes after 0.6.0 (2026-12-28)
+
+Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.2.1. Branch `fix/060-field-test`, debug build, throwaway library, agent 0.8.1. Fedora 45 with
+Xfce made with `create-linux`, on Virtualization.framework and then moved to QEMU with 3D on (kernel 7.2.11, spice-vdagent 0.23.0).
+
+| Check | Before | After |
+|---|---|---|
+| `vitrinectl agent install` through a link to the app's `vitrinectl` in another folder, as Homebrew makes one | the agent's files weren't found | PASS |
+| `vitrinectl keys --text` with Chinese text, then Return at once | Return landed inside the text | PASS: 10 of 10 lines in order, each Return after a 3 s pause; 0 of 8 with QEMU's keyboard allowed to sleep |
+| 300 Chinese characters, before the review's changes; 150 after them | | PASS: complete and in order, 15 s and 6 s |
+| First key to a VM without a window | lost | PASS |
+| 3D desktop started with `run --gui` | black in 2 of the 3 series it was tried in, after 2 to 6 starts, and it stayed black | PASS: the display never froze in 26 starts. In 2 of them Xfce left its wallpaper black, with the panel and icons drawn; in one of those it was back after a resize |
+| 3D desktop resized with `vitrinectl display` | frozen for 23 s with the agent's repair alone | PASS: 4 sizes, twice, new content within 3 to 4 s with the check's own waits |
+| The same without the Vitrine agent running in the guest | | PASS: 4 sizes, each at once |
+
+The black display: spice-vdagent, told a new size before the guest has a mode for it, makes one whose clock is in kHz where X takes Hz. Linux 6.19
+and later time virtio-gpu's updates by it, and they stop. Vitrine now has QEMU offer the mode first and tells spice-vdagent half a second later; the agent
+leaves such a mode if the guest gets into one all the same, which can take 20 s. Return came late because systemd lets QEMU's USB keyboard sleep
+after 2 s; the agent's udev rules now keep it awake, so a VM needs its agent updated for that. Not tested: other desktops and distributions.
 
 ## Networks, isolation, sandboxes and backups with macOS (2026-12-25)
 
@@ -533,7 +553,7 @@ commit after e24fed7 that adds the script.
 | No build-machine paths in the runtime archive (0.1.1, `92d136eb…80b6`) | PASS: `scripts/tests/3d-runtime-check.sh` (h) finds no `/Users/`, `/private/tmp/`, `/private/var/folders/` or `build/runtime3d/` in any of the 123 files (binaries included), and (i) shows QEMU's data directories relocating to `<runtime>/bin/../share/qemu` (QEMU is now configured with the neutral prefix `/opt/vitrine-runtime3d`); the VM above found `efi-virtio.rom` there. Paths were rewritten in place (same length) inside embedded GPU code: 81 in the Metal library ANGLE embeds in GLESv2, and 3 in the LLVM bitcode modules embedded in dxmt-native (`air_msad`, `air_samplepos`, `air_tessellation`; dxmt-native's own Metal library is untouched). The tar entries are owned by root:wheel (check (j)). The Windows path (GLESv2 under `gl=es` with DXMT) needs a Windows smoke test before this archive is published |
 | Display size change under `vitrinectl run --gui` (`vitrinectl display NAME 1600x1000`), no Vulkan app run before | runtime 0.1.1, window following on: right after, the scanout is 1600×1000 and upright, with the panel and dock already moved and the newly exposed area still black until the desktop repaints; within 3 s the window-follow set the guest back to the window's size (1024×640), upright, and it stayed that way at 30 s |
 | Configured resolution on a 3D VM (`xres`/`yres`), with `agent-mouse=off` | PASS: configured 2560×1600, `vitrinectl screenshot` of the scanout 2560×1600 (QEMU's own default is 1280×800); QEMU started with `agent-mouse=off`. Pointer input with spice-vdagent: not measured |
-| Resize with spice-vdagent on a 3D VM | not measured |
+| Resize with spice-vdagent on a 3D VM | not measured here; see "Fixes after 0.6.0" |
 | Mac sleep/wake, several 3D VMs at once | not measured |
 
 Spike measurements (2026-12-02, same Mac, one-off builds before Vitrine integrated them; from

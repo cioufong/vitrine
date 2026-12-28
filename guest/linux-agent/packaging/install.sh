@@ -40,6 +40,7 @@ fi
 if command -v udevadm >/dev/null 2>&1; then
 	$sudo udevadm control --reload-rules || true
 	$sudo udevadm trigger --subsystem-match=virtio-ports || true
+	$sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=0627 || true
 fi
 
 # Enable for all users (works from root, unlike `systemctl --user enable`).

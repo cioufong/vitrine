@@ -289,7 +289,11 @@ public enum SPICEProtocol {
 
     /// One head at 0,0, sent as MSGC_MAIN_AGENT_DATA: VDAgentMessage + VDAgentMonitorsConfig
     /// + VDAgentMonConfig (height, width, depth, x, y).
-    public static func monitorsConfig(width: UInt32, height: UInt32) -> Data {
+    ///
+    /// spice-server hands it to QEMU, which offers the guest a mode of that size, and to the guest's
+    /// spice-vdagent, which sets it. `forQEMUOnly` adds four bytes: QEMU doesn't mind them, vdagentd
+    /// ignores a config whose length isn't exactly right.
+    public static func monitorsConfig(width: UInt32, height: UInt32, forQEMUOnly: Bool = false) -> Data {
         var config = Data()
         config.appendLE(UInt32(1))     // num_of_monitors
         config.appendLE(UInt32(0))     // flags
@@ -298,6 +302,7 @@ public enum SPICEProtocol {
         config.appendLE(UInt32(32))    // depth
         config.appendLE(Int32(0))      // x
         config.appendLE(Int32(0))      // y
+        if forQEMUOnly { config.appendLE(UInt32(0)) }
         var msg = Data()
         msg.appendLE(agentProtocol)
         msg.appendLE(agentMonitorsConfig)

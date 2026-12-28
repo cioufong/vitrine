@@ -858,7 +858,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         guard let account = config.account, account.remoteLogin else { return }
         let isMac = config.guestOS == .macOS
         let needsFinalize = isMac && account.setupFinalized != true
-        let needsAgent = account.agentInstalled != true && AgentInstaller.agentPackage(for: config.guestOS) != nil
+        let hasPackage = AgentInstaller.agentPackage(for: config.guestOS) != nil
+        let needsAgent = account.agentInstalled != true && hasPackage
+        if account.agentInstalled != true, !hasPackage { log.write("this build has no guest agent package; the agent isn't installed") }
         guard needsFinalize || needsAgent else { return }
         Task { [weak self] in
             let deadline = Date().addingTimeInterval(600)

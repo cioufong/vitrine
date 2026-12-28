@@ -66,6 +66,8 @@ public final class AgentSession {
     /// Round-trip latency of the last ping, for diagnostics.
     public private(set) var latency: TimeInterval?
     private var pingSentAt: [UInt64: TimeInterval] = [:]
+    /// Calls of `flush` waiting for the pong to the ping they sent.
+    private var flushes: [UInt64: CheckedContinuation<Bool, Never>] = [:]
     private let now: () -> TimeInterval
 
     private let token: String?
@@ -147,6 +149,27 @@ public final class AgentSession {
     public func send(_ message: AgentMessage) -> Bool {
         if isolated, Self.isKept(fromGuest: message) { return false }
         return channel.send(message)
+    }
+
+    /// Waits until the guest has handled everything sent before: agents take messages in order, input
+    /// included, so the answer to a ping sent now comes after it. False once the session is closed or
+    /// `deadline` has passed: on a serial port an agent that was restarted goes on in the same session
+    /// without having seen the ping. Main thread only, like the session.
+    @MainActor
+    public func flush(until deadline: Date) async -> Bool {
+        guard isReady else { return false }
+        pingNonce &+= 1
+        let nonce = pingNonce
+        return await withCheckedContinuation { waiting in
+            flushes[nonce] = waiting
+            guard send(.ping(nonce)) else {
+                flushes.removeValue(forKey: nonce)?.resume(returning: false)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { [weak self] in
+                self?.flushes.removeValue(forKey: nonce)?.resume(returning: false)
+            }
+        }
     }
 
     /// Bytes handed to `send` that haven't reached the guest yet (for dropping video frames).
@@ -288,6 +311,7 @@ public final class AgentSession {
         case .pong(let n):
             lastPong = now()
             if let sent = pingSentAt.removeValue(forKey: n) { latency = lastPong - sent }
+            flushes.removeValue(forKey: n)?.resume(returning: true)
         case .log(let s):
             onLog?("guest: \(s)")
         case .appIcon(let icon):
@@ -340,6 +364,9 @@ public final class AgentSession {
         pingTimer = nil
         if case .closed = state { return }
         state = .closed(error?.localizedDescription)
+        let waiting = flushes.values
+        flushes = [:]
+        waiting.forEach { $0.resume(returning: false) }
         onRemoteClose?()
     }
 
