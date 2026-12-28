@@ -17,6 +17,7 @@ import (
 const (
 	resizeDebounce = 300 * time.Millisecond
 	resizePoll     = 2 * time.Second
+	maxRepairs     = 5
 )
 
 // resizer makes X follow the display size the host asks for. virtio-gpu
@@ -28,6 +29,7 @@ type resizer struct {
 	root    xproto.Window
 	trigger chan struct{}
 	last    map[string]modeInfo // preferred mode last seen per output name
+	repairs map[string]int      // tries in a row to leave a mode with broken timings, per output name
 }
 
 // StartAutoResize watches RandR (events plus a 2 s poll) and switches
@@ -46,7 +48,7 @@ func (b *Backend) StartAutoResize() error {
 		conn.Close()
 		return fmt.Errorf("RandR 1.2+ required")
 	}
-	r := &resizer{b: b, conn: conn, root: b.root, trigger: make(chan struct{}, 1), last: map[string]modeInfo{}}
+	r := &resizer{b: b, conn: conn, root: b.root, trigger: make(chan struct{}, 1), last: map[string]modeInfo{}, repairs: map[string]int{}}
 	mask := uint16(randr.NotifyMaskScreenChange | randr.NotifyMaskCrtcChange | randr.NotifyMaskOutputChange)
 	if err := randr.SelectInputChecked(conn, b.root, mask).Check(); err != nil {
 		b.opts.Logf("RandR events unavailable (%v); polling only", err)
@@ -104,7 +106,7 @@ func (r *resizer) check() {
 	}
 	modes := make(map[uint32]modeInfo, len(res.Modes))
 	for _, m := range res.Modes {
-		modes[m.Id] = modeInfo{ID: m.Id, W: int(m.Width), H: int(m.Height)}
+		modes[m.Id] = modeInfo{ID: m.Id, W: int(m.Width), H: int(m.Height), Broken: brokenTimings(m.DotClock, m.Htotal, m.Vtotal)}
 	}
 	for _, out := range res.Outputs {
 		info, err := randr.GetOutputInfo(r.conn, out, res.ConfigTimestamp).Reply()
@@ -124,18 +126,29 @@ func (r *resizer) check() {
 		active := false
 		if info.Crtc != 0 {
 			if ci, err := randr.GetCrtcInfo(r.conn, info.Crtc, res.ConfigTimestamp).Reply(); err == nil && ci.Mode != 0 {
-				cur, active = modeInfo{ID: uint32(ci.Mode), W: int(ci.Width), H: int(ci.Height)}, true
+				cur, active = modeInfo{ID: uint32(ci.Mode), W: int(ci.Width), H: int(ci.Height), Broken: modes[uint32(ci.Mode)].Broken}, true
 			}
 		}
 		last, seen := r.last[name]
 		r.last[name] = pref
+		if !cur.Broken || last != pref {
+			delete(r.repairs, name) // left it, or there is another mode to try
+		}
 		if !shouldApply(seen, last, pref, cur, active) {
 			continue
 		}
-		r.b.opts.Logf("display %s: applying preferred mode %dx%d (was %dx%d)", name, pref.W, pref.H, cur.W, cur.H)
+		why := ""
+		if cur.Broken {
+			if r.repairs[name] >= maxRepairs {
+				continue // it doesn't work here; don't go on every poll
+			}
+			r.repairs[name]++
+			why = ", whose refresh rate is broken"
+		}
+		r.b.opts.Logf("display %s: applying preferred mode %dx%d (was %dx%d%s)", name, pref.W, pref.H, cur.W, cur.H, why)
 		if err := r.apply(res, out, info, pref); err != nil {
-			r.b.opts.Logf("RandR apply failed (%v); running xrandr --output %s --auto", err, name)
-			r.xrandrAuto(name)
+			r.b.opts.Logf("RandR apply failed (%v); running xrandr --output %s", err, name)
+			r.xrandr(name, pref)
 		}
 		return // one output per pass; the resulting events trigger another check
 	}
@@ -191,13 +204,13 @@ func (r *resizer) apply(res *randr.GetScreenResourcesReply, out randr.Output, in
 	return nil
 }
 
-func (r *resizer) xrandrAuto(output string) {
+func (r *resizer) xrandr(output string, mode modeInfo) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "xrandr", "--output", output, "--auto")
+	cmd := exec.CommandContext(ctx, "xrandr", "--output", output, "--mode", fmt.Sprintf("0x%x", mode.ID))
 	cmd.Env = append(os.Environ(), "DISPLAY="+r.b.display)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		r.b.opts.Logf("xrandr --auto failed: %v %s", err, out)
+		r.b.opts.Logf("xrandr failed: %v %s", err, out)
 	}
 }
 

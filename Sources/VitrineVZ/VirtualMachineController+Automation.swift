@@ -45,7 +45,7 @@ extension VirtualMachineController {
             let run = virtualMachine
             try await automationInput.run(until: deadline) { [self] in
                 try stillRunning(run)
-                try await automationView().type(chords, until: deadline)
+                try await automationInputView(until: deadline).type(chords, until: deadline)
             }
             return VMControl.Response(ok: true)
         case .pointer:
@@ -53,7 +53,7 @@ extension VirtualMachineController {
             let run = virtualMachine
             try await automationInput.run(until: deadline) { [self] in
                 try stillRunning(run)
-                let view = try automationView()
+                let view = try await automationInputView(until: deadline)
                 if let sink = automationSink, sink.view === view, let size = view.guestPixelSize {
                     let scale = NSScreen.main?.backingScaleFactor ?? 2
                     sink.setViewSize(CGSize(width: size.width / scale, height: size.height / scale))
@@ -120,11 +120,12 @@ extension VirtualMachineController {
     /// so any character arrives whatever the guest's keyboard layout, but only into a logged-in
     /// session the agent runs in. An agent that may not inject input (macOS without Accessibility)
     /// gets the text pasted instead, see `pasteText`. Queued with the display input so the two
-    /// don't interleave.
+    /// don't interleave, and answered once the guest has typed it, so what is sent next (Return)
+    /// comes after it.
     func handleAgentText(_ request: VMControl.Request) async throws -> VMControl.Response {
-        let deadline = Date().addingTimeInterval(VMControl.automationTimeout - 2)
         guard state == .running else { throw VitrineError.invalidConfig("\(bundle.name) isn't running") }
         let text = request.text ?? ""
+        let deadline = Date().addingTimeInterval(VMControl.textTimeout(text) - 2)
         guard text.count <= VMControl.maxKeyChords else {
             throw VitrineError.invalidConfig("\(text.count) characters are more than \(VMControl.maxKeyChords) at once; send them in parts")
         }
@@ -138,9 +139,7 @@ extension VirtualMachineController {
                 throw VitrineError.unsupported("\(bundle.name)'s guest agent isn't connected (it may still be starting, or nobody is logged in)")
             }
             if hello.capabilities.contains("input") {
-                for event in events where !agent.send(.key(event)) {
-                    throw VitrineError.backend("the guest agent disconnected while typing")
-                }
+                try await AgentTyping.type(events, through: agent, until: deadline)
                 return
             }
             guard !agentLacksDesktop else {
@@ -166,7 +165,7 @@ extension VirtualMachineController {
     /// clipboard then gets the Mac's content back, which it held before; otherwise the pasted text
     /// stays on it.
     private func pasteText(_ pieces: [PastedText.Piece], through agent: AgentSession, until deadline: Date) async throws {
-        let view = try automationView()
+        let view = try await automationInputView(until: deadline)
         for piece in pieces {
             switch piece {
             case .key(let key):
@@ -190,6 +189,25 @@ extension VirtualMachineController {
             throw VitrineError.invalidConfig("\(bundle.name) stopped before this input's turn")
         }
     }
+
+    /// `automationView` once it takes input: one just made drops keys and clicks until it has shown
+    /// the guest's first frame. A display that stays without one (a guest still booting) gets the
+    /// input after `firstFrameTimeout` all the same, but none does after `deadline`, when the client
+    /// has given up.
+    private func automationInputView(until deadline: Date) async throws -> GuestDisplayView {
+        let run = virtualMachine
+        let latest = Date().addingTimeInterval(Self.firstFrameTimeout)
+        while true {
+            try stillRunning(run)
+            guard Date() < deadline else { throw VitrineError.backend("the guest display took too long to appear") }
+            // Looked up again each time: opening the VM's window replaces the invisible one.
+            let view = try automationView()
+            if Thumbnailer.surface(in: view) != nil || Date() >= latest { return view }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    nonisolated static let firstFrameTimeout: TimeInterval = 3
 
     /// The view presenting the guest: the owner's (window or seamless sink) if it has one, else an
     /// invisible sink made for automation, closed again once the owner presents the VM itself.
@@ -248,6 +266,10 @@ enum QEMUOwnerDisplay {
                        timeout: TimeInterval = resizeTimeout, guestOS: VMConfig.GuestOS = .linux,
                        routedThroughAgent: Bool = false, vmName: String? = nil) async throws -> (Int, Int) {
         guard width > 0, height > 0 else { throw VitrineError.invalidConfig("\(width)x\(height) isn't a display size") }
+        // spice-vdagent rounds a width down to a multiple of 8 (VESA CVT) and, for one QEMU offers unrounded,
+        // makes a mode of its own that freezes the display (see `SPICEClient.flushResizeLocked`).
+        func takenWidth(_ w: Int) -> Int { routedThroughAgent || w < 8 ? w : w & ~7 }
+        let width = takenWidth(width)
         let start = (display.width, display.height)
         guard display.supportsResize else { throw VitrineError.unsupported("this VM's display can't be resized") }
         display.requestDesktopSize(width: width, height: height)
@@ -267,12 +289,12 @@ enum QEMUOwnerDisplay {
                 }
             }
         } catch {
-            withdraw(display, keeping: start)
+            withdraw(display, keeping: (takenWidth(start.0), start.1))
             throw error
         }
         let now = (display.width, display.height)
         if now != start, now.0 > 0, now.1 > 0 { return now }
-        withdraw(display, keeping: start)
+        withdraw(display, keeping: (takenWidth(start.0), start.1))
         if routedThroughAgent, start.0 > 0, start.1 > 0 { return start }
         throw VitrineError.unsupported("the display stayed \(start.0)x\(start.1): " + resizeFix(guestOS: guestOS, vmName: vmName))
     }
@@ -310,6 +332,47 @@ final class AutomationInputQueue {
         }
         tail = Task { @MainActor in _ = try? await task.value }
         try await task.value
+    }
+}
+
+/// Types through an agent that takes input, a part at a time.
+@MainActor
+enum AgentTyping {
+    /// Code points before waiting for the guest. An agent answers no pings while it types, so a long
+    /// text sent at once would look like a guest that stopped responding.
+    static let scalarsPerPart = 32
+
+    /// The events (a press and a release per character) cut into parts of about `scalarsPerPart`,
+    /// never between a press and its release. An emoji can be many code points, each typed on its own.
+    static func parts(_ events: [KeyEvent]) -> [Range<Int>] {
+        var parts: [Range<Int>] = [], start = 0, scalars = 0
+        for i in stride(from: 0, to: events.count, by: 2) {
+            scalars += max(1, events[i].text.unicodeScalars.count)
+            let end = min(i + 2, events.count)
+            if scalars >= scalarsPerPart || end == events.count {
+                parts.append(start..<end)
+                (start, scalars) = (end, 0)
+            }
+        }
+        return parts
+    }
+
+    /// Returns once the guest has typed everything.
+    static func type(_ events: [KeyEvent], through agent: AgentSession, until deadline: Date) async throws {
+        for part in parts(events) {
+            guard Date() < deadline else { throw tooSlow(part.lowerBound, of: events.count) }
+            for event in events[part] where !agent.send(.key(event)) {
+                throw VitrineError.backend("the guest agent disconnected while typing")
+            }
+            guard await agent.flush(until: deadline) else {
+                guard agent.isReady else { throw VitrineError.backend("the guest agent disconnected while typing") }
+                throw tooSlow(part.lowerBound, of: events.count)
+            }
+        }
+    }
+
+    private static func tooSlow(_ typed: Int, of all: Int) -> VitrineError {
+        .backend("the guest agent is typing too slowly or was restarted: only the first \(typed / 2) of \(all / 2) characters are known to be typed")
     }
 }
 

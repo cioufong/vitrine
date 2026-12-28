@@ -156,7 +156,8 @@ This installs:
   into the user manager and starts the service at login (needed on desktops
   that never reach `graphical-session.target`, e.g. XFCE)
 - `/etc/udev/rules.d/70-vitrine-agent.rules` — lets the logged-in user and that account open the
-  QEMU virtio-serial port (it is root-only by default)
+  QEMU virtio-serial port (it is root-only by default), and keeps QEMU's USB keyboard from
+  sleeping, which would delay the first key after a pause
 
 Manual control:
 

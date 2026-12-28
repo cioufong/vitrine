@@ -319,8 +319,8 @@ final class SPICEClientTests: XCTestCase {
 
         var tokens = Data(); tokens.le(UInt32(10))
         server.send(.main, type: SPICEProtocol.mainAgentConnectedTokens, payload: tokens)
-        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData).map(\.payload), [monitorsPayload(1280, 800)])
-        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData])
+        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 2).map(\.payload), resizePayloads(1280, 800))
+        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData, SPICEProtocol.mainAgentData])
     }
 
     private func mainTypes() -> [UInt16] {
@@ -331,15 +331,35 @@ final class SPICEClientTests: XCTestCase {
         SPICEProtocol.monitorsConfig(width: w, height: h).dropFirst(6)
     }
 
+    /// What one resize sends: the size for QEMU, then for the guest's spice-vdagent.
+    private func resizePayloads(_ w: UInt32, _ h: UInt32) -> [Data] {
+        [SPICEProtocol.monitorsConfig(width: w, height: h, forQEMUOnly: true).dropFirst(6), monitorsPayload(w, h)]
+    }
+
     func testResizeSendsMonitorsConfig() throws {
         // Agent attached at INIT: AGENT_START right away, then each request goes out as agent data.
         server.agentConnected = true
         let c = try connect()
         XCTAssertNotNil(server.waitFor(.main, type: SPICEProtocol.mainAgentStart).first)
         c.requestDesktopSize(width: 1024, height: 768)
-        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData)
-        XCTAssertEqual(data.first?.payload, monitorsPayload(1024, 768))
-        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData])
+        let asked = Date()
+        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 2)
+        XCTAssertGreaterThan(Date().timeIntervalSince(asked), SPICEClient.modeLeadTime * 0.8, "spice-vdagent was told before the mode is there")
+        XCTAssertEqual(data.map(\.payload), resizePayloads(1024, 768))
+        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData, SPICEProtocol.mainAgentData])
+    }
+
+    /// Sizes that follow each other quickly all go to QEMU; spice-vdagent only gets the last one.
+    func testOnlyTheLastOfQuickResizesReachesVDAgent() throws {
+        server.agentConnected = true
+        let c = try connect()
+        c.requestDesktopSize(width: 800, height: 600)
+        c.requestDesktopSize(width: 1024, height: 768)
+        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 3)
+        XCTAssertEqual(data.map(\.payload), [resizePayloads(800, 600)[0]] + resizePayloads(1024, 768))
+        Thread.sleep(forTimeInterval: SPICEClient.modeLeadTime + 0.2)
+        XCTAssertTrue(server.sync(.main))
+        XCTAssertEqual(server.messages(on: .main).filter { $0.type == SPICEProtocol.mainAgentData }.count, 3)
     }
 
     func testResizeWaitsForAgent() throws {
@@ -352,9 +372,9 @@ final class SPICEClientTests: XCTestCase {
         // The guest agent connects later: AGENT_START, then the latest requested size.
         var tokens = Data(); tokens.le(UInt32(10))
         server.send(.main, type: SPICEProtocol.mainAgentConnectedTokens, payload: tokens)
-        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData)
-        XCTAssertEqual(data.map(\.payload), [monitorsPayload(1280, 800)])
-        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData])
+        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 2)
+        XCTAssertEqual(data.map(\.payload), resizePayloads(1280, 800))
+        XCTAssertEqual(mainTypes(), [SPICEProtocol.mainAgentStart, SPICEProtocol.mainAgentData, SPICEProtocol.mainAgentData])
     }
 
     /// Every valid request reaches `onDesktopSizeRequest` (a Windows guest's agent takes it there)
@@ -375,7 +395,7 @@ final class SPICEClientTests: XCTestCase {
         // Kept once the monitors config went out (unlike the pending size), and without a hook.
         var tokens = Data(); tokens.le(UInt32(10))
         server.send(.main, type: SPICEProtocol.mainAgentConnectedTokens, payload: tokens)
-        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData).map(\.payload), [monitorsPayload(1920, 1080)])
+        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 2).map(\.payload), resizePayloads(1920, 1080))
         c.onDesktopSizeRequest = nil
         c.requestDesktopSize(width: 1024, height: 768)
         XCTAssertEqual(c.lastRequestedSize.map { [$0.width, $0.height] }, [1024, 768])
@@ -395,8 +415,13 @@ final class SPICEClientTests: XCTestCase {
 
         var one = Data(); one.le(UInt32(1))
         server.send(.main, type: SPICEProtocol.mainServerAgentToken, payload: one)
-        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 2)
-        XCTAssertEqual(data.map(\.payload), [monitorsPayload(800, 600), monitorsPayload(1280, 800)])
+        XCTAssertEqual(server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 2).count, 2)
+        Thread.sleep(forTimeInterval: SPICEClient.modeLeadTime + 0.2)
+        XCTAssertTrue(server.sync(.main))
+        XCTAssertEqual(server.messages(on: .main).filter { $0.type == SPICEProtocol.mainAgentData }.count, 2, "exceeded the agent tokens")
+        server.send(.main, type: SPICEProtocol.mainServerAgentToken, payload: one)
+        let data = server.waitFor(.main, type: SPICEProtocol.mainAgentData, count: 3)
+        XCTAssertEqual(data.map(\.payload), [resizePayloads(800, 600)[0]] + resizePayloads(1280, 800))
     }
 
     func testAgentDataFromServerIsReturnedAsTokens() throws {

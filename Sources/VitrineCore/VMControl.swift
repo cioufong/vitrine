@@ -208,6 +208,10 @@ public enum VMControl {
     /// `automationTimeout` (about 10 ms each).
     public static let maxKeyChords = 2000
 
+    /// How long a client waits for a `text` answer, which comes once the guest has typed it all. The
+    /// Linux agent needs about 40 ms for a code point its keyboard layout doesn't have.
+    public static func textTimeout(_ text: String) -> TimeInterval { automationTimeout + 0.06 * TimeInterval(text.unicodeScalars.count) }
+
     /// Requests are small; responses carry command output (two streams of 256 KiB, up to six
     /// bytes each once escaped).
     public static let maxResponseLine = 4 << 20

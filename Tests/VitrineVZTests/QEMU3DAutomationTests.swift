@@ -93,6 +93,23 @@ final class QEMU3DAutomationTests: XCTestCase {
         XCTAssertEqual(viewSaw.count, 1)
     }
 
+    /// spice-vdagent rounds widths down to a multiple of 8, and freezes the display if QEMU offered another.
+    func testOwnerResizeAsksForAWidthTheGuestTakes() async throws {
+        let d = StubDisplay()
+        d.size = (1280, 800)
+        d.applyResize = { d, w, h in d.size = (w, h) }
+        let size = try await QEMUOwnerDisplay.resize(d, width: 1500, height: 901, timeout: 5)
+        XCTAssertEqual([size.0, size.1], [1496, 901])
+        XCTAssertEqual(d.requested.count, 1)
+    }
+
+    func testWithdrawnRequestAlsoAsksForAWidthTheGuestTakes() async throws {
+        let d = StubDisplay()
+        d.size = (1366, 768)
+        _ = try? await QEMUOwnerDisplay.resize(d, width: 1920, height: 1080, timeout: 0.2)
+        XCTAssertEqual(d.requested.last.map { [$0.0, $0.1] }, [1360, 768])
+    }
+
     func testOwnerResizeAtTheSizeAlreadyReturnsAtOnce() async throws {
         let d = StubDisplay()
         d.size = (1920, 1080)

@@ -61,8 +61,9 @@ enum VMAutomation {
         guard b.runningPID() != nil else { throw VitrineError.invalidConfig("\(b.name) is not running") }
     }
 
-    static func control(_ b: VMBundle, _ r: VMControl.Request) throws -> VMControl.Response {
-        let resp = try VMControl.send(r, to: b, timeout: VMControl.automationTimeout)
+    static func control(_ b: VMBundle, _ r: VMControl.Request,
+                        timeout: TimeInterval = VMControl.automationTimeout) throws -> VMControl.Response {
+        let resp = try VMControl.send(r, to: b, timeout: timeout)
         guard resp.ok else { throw VitrineError.backend(resp.error ?? "the VM's owner refused") }
         return resp
     }
@@ -117,7 +118,8 @@ enum VMAutomation {
         let request = VMControl.Request(op: .text, text: text)
         let response: VMControl.Response
         do {
-            response = try isQEMU(b) ? withInputLock(b) { try control(b, request) } : control(b, request)
+            let timeout = VMControl.textTimeout(text)
+            response = try isQEMU(b) ? withInputLock(b) { try control(b, request, timeout: timeout) } : control(b, request, timeout: timeout)
         } catch {
             guard let notOnKeyboard else { throw error }
             throw VitrineError.unsupported("\(reason(notOnKeyboard)); nor can the guest agent: \(reason(error))")

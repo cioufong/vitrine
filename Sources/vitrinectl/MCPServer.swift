@@ -474,7 +474,7 @@ enum MCPServer {
             return [text(button == "none" ? "moved" : "clicked")]
         },
         Tool(name: "type_text", title: "Type text",
-             description: "Types text into the focused place in the guest; a newline presses Return. method: keyboard = keys on the VM's US-layout keyboard (works at boot menus, installers and login screens; only characters a US keyboard has, and the guest should use a US layout); agent = the guest agent inserts the text (any characters, such as accents, CJK or emoji, whatever the guest's layout; needs the agent connected in a logged-in session); auto (default) = keyboard when every character is on it, agent otherwise. At most \(VMControl.maxKeyChords) characters per call; split longer text.",
+             description: "Types text into the focused place in the guest; a newline presses Return. method: keyboard = keys on the VM's US-layout keyboard (works at boot menus, installers and login screens; only characters a US keyboard has, and the guest should use a US layout); agent = the guest agent inserts the text (any characters, such as accents, CJK or emoji, whatever the guest's layout; needs the agent connected in a logged-in session); auto (default) = keyboard when every character is on it, agent otherwise. At most \(VMControl.maxKeyChords) characters per call, and with the agent better 500 (it can take 60 ms for each); split longer text.",
              properties: ["name": vmName, "text": ["type": "string"],
                           "method": ["type": "string", "enum": ["auto", "keyboard", "agent"]]],
              required: ["name", "text"], destructive: true) { a in

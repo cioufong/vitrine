@@ -168,6 +168,14 @@ final class SPICEProtocolTests: XCTestCase {
             + "01000000" + "00000000"
             + "38040000" + "80070000" + "20000000" + "00000000" + "00000000")
         XCTAssertEqual(SPICEProtocol.monitorsConfig(width: 1920, height: 1080), expected)
+
+        // For QEMU only: the same with four more bytes, counted in both the frame's size (at 2) and the
+        // agent message's (at 6 + 16), which is what vdagentd compares.
+        let longer = SPICEProtocol.monitorsConfig(width: 1920, height: 1080, forQEMUOnly: true)
+        XCTAssertEqual(longer.count, expected.count + 4)
+        XCTAssertEqual([UInt8](expected[2..<6]) + [UInt8](longer[2..<6]), [48, 0, 0, 0, 52, 0, 0, 0])
+        XCTAssertEqual([UInt8](expected[22..<26]) + [UInt8](longer[22..<26]), [28, 0, 0, 0, 32, 0, 0, 0])
+        XCTAssertEqual(longer.dropFirst(26), expected.dropFirst(26) + Data(count: 4))
     }
 
     func testControlMessages() throws {

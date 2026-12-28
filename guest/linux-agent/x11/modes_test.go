@@ -4,7 +4,7 @@ import "testing"
 
 func TestPreferredMode(t *testing.T) {
 	all := map[uint32]modeInfo{
-		10: {10, 1920, 1080}, 11: {11, 1280, 800}, 12: {12, 2560, 1600}, 13: {13, 0, 0},
+		10: {10, 1920, 1080, false}, 11: {11, 1280, 800, false}, 12: {12, 2560, 1600, false}, 13: {13, 0, 0, false},
 	}
 	// Preferred (and first listed) wins even if not the largest.
 	if m, ok := preferredMode([]uint32{11, 10, 12}, 1, all); !ok || m.ID != 11 {
@@ -18,13 +18,18 @@ func TestPreferredMode(t *testing.T) {
 	if m, ok := preferredMode([]uint32{99, 13, 12}, 1, all); !ok || m.ID != 12 {
 		t.Fatalf("skip unknown: %+v %v", m, ok)
 	}
+	// A mode with broken timings is passed over, even when listed first.
+	all[14] = modeInfo{14, 1536, 960, true}
+	if m, ok := preferredMode([]uint32{14, 11}, 1, all); !ok || m.ID != 11 {
+		t.Fatalf("skip broken: %+v %v", m, ok)
+	}
 	if _, ok := preferredMode(nil, 0, all); ok {
 		t.Fatal("empty list")
 	}
 }
 
 func TestShouldApply(t *testing.T) {
-	big, small, other := modeInfo{1, 1920, 1200}, modeInfo{2, 1280, 800}, modeInfo{3, 1024, 768}
+	big, small, other := modeInfo{1, 1920, 1200, false}, modeInfo{2, 1280, 800, false}, modeInfo{3, 1024, 768, false}
 	cases := []struct {
 		name               string
 		seen               bool
@@ -33,7 +38,9 @@ func TestShouldApply(t *testing.T) {
 	}{
 		{"startup mismatch", false, modeInfo{}, big, small, true, true},
 		{"startup match", false, modeInfo{}, big, big, true, false},
-		{"same size, other id", true, big, big, modeInfo{9, 1920, 1200}, true, false},
+		{"same size, other id", true, big, big, modeInfo{9, 1920, 1200, false}, true, false},
+		{"same size, broken timings", true, big, big, modeInfo{9, 1920, 1200, true}, true, true},
+		{"other size, broken timings", true, big, big, modeInfo{9, 1024, 768, true}, true, true},
 		{"host resized (preferred changed)", true, small, big, small, true, true},
 		{"user picked another mode", true, big, big, other, true, false},
 		{"unlit output", true, big, big, modeInfo{}, false, true},
@@ -54,5 +61,28 @@ func TestScreenSize(t *testing.T) {
 	}
 	if mw, mh := screenMM(1920, 1080); mw != 508 || mh != 286 {
 		t.Fatalf("mm: %dx%d", mw, mh)
+	}
+}
+
+func TestBrokenTimings(t *testing.T) {
+	cases := []struct {
+		name   string
+		clock  uint32
+		ht, vt uint16
+		want   bool
+	}{
+		{"spice-vdagent's 1536x960", 100_250, 1696, 988, true},
+		{"the same mode in Hz", 100_250_000, 1696, 988, false},
+		{"EDID 1536x960", 154_380_000, 2073, 993, false},
+		{"spice-vdagent's 640x480", 23_500, 800, 494, true},
+		{"24 Hz cinema mode", 74_250_000, 2750, 1125, false},
+		{"8K at 30 Hz", 1_188_000_000, 9000, 4400, false},
+		{"no clock", 0, 1696, 988, false},
+		{"no totals", 100_250, 0, 0, false},
+	}
+	for _, c := range cases {
+		if got := brokenTimings(c.clock, c.ht, c.vt); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
 	}
 }
