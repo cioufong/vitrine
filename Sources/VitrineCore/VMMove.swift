@@ -49,6 +49,8 @@ public enum VMMove {
         case original(name: String, volume: String, twice: Bool, note: String)
         case remains(name: String, volume: String, twice: Bool, note: String)
         case notTrashed(path: String, reason: Failure)
+        /// The VM isn't where it was moved to, nor in the library: `original` is what there is of it.
+        case onlyOriginal(name: String, original: String)
         case left(name: String, path: String)
         case unreadable(path: String)
         case failed(name: String, reason: Failure)
@@ -86,6 +88,8 @@ public enum VMMove {
                 return connect(volume, twice, note, "to have the remains of an interrupted move of \(name) removed")
             case .notTrashed(let path, let reason):
                 return "the VM was moved, but the original couldn't be put in the Trash (\(reason.localizedDescription)). Delete it yourself: \(path)"
+            case .onlyOriginal(let name, let original):
+                return "\(name) isn't in the library any more, nor where it was moved to, but the original is still in \(original). Move it into the library to use it, or delete it if you don't need it"
             case .left(let name, let path): return "something is left of a move of \(name) in \(path); look at it and delete it yourself"
             case .unreadable(let path): return "the note of an interrupted move at \(path) can't be read"
             case .failed(let name, let reason): return "a move of \(name) can't be finished yet: \(reason.localizedDescription)"
@@ -605,12 +609,15 @@ public enum VMMove {
                 if isDone, known == nil, let from = note.from.flatMap(place), isVM(from) { known = from.path }
                 var ifGone: Leftover.IfGone?
                 if case .notConnected = error.problem {
-                    ifGone = isDone && hadBefore && known != nil ? .forget : .delete(note: work.path, hasCopy: isVM(aside))
+                    ifGone = isDone && hadBefore ? .forget : .delete(note: work.path, hasCopy: isVM(aside))
                 }
                 return .waiting(name: note.name, reason: error, original: known, ifGone: ifGone)
             }
         } else if !isVM(entry) {
-            if isForgotten { return .left(name: note.name, path: work.path) }
+            if isForgotten {
+                if let original { return .onlyOriginal(name: note.name, original: original) }
+                return .left(name: note.name, path: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
+            }
             if let original { return .putAside(name: note.name, original: original) }
             return .replaced(name: note.name, by: entry.path, left: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
         }

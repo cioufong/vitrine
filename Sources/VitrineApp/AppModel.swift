@@ -341,7 +341,8 @@ final class AppModel: ObservableObject {
         }
         guard quit else { return false }
         // Never leave a backend running behind a quitting app (a VM stuck starting or stopping).
-        for c in liveControllers {
+        // One that macOS didn't turn off ends with Vitrine.
+        for c in liveControllers where c.runProblem != .didNotStop {
             c.note("still \(c.state) when Vitrine quit; forced off")
             await c.forceStop()
         }

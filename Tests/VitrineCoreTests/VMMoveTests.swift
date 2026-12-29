@@ -391,6 +391,7 @@ final class VMMoveTests: XCTestCase {
             guard case .waiting(_, _, let original?, .forget)? = problems.first, problems.count == 1 else { XCTFail("\(label): \(problems)"); continue }
             XCTAssertEqual(try contents(URL(fileURLWithPath: original)), before, label)
             try VMLibrary.remove(try XCTUnwrap(VMLibrary.unavailable().first))
+            VMMove.finishInterrupted(in: library, hooks: hooks())
             let found = try VMLibrary.find("dev")
             XCTAssertEqual(MCPPathPolicy.resolve(found.url.path), MCPPathPolicy.resolve(vm.url.path), label)
             XCTAssertEqual(try contents(found.url), before, label)
@@ -417,6 +418,7 @@ final class VMMoveTests: XCTestCase {
         guard case .waiting(_, _, nil, .delete(let note, hasCopy: true))? = problems.first else { return XCTFail("\(problems)") }
         XCTAssertTrue(fm.fileExists(atPath: note + "/dev.vitrinevm/disk.img"))
         try VMLibrary.remove(try XCTUnwrap(VMLibrary.unavailable().first))
+        VMMove.finishInterrupted(in: library, hooks: hooks())
         XCTAssertTrue(fm.fileExists(atPath: note + "/dev.vitrinevm/disk.img"))
         XCTAssertEqual(VMLibrary.list(), [])
         try Self.attach()
@@ -430,9 +432,14 @@ final class VMMoveTests: XCTestCase {
         VMMove.Hooks.standard = failing
         try fm.removeItem(at: library.appendingPathComponent("dev.vitrinevm"))
         try fm.removeItemForcibly(at: far.appendingPathComponent("dev.vitrinevm"))
-        guard case .left(_, let path)? = VMMove.finishInterrupted(in: library, hooks: failing).first else { return XCTFail() }
-        XCTAssertTrue(fm.fileExists(atPath: path + "/dev.vitrinevm/disk.img"))
+        guard case .onlyOriginal(_, let original)? = VMMove.finishInterrupted(in: library, hooks: failing).first else { return XCTFail() }
+        XCTAssertTrue(fm.fileExists(atPath: original + "/disk.img"))
         XCTAssertEqual(VMLibrary.list(), [])
+        // What the message says to do works.
+        try fm.moveItem(atPath: original, toPath: library.appendingPathComponent("dev.vitrinevm").path)
+        XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [])
+        try VMLibrary.find("dev").withExclusiveLock {}
+        try checkClean("original")
     }
 
     func testARunningVMIsRefused() throws {

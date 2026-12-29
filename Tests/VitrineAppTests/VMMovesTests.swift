@@ -115,6 +115,7 @@ final class VMMovesTests: XCTestCase {
             .original(name: "dev", volume: "T7", twice: false, note: "/a/b"), .original(name: "dev", volume: "T7", twice: true, note: "/a/b"),
             .remains(name: "dev", volume: "T7", twice: false, note: "/a/b"), .notTrashed(path: "/a/b", reason: .other("T7")), .left(name: "dev", path: "/a/b"),
             .unreadable(path: "/a/b"), .failed(name: "dev", reason: .other("T7")),
+            .onlyOriginal(name: "dev", original: "/a/b"),
             .waiting(name: "dev", reason: away, original: nil, ifGone: .delete(note: "/a/b", hasCopy: false)),
             .waiting(name: "dev", reason: away, original: nil, ifGone: .delete(note: "/a/b", hasCopy: true)),
         ]
@@ -140,7 +141,7 @@ final class VMMovesTests: XCTestCase {
             return all
         }
         let english = texts(Bundle(for: VMMovesTests.self))
-        XCTAssertEqual(english.count, 21 + 6 + 12 + 19 + 2 + 2 + 4 + 1)
+        XCTAssertEqual(english.count, 21 + 6 + 13 + 19 + 2 + 2 + 4 + 1)
         XCTAssertEqual(Set(english).count, english.count)
         for language in ["ja", "zh-Hans", "zh-Hant"] {
             let translated = try texts(Catalog.bundle(language))

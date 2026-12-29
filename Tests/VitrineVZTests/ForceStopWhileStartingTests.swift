@@ -178,6 +178,7 @@ final class ForceStopWhileStartingTests: XCTestCase {
         // It ends after all, by itself.
         try await powerOff(vm)
         try await wait("the end") { c.state == .stopped }
+        XCTAssertNil(c.lastError)
         XCTAssertFalse(c.bundle.holdsRunLock)
         XCTAssertFalse(c.hasLiveBackend)
         c.powerOff = powerOff

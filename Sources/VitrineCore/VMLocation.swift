@@ -375,7 +375,8 @@ public extension VMLibrary {
         }
     }
 
-    /// Forgets a VM that can't be used now. Nothing is touched but the pointer, and what an interrupted move left.
+    /// Forgets a VM that can't be used now. Nothing is touched but the pointer. `VMMove.finishInterrupted`
+    /// is to follow: when a move to a disk that is gone for good was cut short, the original takes the VM's place again.
     static func remove(_ vm: UnavailableVM) throws {
         guard VMLocation.isPointer(vm.pointer) else { throw VMMove.Failure.isVM(path: vm.pointer.path) }
         let own = [VMLocation.fileName, "config.json", "run.lock", ".DS_Store"]
@@ -384,8 +385,6 @@ public extension VMLibrary {
             throw VMMove.Failure.otherFiles(folder: vm.pointer.path, names: others.sorted().joined(separator: ", "))
         }
         try removePointer(vm.pointer)
-        // A move to a disk that is gone for good: the original takes the VM's place again.
-        VMMove.finishInterrupted(in: vm.pointer.deletingLastPathComponent())
     }
 
     /// Takes the pointer away in one step.

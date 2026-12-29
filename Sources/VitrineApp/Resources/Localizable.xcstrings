@@ -17705,6 +17705,28 @@
           }
         }
       }
+    },
+    "“%@” isn't in the library any more, nor where it was moved to. The original is still in %@. Move it into the library to use it, or delete it if you don't need it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”はライブラリにも移動先にもありませんが、元の仮想マシンは %2$@ に残っています。使う場合はライブラリに移し、不要な場合は削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”已不在虚拟机库中，也不在移动的目标位置，但原来的虚拟机仍在 %2$@。要使用它，请将它移到虚拟机库中；不需要的话，请删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」已經不在虛擬機器庫，也不在搬去的位置，但原本那份還在 %2$@。要用的話，請把它移到虛擬機器庫；不需要就刪除。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

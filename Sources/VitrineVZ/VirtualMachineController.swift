@@ -499,7 +499,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Turns a VM off. False when macOS doesn't answer in time, or can't do it: the VM may still use its disk then.
     private func hasEnded(_ vm: VZVirtualMachine) async -> Bool {
-        // `.stopping`: an earlier attempt is still under way. In other states without `canStop` there is nothing to end.
+        // `.stopping`: an earlier attempt is still under way. The others are as good as ended: off, or about to be let go by the start or suspend under way.
         guard vm.canStop || vm.state == .stopping else { return true }
         return await Self.finishes(within: forceStopTimeout) { [powerOff] in
             if vm.canStop { try? await powerOff(vm) }
@@ -515,7 +515,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         state = .error
         Task { [weak self] in
             while let self, self.virtualMachine === vm, self.state == .error {
-                if vm.state == .stopped || vm.state == .error { return self.didStop(error: nil) }
+                if vm.state == .stopped { return self.didStop(error: nil) }
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
@@ -583,6 +583,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Saves RAM + device state to the bundle and stops. The next `start()` resumes instantly.
     public func suspend() async throws {
         if state == .error, backend != nil {
+            if runProblem == .didNotStop, let lastError { throw VitrineError.backend(lastError) }
             throw VitrineError.backend("\(bundle.name) is in an unknown state after a failed suspend; force it off")
         }
         if config.features.disposable, state == .running || state == .paused {
@@ -1413,6 +1414,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     // MARK: Teardown
 
     private func didStop(error: Error?) {
+        if runProblem == .didNotStop { lastError = nil } // it did now
         tearDownRuntime()
         agentRetryTask?.cancel()
         agentRetryTask = nil
