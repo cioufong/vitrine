@@ -15671,7 +15671,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机已挂起。请先恢复运行，然后关机。"
+            "value": "虚拟机已挂起。请先继续运行，然后关机。"
           }
         },
         "zh-Hant": {
@@ -18663,7 +18663,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机已挂起。请先恢复运行，并在虚拟机内的“特殊”菜单中选择“关机”。"
+            "value": "虚拟机已挂起。请先继续运行，并在虚拟机内的“特殊”菜单中选择“关机”。"
           }
         },
         "zh-Hant": {
@@ -18685,7 +18685,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机已挂起。请先恢复运行，并在虚拟机内的苹果菜单中选择“关机”。"
+            "value": "虚拟机已挂起。请先继续运行，并在虚拟机内的苹果菜单中选择“关机”。"
           }
         },
         "zh-Hant": {
@@ -18707,7 +18707,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法恢复运行"
+            "value": "无法继续运行"
           }
         },
         "zh-Hant": {
