@@ -21,7 +21,7 @@ final class MCPPathPolicyTests: XCTestCase {
     func testOrdinaryPathsAreAllowed() {
         XCTAssertNil(policy.protectedRoot(for: home.appendingPathComponent("Projects").path))
         XCTAssertNil(policy.protectedRoot(for: home.appendingPathComponent("Projects/new/out.txt").path)) // not there yet
-        XCTAssertNil(policy.protectedRoot(for: "/tmp"))
+        XCTAssertNil(policy.protectedRoot(for: "/usr/share/dict"))
     }
 
     func testSecretsAndAutorunLocationsAreProtected() {

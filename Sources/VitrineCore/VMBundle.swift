@@ -146,6 +146,7 @@ public struct VMBundle: Sendable, Hashable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(config)
+        guard !VMLocation.isPointer(url) else { throw movedError }
         // Never makes the package's folder: a disk that was pulled out would get an empty VM where it was.
         try data.write(to: configURL, options: .atomic)
         // For a moved VM the library keeps the network settings, to know them without its disk.
@@ -155,6 +156,9 @@ public struct VMBundle: Sendable, Hashable {
             do { try location.write(to: pointer.url) } catch { appendToLog("could not update \(pointer.url.path): \(error.localizedDescription)") }
         }
     }
+
+    /// Whoever still has the VM where it was must not write there: that is the library's pointer to it now.
+    private var movedError: VitrineError { .backend("VM \(name) was moved to another folder; open it again") }
 
     /// Creates a new bundle directory with the given config. Fails if it already exists.
     @discardableResult
@@ -292,6 +296,8 @@ public struct VMBundle: Sendable, Hashable {
         if BundleLocks.shared.fd(for: key) != nil {
             throw VitrineError.backend("VM \(name) is already in use by this process")
         }
+        guard !VMLocation.isPointer(url) else { throw movedError }
+        try VMMove.checkIsSettled(self)
         let fd = open(key, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
         guard fd >= 0 else { throw VitrineError.io("cannot open \(key): \(String(cString: strerror(errno)))") }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {

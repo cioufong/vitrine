@@ -13,6 +13,7 @@ final class WindowsSetupProgressTests: XCTestCase {
         config.disks = [.init(path: "disk.img")]
         config.installMedia = "windows.iso"
         config.extraMedia = ["seed.iso"]
+        try FileManager.default.createDirectory(at: bundle.url, withIntermediateDirectories: true)
         try bundle.saveConfig(config)
         for name in ["disk.img", "windows.iso", "seed.iso"] {
             try Data("fixture".utf8).write(to: bundle.resolve(name))

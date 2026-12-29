@@ -62,6 +62,8 @@ public struct VMLocation: Codable, Equatable, Sendable {
             func text<T>(_ field: T) -> String { withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
             guard info.f_flags & UInt32(MNT_LOCAL) != 0, text(info.f_mntfromname).hasPrefix("/dev/") else { return nil }
             let mountPoint = text(info.f_mntonname)
+            // macOS itself, which says it has the UUID of its data's volume.
+            if mountPoint == "/", info.f_flags & UInt32(MNT_RDONLY) != 0 { return nil }
             // A new URL each time: a URL keeps what it was told once.
             guard let values = try? URL(fileURLWithPath: mountPoint, isDirectory: true).resourceValues(forKeys: [.volumeUUIDStringKey, .volumeNameKey]),
                   let uuid = values.volumeUUIDString else { return nil }

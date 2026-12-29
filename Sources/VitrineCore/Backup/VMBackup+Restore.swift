@@ -193,6 +193,7 @@ extension VMBackup {
     private static let reservedNames = SnapshotStore.memoryFiles + [
         ".installing", ".unpacked", "run.lock", "snapshots", "snapshot.json", "disposable-session.json", "agent.token", "ssh_known_hosts", "cache",
         "transfer", "thumbnail.png", "vitrine.log", "console.log", "qemu.log", "vitrinectl-run.log", "state.qemusave.partial", "efivars.fd.new",
+        VMLocation.fileName, VMMove.markerName,
     ]
 
     /// The settings of a VM as a restore takes them over. Everything a restore refuses about the settings and

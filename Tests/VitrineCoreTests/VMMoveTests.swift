@@ -1,0 +1,317 @@
+import XCTest
+@testable import VitrineCore
+
+/// Moving a VM out of the library and back, and what is left when that is cut short at any point.
+final class VMMoveTests: XCTestCase {
+    private var root: URL!, library: URL!, trash: URL!
+    private var savedHome: String?
+    private let fm = FileManager.default
+    /// A disk of its own, made once for all tests.
+    nonisolated(unsafe) private static var image: URL!, disk: URL!
+
+    override class func setUp() {
+        let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("move-disk-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        image = base.appendingPathComponent("disk.sparseimage")
+        disk = base.appendingPathComponent("mount")
+        _ = try? hdiutil(["create", "-size", "2g", "-fs", "APFS", "-volname", "T7", "-type", "SPARSE", "-quiet", image.path])
+        _ = try? attach()
+    }
+
+    override class func tearDown() {
+        _ = try? detach()
+        try? FileManager.default.removeItem(at: image.deletingLastPathComponent())
+    }
+
+    private static func attach() throws { try hdiutil(["attach", image.path, "-nobrowse", "-quiet", "-mountpoint", disk.path]) }
+    private static func detach() throws { try hdiutil(["detach", disk.path, "-force", "-quiet"]) }
+    private static func hdiutil(_ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw VitrineError.io("hdiutil \(arguments.first ?? "") failed") }
+    }
+
+    override func setUpWithError() throws {
+        root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("move-\(UUID().uuidString)")
+        library = root.appendingPathComponent("library")
+        trash = root.appendingPathComponent("trash")
+        for folder in [library!, trash!, near, far] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        savedHome = ProcessInfo.processInfo.environment["VITRINE_HOME"]
+        setenv("VITRINE_HOME", library.path, 1)
+    }
+
+    override func tearDownWithError() throws {
+        if let savedHome { setenv("VITRINE_HOME", savedHome, 1) } else { unsetenv("VITRINE_HOME") }
+        for folder in [root!, far] { try? fm.removeItemForcibly(at: folder) }
+    }
+
+    /// On the library's disk, and on another.
+    private var near: URL { root.appendingPathComponent("near") }
+    private var far: URL { Self.disk.appendingPathComponent("VMs") }
+
+    private func makeVM(_ name: String = "dev") throws -> VMBundle {
+        var config = VMConfig(name: name)
+        config.disks = [.init(path: "disk.img")]
+        let bundle = try VMBundle.create(at: VMLibrary.bundleURL(named: name), config: config)
+        // Data, a hole, zeros that were written, and data at an odd end.
+        let disk = bundle.url.appendingPathComponent("disk.img")
+        XCTAssertTrue(fm.createFile(atPath: disk.path, contents: Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })))
+        let handle = try FileHandle(forWritingTo: disk)
+        try handle.seek(toOffset: 40 << 20)
+        try handle.write(contentsOf: Data(count: 2 << 20))
+        try handle.seek(toOffset: 100 << 20)
+        try handle.write(contentsOf: Data("the end".utf8))
+        try handle.close()
+        try fm.createDirectory(at: bundle.url.appendingPathComponent("tpm/deep"), withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: bundle.url.appendingPathComponent("tpm/deep/state"))
+        chmod(bundle.url.appendingPathComponent("tpm/deep/state").path, 0o600)
+        try Data("not for a copy".utf8).write(to: bundle.lockURL)
+        return bundle
+    }
+
+    /// All files but the lock, with what is in them.
+    private func contents(_ url: URL) throws -> [String: Data] {
+        var found: [String: Data] = [:]
+        for path in try fm.subpathsOfDirectory(atPath: url.path) where path != "run.lock" && path != "vitrine.log" {
+            var isFolder: ObjCBool = false
+            _ = fm.fileExists(atPath: url.appendingPathComponent(path).path, isDirectory: &isFolder)
+            found[path] = isFolder.boolValue ? Data() : try Data(contentsOf: url.appendingPathComponent(path))
+        }
+        return found
+    }
+
+    private func hooks(crashAfter step: VMMove.Hooks.Step? = nil) -> VMMove.Hooks {
+        var hooks = VMMove.Hooks()
+        hooks.after = { if $0 == step { throw VMMove.Hooks.Crash() } }
+        let trash = trash!
+        hooks.trash = { url in
+            let to = trash.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+            // As the Finder: also from another disk's folder.
+            try FileManager.default.moveItem(at: url, to: to)
+            return to
+        }
+        return hooks
+    }
+
+    private func move(_ bundle: VMBundle, to folder: URL?, _ hooks: VMMove.Hooks? = nil) throws -> VMMove.Outcome {
+        try VMMove.move(bundle, to: folder, library: library, cancellation: .init(), hooks: hooks ?? self.hooks(), progress: { _ in })
+    }
+
+    /// The folders of the library and the destinations have nothing hidden left in them.
+    private func checkClean(_ message: String) throws {
+        for folder in [library!, near, far] {
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix(".") }, [], "\(message): \(folder.lastPathComponent)")
+        }
+    }
+
+    func testThereAndBack() throws {
+        let vm = try makeVM(), before = try contents(vm.url), size = DiskImage.allocatedSize(of: vm.url.appendingPathComponent("disk.img"))
+        for (step, folder) in [far, near, nil, near, far, nil].enumerated() {
+            let from = try VMLibrary.find("dev")
+            var seen: [VMMove.Progress] = []
+            let outcome = try VMMove.move(from, to: folder, library: library, cancellation: .init(), hooks: hooks()) { seen.append($0) }
+            XCTAssertNil(outcome.problem)
+            XCTAssertEqual(MCPPathPolicy.resolve(outcome.bundle.url.path), MCPPathPolicy.resolve((folder ?? library).appendingPathComponent("dev.vitrinevm").path))
+            XCTAssertEqual(MCPPathPolicy.resolve(try VMLibrary.find("dev").url.path), MCPPathPolicy.resolve(outcome.bundle.url.path))
+            XCTAssertEqual(try contents(outcome.bundle.url), before, "\(step)")
+            XCTAssertEqual(try contents(try XCTUnwrap(outcome.trashed)), before, "\(step)")
+            // The hole stays one, and so do zeros that had room.
+            XCTAssertLessThanOrEqual(DiskImage.allocatedSize(of: outcome.bundle.url.appendingPathComponent("disk.img")), size)
+            let mode = try fm.attributesOfItem(atPath: outcome.bundle.url.appendingPathComponent("tpm/deep/state").path)[.posixPermissions] as? Int
+            XCTAssertEqual(mode, 0o600)
+            XCTAssertEqual(seen.last, .init(stage: .checking, fraction: 1))
+            XCTAssertFalse(outcome.bundle.isLocked)
+            try outcome.bundle.withExclusiveLock {}
+            try checkClean("\(step)")
+            for other in [far, near] where other != folder { XCTAssertEqual(try fm.contentsOfDirectory(atPath: other.path), []) }
+        }
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: library.path), ["dev.vitrinevm"])
+    }
+
+    /// Killed after each step of each kind of move: there is one VM, whole, and the next look clears up.
+    func testKilledAtEveryStep() throws {
+        let ways: [(name: String, from: URL?, to: URL?)] = [("out", nil, far), ("back", far, nil), ("across", far, near), ("near", nil, near)]
+        for way in ways {
+            for step in VMMove.Hooks.Step.allCases {
+                let label = "\(way.name), \(step)"
+                let original = try makeVM(), id = try original.loadConfig().id
+                let before = try contents(original.url)
+                var vm = original
+                if let from = way.from { vm = try move(vm, to: from).bundle }
+                XCTAssertThrowsError(try move(vm, to: way.to, hooks(crashAfter: step)), label) { XCTAssertTrue($0 is VMMove.Hooks.Crash, "\(label): \($0)") }
+
+                // Before anything is cleared up: the library already has the VM, whole.
+                let found = try VMLibrary.find("dev")
+                XCTAssertEqual(try found.loadConfig().id, id, label)
+                XCTAssertEqual(try contents(found.url).filter { $0.key != VMMove.markerName }, before, label)
+                XCTAssertEqual(VMLibrary.list().count, 1, label)
+
+                // Whoever uses it next clears up.
+                try found.withExclusiveLock {}
+                XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [], label)
+                XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before, label)
+                try checkClean(label)
+                let packages = try [library!, near, far].flatMap { try fm.contentsOfDirectory(atPath: $0.path) }
+                let isAway = !VMLocation.isPointer(VMLibrary.bundleURL(named: "dev"))
+                XCTAssertEqual(packages.count, isAway ? 1 : 2, "\(label): \(packages)")
+
+                try VMLibrary.find("dev").deleteSafely()
+                XCTAssertEqual(try fm.contentsOfDirectory(atPath: library.path), [], label)
+            }
+        }
+    }
+
+    /// The disk is gone when it is time to clear up: nothing is removed, until it is back.
+    func testClearingUpWaitsForTheDisk() throws {
+        for step in [VMMove.Hooks.Step.copied, .named, .switched] {
+            let vm = try makeVM(), before = try contents(vm.url)
+            XCTAssertThrowsError(try move(vm, to: far, hooks(crashAfter: step)))
+            try Self.detach()
+            XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()).count, 1, "\(step)")
+            if step == .switched {
+                // Both are kept: the copy on the disk, and the original beside the pointer.
+                XCTAssertThrowsError(try VMLibrary.find("dev"))
+                let work = try XCTUnwrap(try fm.contentsOfDirectory(atPath: library.path).first { $0.hasPrefix(VMMove.prefix) })
+                XCTAssertEqual(try contents(library.appendingPathComponent(work).appendingPathComponent("dev.vitrinevm")), before)
+            } else {
+                try VMLibrary.find("dev").withExclusiveLock {}
+            }
+            try Self.attach()
+            XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [], "\(step)")
+            XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before, "\(step)")
+            try checkClean("\(step)")
+            try VMLibrary.find("dev").deleteSafely()
+        }
+    }
+
+    func testTheUnfinishedCopyCannotBeStartedByItsPath() throws {
+        let vm = try makeVM()
+        XCTAssertThrowsError(try move(vm, to: near, hooks(crashAfter: .named)))
+        let copy = VMBundle(url: near.appendingPathComponent("dev.vitrinevm"))
+        // In a library that knows nothing of the move, as another Mac's.
+        let other = root.appendingPathComponent("other")
+        try fm.createDirectory(at: other, withIntermediateDirectories: true)
+        setenv("VITRINE_HOME", other.path, 1)
+        XCTAssertThrowsError(try copy.withExclusiveLock {}) { XCTAssertTrue($0.localizedDescription.contains(VMMove.markerName)) }
+        XCTAssertTrue(fm.fileExists(atPath: copy.configURL.path))
+        setenv("VITRINE_HOME", library.path, 1)
+        // In its own it is what a move that didn't happen left.
+        XCTAssertThrowsError(try copy.withExclusiveLock {})
+        XCTAssertFalse(fm.fileExists(atPath: copy.url.path))
+        XCTAssertNoThrow(try VMLibrary.find("dev").withExclusiveLock {})
+    }
+
+    func testCancelAndErrorsLeaveTheVMWhereItWas() throws {
+        let vm = try makeVM(), before = try contents(vm.url)
+        for stage in [VMMove.Progress.Stage.copying, .checking] {
+            let cancellation = BackupCancellation()
+            XCTAssertThrowsError(try VMMove.move(vm, to: far, library: library, cancellation: cancellation, hooks: hooks()) {
+                if $0.stage == stage { cancellation.cancel() }
+            })
+            XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before)
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: far.path), [])
+            try checkClean("\(stage)")
+        }
+        // What was written isn't what is read back.
+        var faulty = hooks()
+        let far = far
+        faulty.after = { step in
+            guard step == .copied else { return }
+            let work = try XCTUnwrap(try FileManager.default.contentsOfDirectory(atPath: far.path).first { $0.hasPrefix(VMMove.prefix) })
+            let handle = try FileHandle(forUpdating: far.appendingPathComponent(work).appendingPathComponent("dev.vitrinevm/disk.img"))
+            try handle.seek(toOffset: 50 << 20)
+            try handle.write(contentsOf: Data([1]))
+            try handle.close()
+        }
+        XCTAssertThrowsError(try move(vm, to: far, faulty)) { XCTAssertTrue($0.localizedDescription.contains("faulty"), "\($0)") }
+        // Settings that change during the move.
+        var changing = hooks()
+        changing.after = { if $0 == .checked { try vm.updateConfig { $0.cpuCount += 1 } } }
+        XCTAssertThrowsError(try move(vm, to: far, changing)) { XCTAssertTrue($0.localizedDescription.contains("changed"), "\($0)") }
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: far.path), [])
+        try checkClean("errors")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: trash.path), [])
+        XCTAssertFalse(vm.isLocked)
+    }
+
+    func testNothingIsReplaced() throws {
+        let vm = try makeVM(), there = far.appendingPathComponent("dev.vitrinevm")
+        try Data("mine".utf8).write(to: there)
+        XCTAssertThrowsError(try move(vm, to: far))
+        try fm.removeItem(at: there)
+        // It appears only during the move.
+        var hooks = hooks()
+        hooks.after = { if $0 == .checked { try Data("mine".utf8).write(to: there) } }
+        XCTAssertThrowsError(try move(vm, to: far, hooks))
+        XCTAssertEqual(try Data(contentsOf: there), Data("mine".utf8))
+        XCTAssertNoThrow(try VMLibrary.find("dev").loadConfig())
+        try checkClean("replaced")
+    }
+
+    func testTheOriginalStaysWhenItCannotGoToTheTrash() throws {
+        let vm = try makeVM()
+        var failing = hooks()
+        failing.trash = { _ in throw VitrineError.io("no Trash") }
+        let outcome = try move(vm, to: far, failing)
+        XCTAssertTrue(try XCTUnwrap(outcome.problem).contains("no Trash"))
+        XCTAssertNil(outcome.trashed)
+        try VMLibrary.find("dev").withExclusiveLock {}
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: trash.path), [])
+        XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: trash.path).count, 1)
+        try checkClean("trash")
+    }
+
+    /// The library's folder is another VM by now: neither it nor what the move left is touched.
+    func testAnotherVMInTheLibraryIsLeftAlone() throws {
+        let vm = try makeVM()
+        XCTAssertThrowsError(try move(vm, to: near, hooks(crashAfter: .named)))
+        try fm.moveItem(at: vm.url, to: trash.appendingPathComponent("dev.vitrinevm"))
+        let other = try VMBundle.create(at: vm.url, config: VMConfig(name: "dev"))
+        XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()).count, 1)
+        XCTAssertNoThrow(try other.loadConfig())
+        XCTAssertTrue(fm.fileExists(atPath: near.appendingPathComponent("dev.vitrinevm/disk.img").path))
+    }
+
+    func testWhatCannotBeMoved() throws {
+        let vm = try makeVM()
+        func refused(_ text: String, to folder: URL? = nil, line: UInt = #line) {
+            XCTAssertThrowsError(try move(vm, to: folder ?? near), line: line) { XCTAssertTrue($0.localizedDescription.contains(text), "\($0.localizedDescription)", line: line) }
+        }
+        refused("in the VM library", to: library)
+        let inside = near.appendingPathComponent("other.vitrinevm")
+        try fm.createDirectory(at: inside, withIntermediateDirectories: false)
+        refused("in a VM", to: inside)
+        try fm.removeItem(at: inside)
+        refused("not found", to: root.appendingPathComponent("nowhere"))
+        XCTAssertThrowsError(try move(vm, to: nil))
+        try Data().write(to: vm.savedStateURL)
+        refused("suspended")
+        try fm.removeItem(at: vm.savedStateURL)
+        try vm.updateConfig { $0.disks[0].path = vm.url.appendingPathComponent("disk.img").path }
+        refused("full path")
+        try vm.updateConfig { $0.disks[0].path = "disk.img" }
+        try vm.acquireRunLock()
+        refused("already in use")
+        vm.releaseRunLock()
+        var full = hooks()
+        full.freeSpace = { _ in 600 << 20 }
+        XCTAssertNoThrow(try VMMove.plan(vm, to: far, library: library, hooks: full))
+        full.freeSpace = { _ in 501 << 20 }
+        XCTAssertThrowsError(try move(vm, to: far, full))
+        XCTAssertNil(try VMMove.plan(vm, to: near, library: library, hooks: full).size)
+        try checkClean("refused")
+    }
+
+    /// Whoever still has the VM where it was can't write into the pointer.
+    func testTheOldPlaceIsNotWrittenTo() throws {
+        let vm = try makeVM(), config = try vm.loadConfig()
+        _ = try move(vm, to: far)
+        XCTAssertThrowsError(try vm.saveConfig(config))
+        XCTAssertThrowsError(try vm.acquireRunLock())
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: vm.url.path), [VMLocation.fileName])
+    }
+}

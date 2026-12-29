@@ -302,7 +302,7 @@ final class BackupExportTests: XCTestCase {
     func testDisksWithoutClones() throws {
         let disk = try attachDisk("ExFAT", size: "2g")
         for (place, name) in [(disk.appendingPathComponent("library"), "exFAT"), (root.appendingPathComponent("elsewhere"), "another volume")] {
-            // The second time only the library is on the other disk.
+            // The second time only the library is on the other disk: the clones are made next to the VM.
             let bundle = try makeVM(in: place)
             let library = disk.appendingPathComponent("library"), url = disk.appendingPathComponent("\(name).vitrinebackup")
             var hooks = VMBackup.Hooks()
@@ -312,7 +312,7 @@ final class BackupExportTests: XCTestCase {
                 if step.fraction < 1 { stagesLocked[step.stage, default: []].insert(bundle.isLocked) }
                 XCTAssertFalse(try self.names(library).contains { $0.hasPrefix(".vitrine-export-") })
             }
-            XCTAssertEqual(stagesLocked[.writing], [true], name)
+            XCTAssertEqual(stagesLocked[.writing], [name == "exFAT"], name)
             XCTAssertEqual(stagesLocked[.checking], [false], name)
             XCTAssertEqual(try unpack(url).manifest.files.map(\.path).sorted(), Self.exported, name)
 
@@ -534,7 +534,7 @@ final class BackupExportTests: XCTestCase {
         XCTAssertThrowsError(try export(bundle, to: url, hooks: .init(freeSpace: {
             if $0 != disk { questions += 1 }
             return $0 == disk || questions < 3 ? 100 * gigabyte : 4 * gigabyte
-        }))) { XCTAssertTrue($0.localizedDescription.contains("VM library"), "\($0)") }
+        }))) { XCTAssertTrue($0.localizedDescription.contains("the disk with the VM"), "\($0)") }
         try assertNothingLeft(bundle)
         // Without room from the start there are none.
         try export(bundle, to: url, hooks: .init(freeSpace: { $0 == disk ? 100 * gigabyte : 4 * gigabyte })) {
