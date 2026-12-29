@@ -653,7 +653,9 @@ do {
         if let size = VMCloner.fullCopySize(of: src) {
             fputs("\(src.name) is on another disk than the library: copying \(formatBytes(size)), which can take a while\n", stderr)
         }
-        let out = try VMCloner.clone(src, to: VMLibrary.bundleURL(named: newName), newName: newName)
+        let out = stoppable(leaves: "no VM was created") { cancellation in
+            try VMCloner.clone(src, to: VMLibrary.bundleURL(named: newName), newName: newName, cancellation: cancellation)
+        }
         print("cloned \(src.name) → \(out.url.path)")
 
     case "move":

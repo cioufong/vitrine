@@ -68,9 +68,9 @@ final class AppModel: ObservableObject {
     /// Moved VMs that can't be found now.
     @Published private(set) var unavailable: [UnavailableVM] = []
     /// Moves that were cut short and can't be finished yet.
-    @Published var moveProblems: [String] = []
+    @Published var moveProblems: [VMMove.Leftover] = []
     /// VMs that are copied in full, by path: a clone of one on another disk.
-    @Published private(set) var cloning: Set<String> = []
+    @Published private(set) var cloning: [String: BackupCancellation] = [:]
 
     /// VMs that another process (vitrinectl) runs, by path, as far as the Control Center's cards have seen.
     @Published private(set) var runningElsewhere: Set<String> = []
@@ -83,16 +83,17 @@ final class AppModel: ObservableObject {
     }
 
     /// An import, an export or a move to QEMU runs that quitting would stop.
-    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy || qemuConversions.isBusy || moves.isBusy }
+    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy || qemuConversions.isBusy || moves.isBusy || !cloning.isEmpty }
 
     /// Asks before what is under way is thrown away by quitting. True to go ahead.
     private func confirmStoppingTransfer() -> Bool {
         if qemuConversions.isBusy {
             guard Self.confirmStoppingMove() else { return false }
-            if !importSession.isBusy, !exportSession.isBusy, !moves.isBusy { return true }
+            if !importSession.isBusy, !exportSession.isBusy, !moves.isBusy, cloning.isEmpty { return true }
         }
-        if moves.isBusy {
-            guard Self.confirmStoppingMove(String(localized: "A virtual machine is being moved")) else { return false }
+        if moves.isBusy || !cloning.isEmpty {
+            let title = moves.isBusy ? String(localized: "A virtual machine is being moved") : String(localized: "A virtual machine is being cloned")
+            guard Self.confirmStoppingMove(title) else { return false }
             if !importSession.isBusy, !exportSession.isBusy { return true }
         }
         guard exportSession.isBusy else { return Self.confirmStoppingImport() }
@@ -112,6 +113,8 @@ final class AppModel: ObservableObject {
         await exportSession.cancelAndWait()
         await qemuConversions.cancelAndWait()
         await moves.cancelAndWait()
+        for cancellation in cloning.values { cancellation.cancel() }
+        while !cloning.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
     }
 
     private static func confirmStoppingMove(_ title: String = String(localized: "A virtual machine is being moved to QEMU")) -> Bool {
@@ -579,15 +582,18 @@ final class AppModel: ObservableObject {
         question.addButton(withTitle: String(localized: "Cancel"))
         NSApp.activate()
         guard question.runModal() == .alertFirstButtonReturn else { return }
-        cloning.insert(bundle.url.path)
+        let cancellation = BackupCancellation()
+        cloning[bundle.url.path] = cancellation
         Task {
             do {
                 let copyName = name
-                let out = try await Task.detached { try VMCloner.clone(bundle, to: dest, newName: copyName) }.value
+                let out = try await Task.detached { try VMCloner.clone(bundle, to: dest, newName: copyName, cancellation: cancellation) }.value
                 refresh()
                 selection = out
+            } catch VitrineError.cancelled {
+                refresh()
             } catch { report(error, "Clone failed") }
-            cloning.remove(bundle.url.path)
+            cloning[bundle.url.path] = nil
         }
     }
 

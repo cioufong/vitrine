@@ -56,6 +56,7 @@ enum VMMoveText {
         switch error {
         case let refusal as VMMove.Refusal: return message(for: refusal, bundle: bundle)
         case let problem as VMLocation.ProblemError: return message(for: problem, bundle: bundle)
+        case let left as VMMove.Leftover: return message(for: left, bundle: bundle)
         case is BackupError: return BackupText.message(for: error, bundle: bundle)
         default: return error.localizedDescription
         }
@@ -77,12 +78,38 @@ enum VMMoveText {
         case .readOnly: String(localized: "This disk can only be read.", bundle: bundle)
         case .notAPFS: String(localized: "This disk isn't formatted as APFS, so the empty space in the virtual machine would take up room too. Choose an APFS disk.", bundle: bundle)
         case .noPermission: String(localized: "You have no permission to save in this folder.", bundle: bundle)
-        case .unrecognizable: String(localized: "Vitrine couldn't recognize this disk again after it was disconnected.", bundle: bundle)
+        case .unrecognizable: String(localized: "Vitrine wouldn't recognize this disk again once it was disconnected.", bundle: bundle)
         case .twoDisks: String(localized: "Two connected disks have the same identity: one is a copy of the other. Disconnect one of them.", bundle: bundle)
         case .insideLibrary: String(localized: "This folder is in the library. Choose one outside.", bundle: bundle)
         case .insideVM: String(localized: "This folder is in a virtual machine.", bundle: bundle)
         case .insideTrash: String(localized: "This folder is in the Trash.", bundle: bundle)
         case .synced: String(localized: "This folder is synced with the cloud, which would upload the virtual machine and could take its files away.", bundle: bundle)
+        }
+    }
+
+    static func message(for left: VMMove.Leftover, bundle: Bundle = .main) -> String {
+        func connect(_ volume: String, _ twice: Bool, _ note: String) -> String {
+            if twice { return message(for: .init(name: "", problem: .twoVolumes(volume: volume)), bundle: bundle) }
+            return String(localized: "Connect the disk “\(volume)”. If it is gone for good, delete the folder \(note).", bundle: bundle)
+        }
+        switch left {
+        case .waiting(let name, let reason, let original):
+            let text = String(localized: "The interrupted move of “\(name)” can't be finished yet: \(message(for: reason, bundle: bundle))", bundle: bundle)
+            return text + (original.map { "\n" + String(localized: "The original is in \($0).", bundle: bundle) } ?? "")
+        case .replaced(let name, let by, let left):
+            return String(localized: "The interrupted move of “\(name)” can't be finished: something else is in \(by). What the move left is in \(left).", bundle: bundle)
+        case .putAside(let name, let original):
+            return String(localized: "The interrupted move of “\(name)” can't be finished: another virtual machine has its place in the library, and the original is in \(original). Keep the one you want and delete the other.", bundle: bundle)
+        case .original(let name, let volume, let twice, let note):
+            return String(localized: "“\(name)” was moved, but the original still has to go to the Trash.", bundle: bundle) + " " + connect(volume, twice, note)
+        case .remains(let name, let volume, let twice, let note):
+            return String(localized: "The interrupted move of “\(name)” left an unfinished copy that has to be removed.", bundle: bundle) + " " + connect(volume, twice, note)
+        case .notTrashed(let path, let reason):
+            return String(localized: "The original couldn't be put in the Trash: \(reason) Delete it yourself: \(path)", bundle: bundle)
+        case .left(let name, let path):
+            return String(localized: "Something is left of the move of “\(name)” in \(path). Look at it and delete it yourself.", bundle: bundle)
+        case .unreadable(let path): return String(localized: "The record of an interrupted move in \(path) can't be read.", bundle: bundle)
+        case .failed(let name, let reason): return String(localized: "The move of “\(name)” can't be finished yet: \(reason)", bundle: bundle)
         }
     }
 
@@ -154,14 +181,14 @@ extension AppModel {
     func move(_ bundle: VMBundle, to folder: URL?) async {
         do {
             let outcome = try await moves.run(bundle, to: folder)
-            refresh()
+            finishMoves() // also shows what a move that was stopped couldn't clear up
             guard let outcome else { return }
             selection = bundles.first { $0.name == bundle.name }
             if let problem = outcome.problem {
-                alert = .init(title: String(localized: "“\(bundle.name)” was moved, but the original is still there"), message: problem)
+                alert = .init(title: String(localized: "“\(bundle.name)” was moved, but something is left to do"), message: VMMoveText.message(for: problem))
             }
         } catch {
-            refresh()
+            finishMoves()
             reportMove(error)
         }
     }
@@ -185,18 +212,18 @@ extension AppModel {
 
     /// A disk came or went: VMs on it do too, and a move that was cut short may be finished now.
     func watchVolumes() {
-        let center = NSWorkspace.shared.notificationCenter
+        let center = NSWorkspace.shared.notificationCenter, library = VMLibrary.root
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.finishMoves() }
+                MainActor.assumeIsolated { self?.finishMoves(in: library) }
             }
         }
     }
 
-    func finishMoves() {
+    func finishMoves(in library: URL = VMLibrary.root) {
         refresh()
         Task { [weak self] in
-            let problems = await Task.detached(priority: .utility) { VMMove.finishInterrupted() }.value
+            let problems = await Task.detached(priority: .utility) { VMMove.finishInterrupted(in: library) }.value
             guard let self else { return }
             if self.moveProblems != problems { self.moveProblems = problems }
             self.refresh()

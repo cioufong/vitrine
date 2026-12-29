@@ -1,5 +1,6 @@
 import AppKit
 import VitrineCore
+import os
 import VitrineAgentHost
 import VitrineAgentProtocol
 
@@ -136,7 +137,15 @@ final class GuestAppDock {
         .appendingPathComponent("Applications/Vitrine Apps", isDirectory: true)
 
     /// What launchers and Dock icons know a VM by: its place in the library, so that they still work after it was moved.
-    nonisolated static func identity(_ bundle: VMBundle) -> String { bundle.libraryURL.path }
+    /// Remembered, as it can't be found out any more when the VM's disk was just pulled out.
+    nonisolated static func identity(_ bundle: VMBundle) -> String {
+        let path = bundle.url.path
+        if let known = identities.withLock({ $0[path] }) { return known }
+        let found = bundle.libraryURL.path
+        if found != path { identities.withLock { $0[path] = found } }
+        return found
+    }
+    private nonisolated static let identities = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
 
     nonisolated static func vmID(_ bundle: VMBundle) -> String { GuestAppProxy.stableHash(Self.identity(bundle)) }
 

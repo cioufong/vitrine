@@ -165,6 +165,11 @@ public struct VMLocation: Codable, Equatable, Sendable {
         public var name: String
         public var problem: Problem
 
+        public init(name: String, problem: Problem) {
+            self.name = name
+            self.problem = problem
+        }
+
         public var errorDescription: String? {
             switch problem {
             case .notConnected(let volume): return "\(name) is on the disk “\(volume)”, which isn't connected"

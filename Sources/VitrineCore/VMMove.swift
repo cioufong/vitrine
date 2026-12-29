@@ -33,8 +33,49 @@ public enum VMMove {
         public var bundle: VMBundle
         /// Where the original is in the Trash.
         public var trashed: URL?
-        /// What is left to do, in words: the original couldn't go to the Trash.
-        public var problem: String?
+        /// What is left to do.
+        public var problem: Leftover?
+    }
+
+    /// What of a move can't be settled yet, because a disk isn't connected or what is there isn't what the move left.
+    public enum Leftover: Error, LocalizedError, Equatable, Sendable {
+        /// The VM can't be found. `original`: where it was put aside, if it was.
+        case waiting(name: String, reason: VMLocation.ProblemError, original: String?)
+        /// Something else has the VM's place in the library.
+        case replaced(name: String, by: String, left: String)
+        /// The same, and the original was put aside already.
+        case putAside(name: String, original: String)
+        /// The disk with the original, or with the unfinished copy, isn't there. `note`: what to delete when it never will be.
+        case original(name: String, volume: String, twice: Bool, note: String)
+        case remains(name: String, volume: String, twice: Bool, note: String)
+        case notTrashed(path: String, reason: String)
+        case left(name: String, path: String)
+        case unreadable(path: String)
+        case failed(name: String, reason: String)
+
+        public var errorDescription: String? {
+            func connect(_ volume: String, _ twice: Bool, _ note: String, _ purpose: String) -> String {
+                twice ? "two connected disks say they are “\(volume)” (one is a copy of the other); disconnect one \(purpose)"
+                    : "connect the disk “\(volume)” \(purpose). If the disk is gone for good, delete the folder \(note)"
+            }
+            switch self {
+            case .waiting(let name, let reason, let original):
+                return "an interrupted move of \(name) can't be finished yet: \(reason.localizedDescription)" + (original.map { ". The original is in \($0)" } ?? "")
+            case .replaced(let name, let by, let left):
+                return "an interrupted move of \(name) can't be finished: \(by) isn't the VM. What it left is in \(left)"
+            case .putAside(let name, let original):
+                return "an interrupted move of \(name) can't be finished: another VM has its place in the library, and the original is in \(original). Keep the one you want and delete the other"
+            case .original(let name, let volume, let twice, let note):
+                return "\(name) was moved; " + connect(volume, twice, note, "to have the original there moved to the Trash")
+            case .remains(let name, let volume, let twice, let note):
+                return connect(volume, twice, note, "to have the remains of an interrupted move of \(name) removed")
+            case .notTrashed(let path, let reason):
+                return "the VM was moved, but the original couldn't be put in the Trash (\(reason)). Delete it yourself: \(path)"
+            case .left(let name, let path): return "something is left of a move of \(name) in \(path); look at it and delete it yourself"
+            case .unreadable(let path): return "the note of an interrupted move at \(path) can't be read"
+            case .failed(let name, let reason): return "a move of \(name) can't be finished yet: \(reason)"
+            }
+        }
     }
 
     /// Why a VM can't be moved, or not there.
@@ -252,7 +293,7 @@ public enum VMMove {
         defer { bundle.releaseRunLock() }
         // Two notes of one VM could contradict each other later.
         if let id = bundle.storedID, notes(in: library).contains(where: { $0.vmID == id }) {
-            throw VitrineError.io(problems.first ?? "another move of \(bundle.name) isn't over yet")
+            throw VitrineError.io((["another move of \(bundle.name) isn't over yet"] + problems.map(\.localizedDescription)).joined(separator: ": "))
         }
         _ = try plan(bundle, to: folder, library: library, hooks: hooks)
         let settings = try Data(contentsOf: bundle.configURL)
@@ -283,7 +324,7 @@ public enum VMMove {
         defer { if copyLock >= 0 { ftruncate(copyLock, 0); close(copyLock) } }
 
         var trashed: URL?
-        func settleNow() throws -> String? {
+        func settleNow() throws -> Leftover? {
             try settle(work, id: id, note: note, library: library, held: bundle, hooks: hooks, trashed: &trashed)
         }
         do {
@@ -333,20 +374,26 @@ public enum VMMove {
                 guard try Data(contentsOf: bundle.configURL) == settings, try Data(contentsOf: copied) == settings else {
                     throw VitrineError.io("the settings of \(bundle.name) changed while it was being moved; try again")
                 }
-                // It may have become another VM meanwhile, or the pointer to one.
-                guard isEntry(entry, of: bundle) else { throw VitrineError.io("\(entry.path) changed while \(bundle.name) was being moved; try again") }
+                // It may have become another VM meanwhile, or the pointer to one. What was copied is what has the lock.
+                guard bundle.isStillLocked, isEntry(entry, of: bundle) else { throw VitrineError.io("\(entry.path) changed while \(bundle.name) was being moved; try again") }
                 guard renamex_np(replacement.path, entry.path, UInt32(RENAME_SWAP)) == 0 else {
                     throw VitrineError.io("cannot change \(entry.path): \(String(cString: strerror(errno)))")
                 }
             }
             // From here on the copy is the VM; nothing below fails the move.
         } catch {
-            if !(error is Hooks.Crash) { _ = try? settleNow() }
-            throw error
+            if error is Hooks.Crash { throw error }
+            let left: Leftover?
+            do { left = try settleNow() } catch let failure where !(failure is Hooks.Crash) { left = .failed(name: bundle.name, reason: failure.localizedDescription) }
+            if case VitrineError.cancelled = error { throw error }
+            guard let left else { throw error }
+            throw VitrineError.io("\(error.localizedDescription). \(left.localizedDescription)")
         }
         try hooks.after(.switched)
-        let problem: String?
-        do { problem = try settleNow() } catch where !(error is Hooks.Crash) { problem = error.localizedDescription }
+        let problem: Leftover?
+        do { problem = try settleNow() } catch where !(error is Hooks.Crash) {
+            problem = error as? Leftover ?? .failed(name: bundle.name, reason: error.localizedDescription)
+        }
         let moved = folder.map { $0.appendingPathComponent(package, isDirectory: true) } ?? entry
         return Outcome(bundle: VMBundle(url: moved), trashed: trashed, problem: problem)
     }
@@ -361,15 +408,14 @@ public enum VMMove {
 
     // MARK: After
 
-    /// Finishes or undoes the moves that were cut short, here or in another process. Returns, in words, what
-    /// can't be settled yet, because a disk isn't connected or what is there isn't what the move left.
+    /// Finishes or undoes the moves that were cut short, here or in another process. Returns what can't be settled yet.
     @discardableResult
-    public static func finishInterrupted(in library: URL = VMLibrary.root) -> [String] {
+    public static func finishInterrupted(in library: URL = VMLibrary.root) -> [Leftover] {
         finishInterrupted(in: library, hooks: .standard)
     }
 
-    static func finishInterrupted(in library: URL, hooks: Hooks) -> [String] {
-        var problems: [String] = []
+    static func finishInterrupted(in library: URL, hooks: Hooks) -> [Leftover] {
+        var problems: [Leftover] = []
         let names = (try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []
         for name in names where name.hasPrefix(newPrefix) {
             // Cut short before anything was done. Not one that is just being made.
@@ -387,13 +433,13 @@ public enum VMMove {
             guard let note = readNote(work) else {
                 // Its removal was cut short, when it is empty.
                 if removeWork(work) { continue }
-                problems.append("the note of an interrupted move at \(work.path) can't be read")
+                problems.append(.unreadable(path: work.path))
                 continue
             }
             var trashed: URL?
             do {
                 if let problem = try settle(work, id: id, note: note, library: library, held: nil, hooks: hooks, trashed: &trashed) { problems.append(problem) }
-            } catch { problems.append("\(note.name): \(error.localizedDescription)") }
+            } catch { problems.append(error as? Leftover ?? .failed(name: note.name, reason: error.localizedDescription)) }
         }
         return problems
     }
@@ -411,7 +457,7 @@ public enum VMMove {
 
     /// Brings a move to its end, from wherever it stopped: finished when the library says the copy is the VM, else undone. Removes only
     /// what the note names, and only while the VM itself is there. The move's lock is held. `held`: the original, when its lock is held too.
-    private static func settle(_ work: URL, id: UUID, note: Note, library: URL, held: VMBundle?, hooks: Hooks, trashed: inout URL?) throws -> String? {
+    private static func settle(_ work: URL, id: UUID, note: Note, library: URL, held: VMBundle?, hooks: Hooks, trashed: inout URL?) throws -> Leftover? {
         let fm = FileManager.default
         let package = "\(note.name).\(VMBundle.pathExtension)"
         let entry = library.appendingPathComponent(package, isDirectory: true), aside = work.appendingPathComponent(package, isDirectory: true)
@@ -422,34 +468,36 @@ public enum VMMove {
             let places = location.candidates(among: volumes)
             return places.count == 1 ? places[0] : nil
         }
-        /// What to do for a place that isn't there. The VM itself is fine then.
-        func connect(_ location: VMLocation, to purpose: String) -> String {
-            guard location.candidates(among: volumes).isEmpty else {
-                return "two connected disks say they are “\(location.volumeName)” (one is a copy of the other); disconnect one \(purpose)"
-            }
-            return "connect the disk “\(location.volumeName)” \(purpose). If the disk is gone for good, delete the folder \(work.path)"
-        }
+        func isTwice(_ location: VMLocation) -> Bool { !location.candidates(among: volumes).isEmpty }
 
         let says = VMLocation.isPointer(entry) ? VMLocation.read(from: entry) : nil
         let isDone: Bool
-        if let to = note.to { isDone = says.map { $0.volumeUUID == to.volumeUUID && $0.path == to.path } ?? false } else { isDone = isVM(entry) }
+        if let to = note.to {
+            isDone = says.map { $0.volumeUUID == to.volumeUUID && $0.path == to.path } ?? false
+        } else {
+            // Back in the library. By the id alone it could be a restored backup: the switch leaves the old pointer in the copy's place.
+            isDone = isVM(entry) && (marker(entry) == id.uuidString || VMLocation.isPointer(aside))
+            var info = stat()
+            if !isDone, isVM(entry), let from = note.from, place(from).map({ !isVM($0) }) ?? false, lstat(aside.path, &info) != 0 {
+                // All was done but for the note.
+                return removeWork(work) ? nil : .left(name: note.name, path: work.path)
+            }
+        }
+        let original = note.from == nil && isVM(aside) && marker(aside) == nil ? aside.path : nil
 
         // The VM itself: nothing goes unless it is there.
         let current = isDone ? note.to : note.from
         if let current {
             if case .failure(let error) = current.resolve(name: note.name, strict: true, among: volumes) {
-                return "an interrupted move of \(note.name) can't be finished yet: \(error.localizedDescription)"
+                return .waiting(name: note.name, reason: error, original: original)
             }
         } else if !isVM(entry) {
-            return "an interrupted move of \(note.name) can't be finished: \(entry.path) isn't the VM. What it left is in \(work.path)"
-                + (note.to.map { " and on the disk “\($0.volumeName)” in \($0.path)" } ?? "")
+            if let original { return .putAside(name: note.name, original: original) }
+            return .replaced(name: note.name, by: entry.path, left: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
         }
 
         // The original, put aside, with something else in its place by now: neither may go.
-        if !isDone, note.from == nil, isVM(aside), marker(aside) == nil {
-            return "an interrupted move of \(note.name) can't be finished: the original is in \(aside.path)"
-                + (note.to.map { ", and its copy is on the disk “\($0.volumeName)” in \($0.path)" } ?? "") + ". Keep the one you want and delete the other"
-        }
+        if !isDone, let original { return .putAside(name: note.name, original: original) }
 
         if isDone {
             // On the disk itself before anything goes that a power cut could make the VM again, or leave alone.
@@ -465,7 +513,7 @@ public enum VMMove {
             // The original.
             if let from = note.from {
                 guard let original = place(from) else {
-                    return "\(note.name) was moved; " + connect(from, to: "to have the original there moved to the Trash")
+                    return .original(name: note.name, volume: from.volumeName, twice: isTwice(from), note: work.path)
                 }
                 if isVM(original), marker(original) == nil {
                     let old = VMBundle(url: original)
@@ -479,7 +527,7 @@ public enum VMMove {
         // The copy, whole or not, of a move that didn't happen; and the hidden folder it was made in.
         if let to = note.to {
             guard let target = place(to) else {
-                return connect(to, to: "to have the remains of an interrupted move of \(note.name) removed")
+                return .remains(name: note.name, volume: to.volumeName, twice: isTwice(to), note: work.path)
             }
             let staging = target.deletingLastPathComponent().appendingPathComponent(prefix + id.uuidString, isDirectory: true)
             if !isDone, marker(target) == id.uuidString {
@@ -496,13 +544,13 @@ public enum VMMove {
         if VMLocation.isPointer(aside) || (note.to == nil && !isDone) {
             try fm.removeItemForcibly(at: aside)
         }
-        guard removeWork(work) else { return "something is left of a move of \(note.name) in \(work.path); look at it and delete it yourself" }
+        guard removeWork(work) else { return .left(name: note.name, path: work.path) }
         return nil
     }
 
     private static func discard(_ original: URL, _ hooks: Hooks) throws -> URL? {
         do { return try hooks.trash(original) } catch {
-            throw VitrineError.io("the VM was moved, but the original couldn't be put in the Trash (\(error.localizedDescription)). It is at \(original.path)")
+            throw Leftover.notTrashed(path: original.path, reason: error.localizedDescription)
         }
     }
 

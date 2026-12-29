@@ -489,7 +489,8 @@ public enum VMCloner {
     }
 
     /// - Parameter change: made to the copy's configuration before anything is written.
-    public static func clone(_ source: VMBundle, to dest: URL, newName: String,
+    /// - Parameter cancellation: of the copying that a clone on another disk takes.
+    public static func clone(_ source: VMBundle, to dest: URL, newName: String, cancellation: BackupCancellation? = nil,
                              change: (inout VMConfig) throws -> Void = { _ in }) throws -> VMBundle {
         try source.withExclusiveLock {
             // A suspended guest's disks are consistent only with its saved memory, which a clone
@@ -527,6 +528,11 @@ public enum VMCloner {
             guard mkdir(dest.path, 0o700) == 0 else { throw VitrineError.io("\(dest.path) already exists") }
             let out = VMBundle(url: dest)
             do {
+                if size != nil {
+                    // It takes a while: until it is whole nobody may use it, and Vitrine clears it away if this process dies.
+                    guard fm.createFile(atPath: out.installingMarkerURL.path, contents: nil) else { throw VitrineError.io("cannot write \(out.installingMarkerURL.path)") }
+                    try out.acquireRunLock(role: .operation)
+                }
                 // Disks and media inside the bundle, platform identity/NVRAM, EFI variables and the
                 // TPM (a clone without it would fail BitLocker/TPM-sealed secrets), credentials.
                 for f in files where fm.fileExists(atPath: source.resolve(f).path) {
@@ -535,7 +541,7 @@ public enum VMCloner {
                     var info = stat()
                     if size != nil, lstat(source.resolve(f).path, &info) == 0, info.st_mode & S_IFMT == S_IFREG {
                         // Not as large as the disk claims to be.
-                        try DiskImage.copySparse(from: source.resolve(f).path, size: UInt64(info.st_size), to: dst)
+                        try DiskImage.copySparse(from: source.resolve(f).path, size: UInt64(info.st_size), to: dst) { _ in try cancellation?.check() }
                         _ = copyfile(source.resolve(f).path, dst.path, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_STAT))
                     } else {
                         try DiskImage.clone(source.resolve(f), to: dst)
@@ -546,8 +552,13 @@ public enum VMCloner {
                 config.rename(to: newName)
                 config.takeNewIdentity()
                 try out.saveConfig(config)
+                if size != nil {
+                    try fm.removeItem(at: out.installingMarkerURL)
+                    out.releaseRunLock()
+                }
             } catch {
                 try? fm.removeItem(at: dest)
+                if size != nil { out.releaseRunLock() }
                 throw error
             }
             return out

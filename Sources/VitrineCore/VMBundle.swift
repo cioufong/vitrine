@@ -390,6 +390,13 @@ public struct VMBundle: Sendable, Hashable {
         return fstat(fd, &info) != 0
     }
 
+    /// Whether the package whose lock this process holds is still the one at this path.
+    var isStillLocked: Bool {
+        guard let fd = BundleLocks.shared.fd(for: lockURL.path) else { return false }
+        var held = stat(), there = stat()
+        return fstat(fd, &held) == 0 && lstat(lockURL.path, &there) == 0 && held.st_dev == there.st_dev && held.st_ino == there.st_ino
+    }
+
     /// Runs `body` while holding the bundle lock, so the VM can't be started (or modified by
     /// another process) halfway through.
     public func withExclusiveLock<T>(_ body: () throws -> T) throws -> T {
@@ -497,7 +504,15 @@ public enum VMLibrary {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw VitrineError.fileNotFound("no VM named \(nameOrPath) in \(root.path)")
         }
-        return try follow(url, strict: false)
+        return try follow(spelledAsThere(url), strict: false)
+    }
+
+    /// Most disks take `DEV` for `dev`; a VM has one name.
+    private static func spelledAsThere(_ url: URL) -> URL {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+        guard !names.contains(url.lastPathComponent),
+              let name = names.first(where: { $0.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame }) else { return url }
+        return url.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
     }
 
     /// Finds a VM by bundle name only, for callers that must not open a bundle elsewhere (the MCP

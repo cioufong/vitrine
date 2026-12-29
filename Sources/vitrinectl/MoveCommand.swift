@@ -30,7 +30,7 @@ func moveVM(_ args: Args) throws {
     }
     if shown >= 0 { fputs("\n", stderr) }
     print("moved \(bundle.name) → \(outcome.bundle.url.path)")
-    if let problem = outcome.problem { fputs("warning: \(problem)\n", stderr) }
+    if let problem = outcome.problem { fputs("warning: \(problem.localizedDescription)\n", stderr) }
     if outcome.trashed != nil {
         print("the original is in the Trash" + (plan.size == nil ? "" : " and takes up its space until you empty it"))
     }

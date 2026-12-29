@@ -35,7 +35,7 @@ struct ControlCenterView: View {
                                 .id(b)
                             }
                             ForEach(model.unavailable, id: \.pointer) { AwayVMCard(vm: $0) }
-                            ForEach(model.moveProblems, id: \.self) { problem in
+                            ForEach(model.moveProblems.map { VMMoveText.message(for: $0) }, id: \.self) { problem in
                                 Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
                                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -146,7 +146,7 @@ struct VMCard: View {
 
     var isIdle: Bool { [.stopped, .suspended, .error].contains(controller.state) && externalOwner == nil }
     /// It is moved or copied, and can't be used until that is done.
-    private var isBusy: Bool { moves.isMoving(bundle) || model.cloning.contains(bundle.url.path) }
+    private var isBusy: Bool { moves.isMoving(bundle) || model.cloning[bundle.url.path] != nil }
 
     var body: some View {
         row
@@ -286,8 +286,8 @@ struct VMActionsMenu: View {
     var body: some View {
         if model.moves.isMoving(bundle) {
             Button("Stop Moving") { model.moves.cancel(bundle) }
-        } else if model.cloning.contains(bundle.url.path) {
-            Text("Cloning…")
+        } else if let cloning = model.cloning[bundle.url.path] {
+            Button("Stop Cloning") { cloning.cancel() }
         } else {
             actions
         }

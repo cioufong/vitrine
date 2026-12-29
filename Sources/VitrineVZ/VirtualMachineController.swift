@@ -1323,14 +1323,22 @@ public final class VirtualMachineController: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 guard let self, !Task.isCancelled, self.ownsRunLock else { return }
                 guard self.bundle.hasLostItsDisk else { continue }
-                self.diskWatch = nil
-                await self.forceStop()
-                self.lastError = "The disk with \(self.bundle.name) was disconnected while the VM was running, so it was turned off."
-                self.state = .error
-                self.diskLostHandler?()
+                // Not a part of this task: the end of the run cancels it.
+                Task { await self.forceStop() }
                 return
             }
         }
+    }
+
+    /// The end of a run whose disk is gone, whoever noticed first. Nothing is written: the disk may be back at the same
+    /// place by now, with the VM on it that this process has no lock of any more.
+    private func endIfDiskIsLost() -> Bool {
+        guard ownsRunLock, bundle.hasLostItsDisk else { return false }
+        releaseRunLock()
+        lastError = "The disk with \(bundle.name) was disconnected while the VM was running, so it was turned off."
+        state = .error
+        diskLostHandler?()
+        return true
     }
 
     // MARK: Teardown
@@ -1349,6 +1357,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         networkGatewayEnded = false
         vz = nil
         qemu = nil
+        if endIfDiskIsLost() { return }
         if ownsRunLock { endDisposableRun() }
         releaseRunLock()
         if let error {
@@ -1364,10 +1373,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     private func fail(_ error: Error) {
         tearDownRuntime()
-        lastError = error.localizedDescription
-        log.write("error: \(error.localizedDescription)")
         vz = nil
         qemu = nil
+        if endIfDiskIsLost() { return }
+        lastError = error.localizedDescription
+        log.write("error: \(error.localizedDescription)")
         if ownsRunLock { endDisposableRun() }
         releaseRunLock()
         // A VM whose start failed but still has its saved memory stays resumable (or discardable).

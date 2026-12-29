@@ -109,9 +109,17 @@ final class VMMovesTests: XCTestCase {
             .notConnected(volume: "T7"), .twoVolumes(volume: "T7"), .missing(path: "/a/b.vitrinevm"), .otherVM(path: "/a/b.vitrinevm"),
             .renamed(name: "dev"), .unreadable(path: "/a/b"),
         ]
+        let away = VMLocation.ProblemError(name: "dev", problem: .notConnected(volume: "T7"))
+        let leftovers: [VMMove.Leftover] = [
+            .waiting(name: "dev", reason: away, original: "/a/b"), .replaced(name: "dev", by: "/a/b", left: "/a/c"), .putAside(name: "dev", original: "/a/b"),
+            .original(name: "dev", volume: "T7", twice: false, note: "/a/b"), .original(name: "dev", volume: "T7", twice: true, note: "/a/b"),
+            .remains(name: "dev", volume: "T7", twice: false, note: "/a/b"), .notTrashed(path: "/a/b", reason: "T7"), .left(name: "dev", path: "/a/b"),
+            .unreadable(path: "/a/b"), .failed(name: "dev", reason: "T7"),
+        ]
         func texts(_ bundle: Bundle) -> [String] {
             var all = refusals.map { VMMoveText.message(for: $0, bundle: bundle) }
             all += problems.map { VMMoveText.message(for: VMLocation.ProblemError(name: "dev", problem: $0), bundle: bundle) }
+            all += leftovers.map { VMMoveText.message(for: $0, bundle: bundle) }
             let far = VMMove.Plan(size: 5 << 30, isUnencrypted: true, ignoresOwnership: true, volume: "T7")
             all += VMMoveText.confirmation(far, toLibrary: false, bundle: bundle).components(separatedBy: "\n\n")
             all += VMMoveText.confirmation(.init(size: nil, isUnencrypted: true, ignoresOwnership: true, volume: "T7"), toLibrary: true, bundle: bundle)
@@ -119,7 +127,7 @@ final class VMMovesTests: XCTestCase {
             return all
         }
         let english = texts(Bundle(for: VMMovesTests.self))
-        XCTAssertEqual(english.count, 20 + 6 + 4 + 1)
+        XCTAssertEqual(english.count, 20 + 6 + 10 + 4 + 1)
         XCTAssertEqual(Set(english).count, english.count)
         for language in ["ja", "zh-Hans", "zh-Hant"] {
             let translated = try texts(Catalog.bundle(language))
