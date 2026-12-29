@@ -241,7 +241,7 @@ func text(of note: VMBackup.Note, vm: String) -> String {
         return "left out the shared folders: \(names.joined(separator: ", ")). Add those you want with `vitrinectl share add \(vm) <folder>`"
     case .externalFilesLeftOut(let paths):
         return "left out disks and discs that aren't in the backup because they were outside the VM's package: \(paths.joined(separator: ", ")). "
-            + "If you have them, add a copy of a disk with `vitrinectl disk add \(vm) <image> [--ro]`, and plug a disc into the running VM with `vitrinectl usb attach \(vm) <image> --ro`"
+            + "If you have them, add a copy of a disk with `vitrinectl disk add \(vm) <image> [--ro]`, and plug a disc into the running VM with `vitrinectl usb attach \(vm) <image> --ro` (an old Mac: `vitrinectl disc \(vm) --insert <image>`)"
     case .networkReplaced(let old, let name, let new):
         let was = switch old {
         case .network: "was on the network \"\(name)\""

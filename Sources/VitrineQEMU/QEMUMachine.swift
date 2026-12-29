@@ -388,9 +388,17 @@ public final class QEMUMachine: @unchecked Sendable {
             throw VitrineError.backend("the guest didn't release \(attachment.label); eject it in the guest and try again")
         }
         if case .image = attachment {
-            do {
-                try await control { _ = try $0.execute("blockdev-del", arguments: ["node-name": "\(id)-img"]) }
-            } catch where "\(error)".contains("Failed to find node") {} // removed by an earlier attempt
+            // QEMU lets go of the image a moment after the device is gone, later when it emulates the processor.
+            for attempt in 0... {
+                do {
+                    try await control { _ = try $0.execute("blockdev-del", arguments: ["node-name": "\(id)-img"]) }
+                    break
+                } catch where "\(error)".contains("Failed to find node") {
+                    break // removed by an earlier attempt
+                } catch where "\(error)".contains("is in use") && attempt < 50 {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
         }
     }
 
