@@ -375,10 +375,9 @@ and scripted agents; they never boot guests.
 
 - Windows x64 emulation: improve speed and repeat acceptance on more host/ISO configurations;
   install-once templates and applying install.wim on the host remain possible future work.
-- Windows: resolution that follows the window or seamless screen — the stock viogpudo driver only
-  offers a fixed list of standard modes (640×480 … 5120×2160), so arbitrary sizes need a custom-mode
-  driver or agent-side closest-mode selection; faster installer
-  media than USB mass storage; Windows acceptance runs with Secure Boot on.
+- Windows: a resolution that matches the window or seamless screen exactly. With 3D on, Windows picks the
+  closest of the driver's standard modes (640×480 … 5120×2160); any other size needs a custom-mode driver,
+  and without 3D the resolution doesn't follow yet. Faster installer media than USB mass storage; Windows acceptance runs with Secure Boot on.
 - Secure Boot on Arm guests (Homebrew's QEMU ships no Arm firmware with Secure Boot) and a populated
   revocation list (dbx; currently empty).
 - Apple's Scalable Matrix Extension (SME) in Linux and Windows guests on M4 and later Macs, for local
@@ -402,6 +401,9 @@ and scripted agents; they never boot guests.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,
   which macOS guests already have.
 - Backups: incremental and scheduled ones, and exporting snapshots (a whole VM can be exported today).
+- Old Mac systems, with their apps in windows of their own: PowerPC first (Mac OS 9, and Mac OS X for
+  PowerPC), on QEMU and with the user's own install media. Whether they run well enough is checked first
+  ([#39](https://github.com/cioufong/vitrine/issues/39)).
 - Export to other formats, the reverse of the importers.
 - Templates for every guest type, not only Windows: install once, create many.
 - Start VMs at login, and scheduled start and stop.
