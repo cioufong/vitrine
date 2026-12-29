@@ -307,7 +307,11 @@ public struct SnapshotStore: Sendable {
             new.takeAccess(from: now)
             let removed = old.hostFiles.subtracting(now.hostFiles)
             new.disks.removeAll { $0.readOnly && removed.contains($0.path) }
-            if let disc = new.installMedia, removed.contains(disc) { new.installMedia = nil }
+            if new.guestOS == .oldMac, !memory || now.installMedia == nil {
+                new.installMedia = now.installMedia // what is in the drive stays there; a suspended guest needs the disc it had
+            } else if new.guestOS != .oldMac, let disc = new.installMedia, removed.contains(disc) {
+                new.installMedia = nil
+            }
             if let disc = new.driverMedia, removed.contains(disc) { new.driverMedia = nil }
             if let discs = new.extraMedia, discs.contains(where: removed.contains) { new.extraMedia = discs.filter { !removed.contains($0) } }
         }

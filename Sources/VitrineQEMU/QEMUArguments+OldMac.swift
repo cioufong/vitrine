@@ -8,6 +8,11 @@ extension QEMUArguments {
     static let discDrive = "cdrom0"
 
     /// The bus USB devices are plugged into.
+    /// Whether this start is from the disc: asked for, or because nothing is installed yet. Never when resuming.
+    static func oldMacStartsFromDisc(_ config: VMConfig, bundle: VMBundle, resume: Bool, requested: Bool) -> Bool {
+        !resume && config.oldMacDisc(in: bundle) != nil && (requested || config.oldMacNeedsDisc(in: bundle))
+    }
+
     static func usbBus(_ config: VMConfig) -> String { config.guestOS == .oldMac ? "ohci.0" : "xhci.0" }
 
     /// `disc` is what is in the drive (nil: nothing); `fromDisc` starts from it once.

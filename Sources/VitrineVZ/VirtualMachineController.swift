@@ -155,6 +155,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// `fromDisc`: an old Mac starts from the disc in its drive once.
     public func start(recovery: Bool = false, fromDisc: Bool = false) async throws {
         guard state == .stopped || state == .suspended || state == .error, starting == nil else { return }
+        if fromDisc { try config.requireDiscDrive() }
         try bundle.acquireRunLock()
         lastError = nil
         ownsRunLock = true

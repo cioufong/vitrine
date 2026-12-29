@@ -16,7 +16,10 @@ extension VirtualMachineController {
             return
         }
         guard let qemu else { throw VitrineError.invalidConfig("\(bundle.name) isn't running") }
-        if let disc { try OldMacDisc.check(disc) }
+        if let disc {
+            if config.features.isolated { throw VMConfig.isolated(bundle.name, "it gets no other disc while it runs") }
+            try OldMacDisc.check(disc)
+        }
         try await qemu.changeDisc(to: disc)
         try updateConfig { $0.installMedia = disc?.standardizedFileURL.path }
         log.write(disc.map { "disc inserted: \($0.path)" } ?? "disc ejected")
@@ -25,7 +28,6 @@ extension VirtualMachineController {
     /// Before a start: refuses one from the disc that can't be, and notes a disc whose file is gone.
     func checkDisc(fromDisc: Bool) throws {
         if fromDisc {
-            try config.requireDiscDrive()
             if hasSavedState { throw VitrineError.invalidConfig("\(bundle.name) is suspended; resume it and shut it down before starting from the disc") }
             guard let path = config.installMedia else { throw VitrineError.invalidConfig("there is no disc in \(bundle.name)'s drive") }
             try OldMacDisc.check(bundle.resolve(path))

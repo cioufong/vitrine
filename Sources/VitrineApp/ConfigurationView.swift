@@ -497,7 +497,11 @@ private struct HardwarePane: View {
                 Section("Installer (USB)") {
                     LabeledContent("Image", value: URL(fileURLWithPath: media).lastPathComponent)
                     Button("Eject Installer") {
-                        do { try controller.updateConfig { $0.installMedia = nil } } catch { model.report(error) }
+                        guard controller.config.guestOS == .oldMac else {
+                            do { try controller.updateConfig { $0.installMedia = nil } } catch { model.report(error) }
+                            return
+                        }
+                        Task { do { try await controller.changeDisc(to: nil) } catch { model.report(error) } } // out of the drive too
                     }
                     Text("Eject after installing so the VM boots from its own disk.").font(.caption).foregroundStyle(.secondary)
                 }

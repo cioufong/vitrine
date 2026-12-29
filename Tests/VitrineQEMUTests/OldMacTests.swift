@@ -34,7 +34,7 @@ final class OldMacTests: XCTestCase {
     func arguments(_ b: VMBundle, _ change: (inout VMConfig, inout QEMUArguments.Options) -> Void = { _, _ in }) throws -> String {
         var c = try b.loadConfig(), o = QEMUArguments.Options(withTPM: false)
         o.disc = c.oldMacDisc(in: b)
-        o.startsFromDisc = c.oldMacNeedsDisc(in: b)
+        o.startsFromDisc = QEMUArguments.oldMacStartsFromDisc(c, bundle: b, resume: false, requested: false)
         change(&c, &o)
         return QEMUArguments.build(config: c, bundle: b, env: env, sockets: sockets, options: o).joined(separator: " ")
     }
@@ -90,8 +90,36 @@ final class OldMacTests: XCTestCase {
         try h.seek(toOffset: 512)
         try h.write(contentsOf: Data("PM".utf8))
         try h.close()
-        XCTAssertFalse(try b.loadConfig().oldMacNeedsDisc(in: b))
+        var c = try b.loadConfig()
+        XCTAssertFalse(c.oldMacNeedsDisc(in: b))
         XCTAssertTrue(try arguments(b).contains("-boot order=c -"))
+        func fromDisc(resume: Bool, requested: Bool) -> Bool {
+            QEMUArguments.oldMacStartsFromDisc(c, bundle: b, resume: resume, requested: requested)
+        }
+        XCTAssertFalse(fromDisc(resume: false, requested: false))
+        XCTAssertTrue(fromDisc(resume: false, requested: true))
+        XCTAssertFalse(fromDisc(resume: true, requested: true))
+        c.installMedia = nil
+        XCTAssertFalse(fromDisc(resume: false, requested: true), "the drive is empty")
+    }
+
+    func testABlankDiskIsNotStartedFromTheDiscWhenResuming() throws {
+        let b = try make(), c = try b.loadConfig()
+        XCTAssertTrue(QEMUArguments.oldMacStartsFromDisc(c, bundle: b, resume: false, requested: false))
+        XCTAssertFalse(QEMUArguments.oldMacStartsFromDisc(c, bundle: b, resume: true, requested: false))
+    }
+
+    /// The disc in the drive is no part of what a disposable run throws away.
+    func testTheDiscStaysAfterADisposableRun() throws {
+        let b = try make(), store = SnapshotStore(bundle: b), first = try b.loadConfig().installMedia
+        let snapshot = try store.create(name: "before").id
+        for disc in [try disc("Two.iso"), nil] {
+            try b.changeDisc(to: disc)
+            try store.restore(snapshot, access: .asNowAfterRun)
+            XCTAssertEqual(try b.loadConfig().installMedia, disc?.path)
+        }
+        try store.restore(snapshot)
+        XCTAssertEqual(try b.loadConfig().installMedia, first, "restoring one by hand brings its disc back")
     }
 
     func testAMissingDiscIsAnEmptyDrive() throws {
@@ -142,6 +170,7 @@ final class OldMacTests: XCTestCase {
             ("sound", { $0.features.sound = true }), ("microphone", { $0.features.microphone = true }), ("clipboard", { $0.features.clipboard = true }),
             ("seamless", { $0.features.coherence = true }), ("time", { $0.features.timeSync = true }), ("resize", { $0.display.autoResize = true }),
             ("share", { $0.shares = [.init(hostPath: "/tmp", name: "t")] }), ("grow", { $0.pendingDiskGrow = true }),
+            ("read-only disk", { $0.disks[0].readOnly = true }), ("USB devices", { $0.features.usbConnect = .ask }),
             ("account", { $0.account = .init(fullName: "a", username: "a") }), ("backend", { $0.backend = .vz }),
             ("architecture", { $0.architecture = .aarch64 }), ("system", { $0.oldMacSystem = nil }), ("disks", { $0.disks += $0.disks + $0.disks }),
         ]

@@ -171,7 +171,7 @@ public final class QEMUMachine: @unchecked Sendable {
         options.netdev = netdev
         if config.guestOS == .oldMac {
             options.disc = config.oldMacDisc(in: bundle)
-            options.startsFromDisc = !resume && options.disc != nil && (startsFromDisc || config.oldMacNeedsDisc(in: bundle))
+            options.startsFromDisc = QEMUArguments.oldMacStartsFromDisc(config, bundle: bundle, resume: resume, requested: startsFromDisc)
         }
         if agentTCPPort != nil { options.agentToken = try bundle.agentToken() }
         let args = QEMUArguments.build(config: config, bundle: bundle, env: env, sockets: sockets, options: options)

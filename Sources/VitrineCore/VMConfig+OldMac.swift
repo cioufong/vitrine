@@ -57,6 +57,7 @@ public extension VMConfig {
         try refuse(!memory.contains(memoryMiB), "\(system.label) takes \(memory.lowerBound) to \(memory.upperBound) MiB of memory")
         try refuse(display.widthPixels > 1920 || display.heightPixels > 1200, "an old Mac's display is at most 1920×1200")
         try refuse(disks.count > 2, "an old Mac VM takes two disks at most")
+        try refuse(disks.contains(where: \.readOnly), "an old Mac's disks can't be read-only; insert the image as a disc instead")
         try refuse(!shares.isEmpty, "old Macs can't use shared folders; put the files on a disc image instead")
         try refuse(account != nil, "Vitrine can't set up an account on old Macs")
         try refuse(boot != nil || extraMedia != nil || driverMedia != nil, "old Macs start from their disk or from the disc in their drive")
@@ -65,6 +66,7 @@ public extension VMConfig {
         try refuse(features.sound || features.microphone, "Vitrine has no sound for old Macs yet")
         try refuse(features.clipboard || features.coherence || features.timeSync,
                    "clipboard sharing, seamless mode and setting the guest's clock need a Vitrine agent, which old Macs don't have")
+        try refuse(features.usbConnect != .keepOnMac, "old Macs can't use the Mac's USB devices")
         if let bundle {
             for disk in disks {
                 let size = DiskImage.virtualSize(of: bundle.resolve(disk.path).resolvingSymlinksInPath()) ?? 0
