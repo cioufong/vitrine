@@ -27,6 +27,9 @@ final class DesktopInstallScriptTests: XCTestCase {
           "is-active lightdm") echo "$LIGHTDM"; [ "$LIGHTDM" = active ] ;;
         esac
         """)
+        try program("timeout", "shift; exec \"$@\"")
+        // Makes the picture that its script names; NOPICTURE: can't.
+        try program("python3", "[ -z \"$NOPICTURE\" ] && echo picture > \"$(printf '%s' \"$2\" | sed 's/.*savev(\"\\([^\"]*\\)\".*/\\1/')\"")
         // The package lists can be read after FAILURES tries; until then apt gives REASON.
         try program("apt-get", """
         case "$*" in *" update"*) ;; *) exit 0 ;; esac
@@ -56,7 +59,7 @@ final class DesktopInstallScriptTests: XCTestCase {
         o.distro = distro
         o.display.pixelsPerInch = 254
         var script: String = CloudImageInstaller.desktopInstallScript(o)
-        for folder in ["/etc/", "/run/", "/var/log/", "/home/", "/mnt/"] {
+        for folder in ["/etc/", "/run/", "/var/log/", "/home/", "/mnt/", "/usr/local/"] {
             script = script.replacingOccurrences(of: folder, with: root.path + folder)
         }
         let file = root.appendingPathComponent("script")
@@ -99,6 +102,47 @@ final class DesktopInstallScriptTests: XCTestCase {
             XCTAssertEqual(text(marker), "", distro.id)
             XCTAssertFalse(output.contains("Restart the VM"), output)
         }
+    }
+
+    /// Fedora's own wallpaper can hang Xfce's desktop.
+    func testFedoraGetsItsWallpaperAsAJPEG() throws {
+        let settings = "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+        let (status, output) = try run(CloudImageInstaller.fedora45)
+        XCTAssertEqual(status, 0, output)
+        let xml = try XMLDocument(contentsOf: root.appendingPathComponent(settings))
+        let path = "/channel/property[@name='backdrop']/property[@name='screen0']/property[@name='monitorVirtual-1']"
+            + "/property[@name='workspace0']/property[@name='last-image']/@value"
+        let picture = try XCTUnwrap(xml.nodes(forXPath: path).first?.stringValue)
+        XCTAssertEqual(picture, root.path + "/usr/local/share/backgrounds/fedora.jpg")
+        XCTAssertEqual(try String(contentsOfFile: picture, encoding: .utf8), "picture\n")
+
+        // The decoder that can hang makes the JPEG too, and only once the packages are there.
+        let calls: [String] = text("calls").components(separatedBy: "\n")
+        let convert = try XCTUnwrap(calls.firstIndex { $0.hasPrefix("timeout 60 python3 -c ") && $0.contains("/usr/share/backgrounds/default.jxl") })
+        XCTAssertGreaterThan(convert, try XCTUnwrap(calls.firstIndex { $0.hasPrefix("dnf ") && $0.contains(" install ") }))
+        XCTAssertLessThan(convert, try XCTUnwrap(calls.firstIndex { $0.contains("restart lightdm") }))
+
+        // A power cut can leave either file empty.
+        for file in [settings, "usr/local/share/backgrounds/fedora.jpg"] {
+            let whole = text(file)
+            try "".write(to: root.appendingPathComponent(file), atomically: true, encoding: .utf8)
+            try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+            XCTAssertEqual(try run(CloudImageInstaller.fedora45).status, 0)
+            XCTAssertEqual(text(file), whole, file)
+        }
+
+        // In a repair, what an administrator has set stays.
+        try "mine".write(to: root.appendingPathComponent(settings), atomically: true, encoding: .utf8)
+        try "missing".write(to: root.appendingPathComponent(marker), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try run(CloudImageInstaller.fedora45).status, 0)
+        XCTAssertEqual(text(settings), "mine")
+    }
+
+    func testTheDesktopIsInstalledWithoutTheJPEGToo() throws {
+        let (status, output) = try run(CloudImageInstaller.fedora45, [], ["NOPICTURE": "1"])
+        XCTAssertEqual(status, 0, output)
+        XCTAssertEqual(text(marker), "")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml").path))
     }
 
     func testAFinishedDesktopIsLeftAlone() throws {

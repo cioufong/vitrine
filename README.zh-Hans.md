@@ -252,7 +252,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 蓝牙：客户机端广播和外设角色、L2CAP 通道、测试更多设备。
 - 加密的虚拟机磁盘：直接加密虚拟磁盘，停止中的虚拟机磁盘无法读取，解锁前也无法启动。试过每台虚拟机一个加密的 APFS 容器，但 Mac 磁盘写满时可能整个损坏，因此放弃（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客户机：接收拖放到虚拟机窗口的文件（macOS 和 Windows 客户机已支持）。
-- AI 代理（MCP）：通过无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）读取客户机屏幕上的控件；在 Windows 客户机中支持断线后仍继续运行的命令。
+- AI 代理（MCP）：通过无障碍树（Linux 的 AT-SPI、Windows 的 UI Automation）读取客户机屏幕上的控件。
 - 录制与回放：记录客户机中的一系列点击和按键，并以脚本回放。
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
