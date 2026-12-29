@@ -356,7 +356,7 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
   試過每台虛擬機器一個加密的 APFS 容器，但 Mac 磁碟寫滿時可能整個毀損，因此放棄（[#4](https://github.com/cioufong/vitrine/issues/4)）。
 - Linux 客體系統：接收拖放到虛擬機器視窗的檔案（macOS 與 Windows 客體系統已支援）。
 - AI agent（MCP）：透過無障礙樹（Linux 的 AT-SPI、Windows 的 UI Automation）
-  讀取客體系統畫面上的控制項；在 Windows 客體系統中支援斷線後仍繼續執行的指令。
+  讀取客體系統畫面上的控制項。
 - 錄製與重播：記錄客體系統中的一連串點擊與按鍵，並以腳本重播。
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。

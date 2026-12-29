@@ -375,7 +375,7 @@ and scripted agents; they never boot guests.
   could destroy it ([#4](https://github.com/cioufong/vitrine/issues/4)).
 - Linux guests: receiving files dropped on the VM window (macOS and Windows guests already do).
 - AI agents (MCP): read the controls on a guest screen from its accessibility tree (AT-SPI on Linux,
-  UI Automation on Windows); command jobs in Windows guests.
+  UI Automation on Windows).
 - Record and replay: capture a sequence of clicks and keystrokes in a guest and replay it as a script.
 - Distribution: Developer ID signing and notarization, then updates installed from the app.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,

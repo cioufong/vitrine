@@ -63,6 +63,25 @@ and later time virtio-gpu's updates by it, and they stop. Vitrine now has QEMU o
 leaves such a mode if the guest gets into one all the same, which can take 20 s. Return came late because systemd lets QEMU's USB keyboard sleep
 after 2 s; the agent's udev rules now keep it awake, so a VM needs its agent updated for that. Not tested: other desktops and distributions.
 
+## Fixes after 0.6.1 (2026-12-29)
+
+Same Mac. Branch `fix/after-061`, debug build, throwaway library, agent 0.8.1, VMs made with `create-linux`. On QEMU with 3D on unless a row
+says otherwise.
+
+| Check | Before | After |
+|---|---|---|
+| Fedora 45 with Xfce, started with `run --gui`, a screenshot 27 s later | black wallpaper in 4 of 44 starts, three VMs; back after `pkill glycin-jxl` | PASS: the wallpaper was there in all 42 starts, three VMs |
+| The new wallpaper file at the first start, on Virtualization.framework | | PASS: the same picture, `fedora.jpg` in the root window's properties |
+| Ubuntu 26.04 without a desktop, `glmark2-es2-drm` on the display | `Failed to set crtc: -22` for each frame | the same; 995 with `--visual-config "red=8:green=8:blue=8:alpha=0"` |
+
+The black wallpaper is a program that hangs, not a display that stopped. When Xfce starts, xfdesktop 4.20.2 begins to read its wallpaper, drops that
+within some 30 ms because the window manager has come up, and starts again. What it had read by then goes to the decoder, and glycin 2.2.6's for JPEG XL, the
+format of Fedora 45's wallpaper, never returns from an incomplete file: one byte less than the whole is enough, every time. An incomplete JPEG returns at once.
+It has nothing to do with 3D or the display size. New Fedora VMs get the same picture as a JPEG.
+
+`glmark2-es2-drm` 2023.01 takes a pixel format with transparency (AR24) in Ubuntu, and virtio-gpu's display accepts only the one without (XR24). It is
+glmark2's choice, not a fault of Vitrine; `scripts/smoke-3d.sh` renders off-screen first and isn't affected.
+
 ## Networks, isolation, sandboxes and backups with macOS (2026-12-25)
 
 macOS 27.3.1 (26C91) installed with `create --ipsw` and an account (6 vCPU, 8 GB, 60 GB disk), agent 0.5.0, on a MacBook Pro M1 Max with macOS 27.2.1.
@@ -743,6 +762,9 @@ measured at a different moment of the host's load; treat everything within ±15%
 
 ## Known issues
 
+- **Fedora 45 desktops made with Vitrine 0.6.1 or earlier sometimes start with a black wallpaper**, and its icons and menu don't react (see "Fixes after
+  0.6.1"). Over SSH or `vitrinectl exec`, `pkill glycin-jxl` brings it back. To prevent it, choose a wallpaper in Desktop
+  Settings that isn't JPEG XL.
 - **Windows `exec` output outside the console code page.** `echo 中文` prints `?? ??` on a guest whose code page is 437:
   `cmd` itself writes the question marks. On one with 950 it is readable since agent 0.7.1 (2026-12-24).
 - **Windows 11 ISOs that aren't en-US stop at Setup's language page.** The answer file names

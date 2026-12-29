@@ -115,9 +115,45 @@ public enum CloudImageInstaller {
             "[ -z \"$recent\" ] || dnf -y reinstall --skip-unavailable $recent",
             // Without the first-run wizard, crash reports and reminders to update, which the group brings along.
             "dnf -y --exclude=initial-setup-gui,abrt-desktop,dnfdragora-updater install $packages",
-        ]),
+        ] + wallpaperAsJPEG),
         displayManagerSetup: ["systemctl set-default graphical.target", "systemctl enable --force lightdm"],
         accountNames: .fedora45)
+
+    /// Fedora's wallpaper is a JPEG XL image. When Xfce starts, xfdesktop often stops reading its wallpaper to
+    /// begin again, and hands what it has read so far to the decoder; the one for JPEG XL (glycin 2.2.6) never
+    /// returns from an incomplete file. The wallpaper then stays black, and the desktop's icons and menu don't react. So Xfce gets the same
+    /// picture as a JPEG, unless that can't be made.
+    static let wallpaperAsJPEG: [String] = {
+        let folder = "/usr/local/share/backgrounds"
+        let settings = "/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+        let convert: [String] = [
+            "import gi",
+            "gi.require_version(\"GdkPixbuf\", \"2.0\")",
+            "from gi.repository import GdkPixbuf",
+            "picture = GdkPixbuf.Pixbuf.new_from_file(\"/usr/share/backgrounds/default.jxl\")",
+            "picture.savev(\"\(folder)/fedora.jpg.new\", \"jpeg\", [\"quality\"], [\"95\"])",
+        ]
+        let xml: [String] = [
+            #"<?xml version="1.0" encoding="UTF-8"?>"#,
+            #"<channel name="xfce4-desktop" version="1.0">"#,
+            #"  <property name="backdrop" type="empty"><property name="screen0" type="empty">"#,
+            #"    <property name="monitorVirtual-1" type="empty"><property name="workspace0" type="empty">"#,
+            "      <property name=\"last-image\" type=\"string\" value=\"\(folder)/fedora.jpg\"/>",
+            "    </property></property>",
+            "  </property></property>",
+            "</channel>",
+        ]
+        let quoted = xml.map { "'\($0)'" }.joined(separator: " ")
+        return [
+            "install -d -m 755 \(folder) \((settings as NSString).deletingLastPathComponent)",
+            // Made anew in a repair, as a power cut can leave empty files; settings somebody else made stay.
+            "if { [ ! -s \(settings) ] || grep -q \(folder)/fedora.jpg \(settings); } && timeout 60 python3 -c '\(convert.joined(separator: "; "))'; then",
+            "mv -f \(folder)/fedora.jpg.new \(folder)/fedora.jpg",
+            "printf '%s\\n' \(quoted) > \(settings)",
+            "chmod 644 \(folder)/fedora.jpg \(settings)",
+            "fi",
+        ]
+    }()
 
     public static let all = [debian13, ubuntu2604, fedora45]
 
