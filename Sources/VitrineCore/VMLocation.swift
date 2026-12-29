@@ -212,7 +212,7 @@ enum DurableFile {
             try data.write(to: new, options: .withoutOverwriting)
             try sync(new)
             guard rename(new.path, url.path) == 0 else {
-                throw VitrineError.io("cannot write \(url.path): \(String(cString: strerror(errno)))")
+                throw VMMove.Failure.system(.write, url.path)
             }
             try sync(url.deletingLastPathComponent())
         } catch {
@@ -224,10 +224,10 @@ enum DurableFile {
     /// Gets a file, or a folder's list of names, out of every cache there is. fsync alone may leave it in the drive's.
     static func sync(_ url: URL) throws {
         let fd = open(url.path, O_RDONLY | O_CLOEXEC)
-        guard fd >= 0 else { throw VitrineError.io("cannot open \(url.path): \(String(cString: strerror(errno)))") }
+        guard fd >= 0 else { throw VMMove.Failure.system(.open, url.path) }
         defer { close(fd) }
         guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else {
-            throw VitrineError.io("cannot write \(url.path) to the disk: \(String(cString: strerror(errno)))")
+            throw VMMove.Failure.system(.write, url.path)
         }
     }
 }
@@ -375,15 +375,17 @@ public extension VMLibrary {
         }
     }
 
-    /// Forgets a VM that can't be used now. Nothing is touched but the pointer.
+    /// Forgets a VM that can't be used now. Nothing is touched but the pointer, and what an interrupted move left.
     static func remove(_ vm: UnavailableVM) throws {
-        guard VMLocation.isPointer(vm.pointer) else { throw VitrineError.io("\(vm.pointer.path) is a VM itself; nothing was removed") }
+        guard VMLocation.isPointer(vm.pointer) else { throw VMMove.Failure.isVM(path: vm.pointer.path) }
         let own = [VMLocation.fileName, "config.json", "run.lock", ".DS_Store"]
         let others = try FileManager.default.contentsOfDirectory(atPath: vm.pointer.path).filter { name in !own.contains(name) && !name.hasPrefix(".\(VMLocation.fileName).") }
         guard others.isEmpty else {
-            throw VitrineError.io("there are other files in \(vm.pointer.path) (\(others.sorted().joined(separator: ", "))); move them elsewhere first")
+            throw VMMove.Failure.otherFiles(folder: vm.pointer.path, names: others.sorted().joined(separator: ", "))
         }
         try removePointer(vm.pointer)
+        // A move to a disk that is gone for good: the original takes the VM's place again.
+        VMMove.finishInterrupted(in: vm.pointer.deletingLastPathComponent())
     }
 
     /// Takes the pointer away in one step.

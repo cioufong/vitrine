@@ -155,6 +155,48 @@ final class ForceStopWhileStartingTests: XCTestCase {
         }
     }
 
+    /// macOS doesn't turn the VM off: Force Stop returns, and the VM keeps its lock until it has ended.
+    func testForceStopThatMacOSDoesNotAnswer() async throws {
+        let c = try controller(.vz)
+        c.networkOpener = { _, _, _ in nil }
+        do { try await c.start() } catch where "\(error)".contains("com.apple.security.virtualization") { throw XCTSkip("no virtualization entitlement") }
+        try await c.pause() // with an empty disk it would turn itself off at once
+        let vm = try XCTUnwrap(c.virtualMachine), powerOff = c.powerOff
+        c.forceStopTimeout = 0.5
+        c.powerOff = { _ in while true { try await Task.sleep(nanoseconds: 100_000_000) } }
+        for _ in 0..<2 {
+            let began = Date()
+            await c.forceStop()
+            XCTAssertLessThan(Date().timeIntervalSince(began), 5)
+            XCTAssertEqual(c.state, .error)
+            XCTAssertEqual(c.runProblem, .didNotStop)
+            XCTAssertTrue(c.hasLiveBackend)
+            XCTAssertTrue(c.bundle.holdsRunLock)
+        }
+        do { try await c.start(); XCTFail("must not start a second time") } catch {}
+        XCTAssertEqual(c.runProblem, .didNotStop)
+        // It ends after all, by itself.
+        try await powerOff(vm)
+        try await wait("the end") { c.state == .stopped }
+        XCTAssertFalse(c.bundle.holdsRunLock)
+        XCTAssertFalse(c.hasLiveBackend)
+        c.powerOff = powerOff
+        c.forceStopTimeout = 30
+        try await c.start()
+        XCTAssertNil(c.lastError)
+        await c.forceStop()
+        try assertFree(c)
+    }
+
+    func testWhatTakesTooLongIsNotWaitedFor() async {
+        let slow = await VirtualMachineController.finishes(within: 0.1) { try? await Task.sleep(nanoseconds: 2_000_000_000); return true }
+        XCTAssertFalse(slow)
+        for answer in [true, false] {
+            let quick = await VirtualMachineController.finishes(within: 60) { answer }
+            XCTAssertEqual(quick, answer)
+        }
+    }
+
     /// The same while restoring a suspended VM: the saved state is kept, or used up, never half of each.
     func testForceStopWhileVirtualizationRestores() async throws {
         var kept = 0

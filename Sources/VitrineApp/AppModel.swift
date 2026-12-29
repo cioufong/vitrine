@@ -481,7 +481,7 @@ final class AppModel: ObservableObject {
     }
 
     func report(_ error: Error, _ title: String.LocalizationValue = "Something went wrong") {
-        alert = AlertItem(title: String(localized: title), message: error.localizedDescription)
+        alert = AlertItem(title: String(localized: title), message: VMMoveText.message(for: error))
     }
 
     // MARK: Lifecycle actions
