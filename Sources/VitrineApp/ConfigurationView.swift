@@ -330,6 +330,9 @@ private struct HardwarePane: View {
             .frame(width: 190)
             Divider()
             Form {
+                if controller.state == .suspended, let system = controller.config.oldMacSystem {
+                    Text(OldMacText.suspended(system)).font(.caption).foregroundStyle(.secondary)
+                }
                 detail.disabled(locked && !item.isLive)
                 if item == .disk, controller.config.guestOS == .oldMac { discDriveSection }
                 // Not under the lock above: a disc can be changed while the VM runs, and installing the driver needs the VM running.
@@ -871,7 +874,7 @@ extension VirtualMachineController.DiskGrowBlocker {
     var localizedMessage: String {
         switch self {
         case .macOSGuest: String(localized: "macOS keeps its Recovery partition behind the system container, so the container can't take extra space. Create the VM with a larger disk instead.")
-        case .oldMacGuest: String(localized: "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk, or add a second disk.")
+        case .oldMacGuest: String(localized: "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk.")
         case .running: String(localized: "Shut the VM down first.")
         case .inUse(let pid): String(localized: "The VM is in use by another process (pid \(pid)).")
         case .suspended: String(localized: "The VM is suspended: start it and shut it down (a saved state expects the current disk size).")

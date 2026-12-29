@@ -61,7 +61,10 @@ enum VMRunner {
         Task { @MainActor in
             switch op {
             case .suspend:
-                do { try await c.suspend() } catch { print("suspend failed: \(error.localizedDescription)") }
+                do { try await c.suspend() } catch {
+                    print("suspend failed: \(error.localizedDescription)")
+                    if c.needsShutDownInGuest { print("\(c.bundle.name) keeps running: \(c.config.shutDownInGuest) (`vitrinectl stop --force`)") }
+                }
             case .forceStop: await c.forceStop()
             default:
                 print("\nshutting down \(c.bundle.name)…")

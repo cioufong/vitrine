@@ -17728,24 +17728,24 @@
         }
       }
     },
-    "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk, or add a second disk.": {
+    "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "当時の Mac OS は、増えた領域にパーティションを広げられません。より大きなディスクで VM を作り直すか、2 台目のディスクを追加してください。"
+            "value": "当時の Mac OS は、増えた領域にパーティションを広げられません。より大きなディスクで VM を作り直してください。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当时的 Mac OS 无法把分区扩展到新增的空间。请用更大的磁盘新建虚拟机，或添加第二块磁盘。"
+            "value": "当时的 Mac OS 无法把分区扩展到新增的空间。请用更大的磁盘新建虚拟机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "當時的 Mac OS 無法把分割區擴大到新增的空間。請用更大的磁碟建立新的虛擬機器，或加入第二顆磁碟。"
+            "value": "當時的 Mac OS 無法把分割區擴大到新增的空間。請用更大的磁碟建立新的虛擬機器。"
           }
         }
       }
@@ -18581,7 +18581,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "虛擬機器啟動時的大小。也可以在客體內變更（Mac OS 9 是「螢幕」，Mac OS X 是「顯示器」）。"
+            "value": "虛擬機器啟動時的大小。也可以在客體系統內變更（Mac OS 9 是「螢幕」，Mac OS X 是「顯示器」）。"
           }
         }
       }
@@ -18604,6 +18604,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "舊型 Mac 無法使用這台 Mac 的 USB 裝置。磁碟映像檔可以從「裝置」選單連接，光碟可以在「硬碟」更換。"
+          }
+        }
+      }
+    },
+    "Force “%@” off?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を強制終了しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要强制关闭“%@”吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要強制關閉「%@」嗎？"
+          }
+        }
+      }
+    },
+    "This is like pulling the power cord: what isn't saved is lost, and the disk of the virtual machine can be damaged. If it still responds, choose Shut Down in its own menu instead.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電源コードを抜くのと同じで、保存していない内容は失われ、仮想マシンのディスクが壊れることもあります。まだ応答する場合は、ゲスト側のメニューから「システム終了」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这如同拔掉电源线：未保存的内容会丢失，虚拟机的磁盘也可能损坏。如果它仍有响应，请改为在它自己的菜单中选择“关机”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這就像拔掉電源線：尚未儲存的內容會遺失，虛擬機器的磁碟也可能損壞。如果它還有回應，請改從它自己的選單選擇「關機」。"
+          }
+        }
+      }
+    },
+    "The virtual machine is suspended. Resume it and choose Shut Down in the Special menu inside it first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはサスペンド中です。先に再開し、仮想マシン内の「特別」メニューから「システム終了」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已挂起。请先恢复运行，并在虚拟机内的“特殊”菜单中选择“关机”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器目前已休眠。請先繼續執行，再從虛擬機器內的「特別」選單選擇「關機」。"
+          }
+        }
+      }
+    },
+    "The virtual machine is suspended. Resume it and choose Shut Down in the Apple menu inside it first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはサスペンド中です。先に再開し、仮想マシン内のアップルメニューから「システム終了」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已挂起。请先恢复运行，并在虚拟机内的苹果菜单中选择“关机”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器目前已休眠。請先繼續執行，再從虛擬機器內的蘋果選單選擇「關機」。"
+          }
+        }
+      }
+    },
+    "Could not resume": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再開できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法恢复运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法繼續執行"
           }
         }
       }

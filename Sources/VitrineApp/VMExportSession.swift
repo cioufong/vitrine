@@ -88,10 +88,10 @@ final class VMExportSession: ObservableObject {
         }
     }
 
-    nonisolated static func text(for blocker: Blocker, bundle: Bundle = .main) -> String {
+    nonisolated static func text(for blocker: Blocker, oldMac: VMConfig.OldMacSystem? = nil, bundle: Bundle = .main) -> String {
         switch blocker {
         case .inUse: return BackupText.message(for: BackupError.inUse(""), bundle: bundle)
-        case .suspended: return BackupText.message(for: BackupError.suspended(""), bundle: bundle)
+        case .suspended: return oldMac.map { OldMacText.suspended($0, bundle: bundle) } ?? BackupText.message(for: BackupError.suspended(""), bundle: bundle)
         case .unfinished: return String(localized: "This virtual machine was never finished being created, so it can't be exported.", bundle: bundle)
         }
     }

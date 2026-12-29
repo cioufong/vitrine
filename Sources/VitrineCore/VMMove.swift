@@ -287,7 +287,7 @@ public enum VMMove {
             throw Refusal.notInLibrary
         }
         if bundle.isInstalling { throw Refusal.installing }
-        if bundle.hasSavedState { throw Refusal.suspended }
+        if bundle.hasSavedState { throw bundle.oldMacSuspended ?? Refusal.suspended }
         if let recovery = try SnapshotRecovery.workspaces(in: bundle).first {
             throw Refusal.unfinishedRestore(path: recovery.path)
         }

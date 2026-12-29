@@ -8,6 +8,8 @@ final class OldMacTextTests: XCTestCase {
     private func texts(_ b: Bundle) -> [String] {
         var all: [String] = []
         for system in VMConfig.OldMacSystem.allCases {
+            let suspended = OldMacSuspended(name: "G4", system: system)
+            all += [BackupText.message(for: suspended, bundle: b), VMExportSession.text(for: .suspended, oldMac: system, bundle: b)]
             for restart in [false, true] {
                 all.append(OldMacText.title("G4", restart: restart, bundle: b))
                 all.append(OldMacText.advice(system, restart: restart, problem: "why", bundle: b))

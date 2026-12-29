@@ -8,7 +8,8 @@ enum BackupText {
 
     /// `error` in words. Only `BackupError`s, those a user is likely to meet, are translated.
     static func message(for error: Error, bundle: Bundle = .main) -> String {
-        (error as? BackupError).map { message(for: $0, bundle: bundle) }
+        (error as? OldMacSuspended).map { OldMacText.suspended($0.system, bundle: bundle) }
+            ?? (error as? BackupError).map { message(for: $0, bundle: bundle) }
             ?? ImportIssueText.sentence(VMBackup.printable(error.localizedDescription, 2000, lines: true))
     }
 

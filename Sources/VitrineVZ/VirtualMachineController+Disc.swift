@@ -28,7 +28,7 @@ extension VirtualMachineController {
     /// Before a start: refuses one from the disc that can't be, and notes a disc whose file is gone.
     func checkDisc(fromDisc: Bool) throws {
         if fromDisc {
-            if hasSavedState { throw VitrineError.invalidConfig("\(bundle.name) is suspended; resume it and shut it down before starting from the disc") }
+            if let suspended = bundle.oldMacSuspended { throw suspended }
             guard let path = config.installMedia else { throw VitrineError.invalidConfig("there is no disc in \(bundle.name)'s drive") }
             try OldMacDisc.check(bundle.resolve(path))
         } else if config.guestOS == .oldMac, let path = config.installMedia, config.oldMacDisc(in: bundle) == nil {

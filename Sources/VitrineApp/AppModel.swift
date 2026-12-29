@@ -460,7 +460,7 @@ final class AppModel: ObservableObject {
         c.lifecycleRequestHandler = { [weak self] op in
             switch op {
             case .suspend: self?.suspend(bundle)
-            case .forceStop: self?.stop(bundle, force: true)
+            case .forceStop: self?.stop(bundle, force: true, confirming: false) // `--force` said so
             default: self?.stop(bundle)
             }
         }
@@ -502,8 +502,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func stop(_ bundle: VMBundle, force: Bool = false) {
+    func stop(_ bundle: VMBundle, force: Bool = false, confirming: Bool = true) {
         guard let c = controllers[bundle.url.path] else { return }
+        if force, confirming, c.needsShutDownInGuest, c.state == .running || c.state == .paused, !confirmForceStop(bundle) { return }
         if !force, c.needsShutDownInGuest { return explainShutDownInGuest(bundle) }
         captureThumbnail(bundle)
         Task { if force { await c.forceStop() } else { await c.stop() } }

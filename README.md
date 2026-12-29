@@ -166,6 +166,7 @@ matter how many guest windows are open. (The code calls this feature *Coherence*
 - Apple Silicon Mac, macOS 14+ (macOS 27 recommended: automatic macOS account setup, ASIF disks)
 - Xcode 16+ / Swift 6 to build
 - For Windows / x86_64 guests: `brew install qemu swtpm`
+- For old Macs (PowerPC): `brew install qemu`
 - For Windows shared folders and host-to-guest file drops: `brew install samba`
 - Linux seamless integration requires an X11 session; Wayland is not supported.
 
@@ -216,6 +217,7 @@ vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # or
 vitrinectl create-linux alpine --iso alpine.iso           # any Linux ISO (VZ)
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # unattended Windows 11
 vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac, from your own disc (experimental)
+vitrinectl disc tiger --insert Disc2.cdr                  # change discs, also while it runs; run --from-disc starts from it
 #   Setup answers in the ISO's own language (sources/lang.ini); --locale zh-TW picks one
 vitrinectl set win --eject                                # after install: detach installer + seed media
 vitrinectl agent probe win --editor Notepad               # end-to-end agent check (QEMU guests)

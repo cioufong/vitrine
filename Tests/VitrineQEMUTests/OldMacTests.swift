@@ -51,6 +51,25 @@ final class OldMacTests: XCTestCase {
         XCTAssertEqual(c.installMedia, dir.appendingPathComponent("Mac.iso").path)
     }
 
+    /// What needs the VM off says that it is shut down from its own menu.
+    func testASuspendedOldMacSaysHowToShutItDown() throws {
+        let b = try make(.os9)
+        XCTAssertNil(b.oldMacSuspended)
+        try Data().write(to: b.qemuStateURL)
+        let attempts: [() throws -> Void] = [
+            { try VMBackup.checkCanExport(b) },
+            { _ = try VMCloner.clone(b, to: self.dir.appendingPathComponent("copy.vitrinevm"), newName: "copy") },
+        ]
+        for attempt in attempts {
+            XCTAssertThrowsError(try attempt()) {
+                XCTAssertEqual($0 as? OldMacSuspended, OldMacSuspended(name: "g4", system: .os9))
+                XCTAssertTrue($0.localizedDescription.contains("Shut Down in its Special menu"), $0.localizedDescription)
+            }
+        }
+        try b.updateConfig { $0.guestOS = .linux }
+        XCTAssertNil(b.oldMacSuspended)
+    }
+
     func testRefusedSizesLeaveNoVM() throws {
         XCTAssertThrowsError(try make(.os9) { $0.memoryMiB = 2048 })
         XCTAssertThrowsError(try make { $0.memoryMiB = 4096 })

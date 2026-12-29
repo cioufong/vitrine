@@ -62,7 +62,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 一鍵安裝 macOS | macOS 27 自動佈建＋自動安裝 agent |
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13、Ubuntu 26.04 LTS 與 Fedora 45（Xfce）|
 | Windows 11 on Arm／x64 | QEMU＋HVF／實驗性 TCG 模擬 |
-| 舊型 Mac（PowerPC） | 用你自己的光碟安裝 Mac OS 9 與 Mac OS X 10.4、10.5，以 QEMU 模擬：實驗性，尚未用這些系統測試過（只測過 Darwin 8，也就是 10.4 的開放原始碼核心）。沒有聲音、共享剪貼簿與資料夾，也沒有無縫模式 |
+| 舊型 Mac（PowerPC） | 用你自己的光碟安裝 Mac OS 9 與 Mac OS X 10.4、10.5，以 QEMU 模擬：實驗性，尚未用這些系統測試過（只測過 Darwin 8，也就是 10.4 的開放原始碼核心）。沒有聲音、共享剪貼板與資料夾，也沒有無縫模式 |
 | 快照 | 以 APFS 複製套件內的磁碟，可選擇一併保存記憶體狀態；請見下方的快照安全性 |
 | 備份 | 將已關機的虛擬機器輸出成單一壓縮的 `.vitrinebackup` 檔案，可設定密碼；可在這台或另一台 Mac 上還原成新的虛擬機器。請見[備份與還原](#備份與還原) |
 | 其他資料夾或磁碟 | 已關機的虛擬機器可以放在任何資料夾或外接 APFS 磁碟，也能搬回來。請見[把虛擬機器放在別處](#把虛擬機器放在別處) |
@@ -163,6 +163,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 - Apple Silicon Mac，macOS 14 以上（建議 macOS 27：可自動設定 macOS 帳號、使用 ASIF 磁碟）
 - 建置需要 Xcode 16 以上／Swift 6
 - Windows／x86_64 客體系統需要：`brew install qemu swtpm`
+- 舊型 Mac（PowerPC）需要：`brew install qemu`
 - Windows 共享資料夾與從主機拖放檔案到客體系統需要：`brew install samba`
 - Linux 無縫整合需要 X11 工作階段；不支援 Wayland。
 
@@ -210,6 +211,7 @@ vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # �
 vitrinectl create-linux alpine --iso alpine.iso           # 任何 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人值守安裝 Windows 11
 vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac，用你自己的光碟（實驗性）
+vitrinectl disc tiger --insert Disc2.cdr                  # 更換光碟，執行中也可以；run --from-disc 從光碟啟動
 vitrinectl set win --eject                                # 安裝完成後：卸除安裝媒體與種子媒體
 vitrinectl agent probe win --editor Notepad               # 端對端 agent 檢查（QEMU 客體系統）
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C 關機

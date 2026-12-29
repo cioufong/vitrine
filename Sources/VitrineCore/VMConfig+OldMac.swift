@@ -100,6 +100,25 @@ public extension VMConfig {
     }
 }
 
+/// What needs a VM that is off can't be done with a suspended one, and an old Mac is only shut down from its own menu.
+public struct OldMacSuspended: Error, LocalizedError, Equatable {
+    public let name: String
+    public let system: VMConfig.OldMacSystem
+    public init(name: String, system: VMConfig.OldMacSystem) { self.name = name; self.system = system }
+
+    public var errorDescription: String? {
+        "\(name) is suspended; resume it, choose Shut Down in its \(system.shutDownMenu) menu and try again"
+    }
+}
+
+public extension VMBundle {
+    /// To throw, for an old Mac, in place of what other suspended VMs say.
+    var oldMacSuspended: OldMacSuspended? {
+        guard hasSavedState, let config = try? loadConfig(), config.guestOS == .oldMac else { return nil }
+        return OldMacSuspended(name: name, system: config.oldMacSystem ?? .osx)
+    }
+}
+
 /// Disc images for old Macs.
 public enum OldMacDisc {
     /// Why an image can't be used. The app has its own words for each.

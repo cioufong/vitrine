@@ -11,6 +11,8 @@ public protocol QuitTarget: AnyObject {
     var isDisposable: Bool { get }
     /// The guest can't be asked to shut down (an old Mac): when it can't be suspended, only forcing it off is left.
     var needsShutDownInGuest: Bool { get }
+    /// Why it can't be suspended, when that is known beforehand.
+    var suspendBlocker: String? { get }
     func suspend() async throws
     /// Asks the guest to shut down; true once it has stopped. Never forces it off.
     func shutDown(timeout: TimeInterval) async -> Bool
@@ -45,8 +47,14 @@ public enum QuitSequence {
 
     /// Returns whether Vitrine should quit.
     public static func run(_ targets: [QuitTarget], ask: (QuitQuestion) async -> Bool) async -> Bool {
-        let planned = targets.filter(\.shutsDownOnQuit)
-        let toSuspend = targets.filter { !$0.shutsDownOnQuit }
+        // Asked before anything is done to the other VMs, which can take minutes to shut down.
+        let known = targets.compactMap { t in t.needsShutDownInGuest ? t.suspendBlocker.map { (t, $0) } : nil }
+        if !known.isEmpty {
+            guard await ask(.onlyForceLeft(known.map { .init(name: $0.0.name, reason: $0.1) })) else { return false }
+        }
+        let others = targets.filter { t in !known.contains { $0.0 === t } }
+        let planned = others.filter(\.shutsDownOnQuit)
+        let toSuspend = others.filter { !$0.shutsDownOnQuit }
 
         var failures: [(QuitTarget, String)] = []
         var hanging: [QuitTarget] = []
@@ -88,7 +96,7 @@ public enum QuitSequence {
             t.note("did not shut down in time while Vitrine quit; forced off")
             await t.forceStop()
         }
-        for (t, _) in onlyForceLeft {
+        for (t, _) in known + onlyForceLeft {
             t.note("could not be suspended while Vitrine quit; forced off")
             await t.forceStop()
         }

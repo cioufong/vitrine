@@ -170,7 +170,7 @@ public enum VMBackup {
 
     /// Throws the reason why the VM can't be exported as it is now. The caller holds its lock.
     public static func checkCanExport(_ bundle: VMBundle) throws {
-        if bundle.hasSavedState { throw BackupError.suspended(bundle.name) }
+        if bundle.hasSavedState { throw bundle.oldMacSuspended ?? BackupError.suspended(bundle.name) }
         if bundle.isInstalling {
             throw VitrineError.invalidConfig("\(bundle.name) was never finished being created, so it can't be exported")
         }

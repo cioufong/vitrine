@@ -107,6 +107,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 - 搭载 Apple Silicon 的 Mac，macOS 14+（推荐 macOS 27：可自动设置 macOS 账户、支持 ASIF 磁盘）
 - 构建需要 Xcode 16+／Swift 6
 - Windows／x86_64 客户机需要：`brew install qemu swtpm`
+- 旧款 Mac（PowerPC）需要：`brew install qemu`
 - Windows 共享文件夹以及从主机向客户机投放文件需要：`brew install samba`
 - Linux 无缝集成需要 X11 会话；不支持 Wayland。
 
@@ -141,6 +142,7 @@ vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # �
 vitrinectl create-linux alpine --iso alpine.iso           # 任意 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 无人值守安装 Windows 11
 vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac，用你自己的光盘（实验性）
+vitrinectl disc tiger --insert Disc2.cdr                  # 更换光盘，运行中也可以；run --from-disc 从光盘启动
 vitrinectl set win --eject                                # 安装完成后：卸下安装介质和种子介质
 vitrinectl agent probe win --editor Notepad               # 端到端代理检查（QEMU 客户机）
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C 关机

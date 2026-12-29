@@ -165,6 +165,7 @@ macOS 27 を実行する M1 Max でエンドツーエンドに検証済みです
 - Apple Silicon Mac、macOS 14 以降（macOS 27 を推奨: macOS アカウントの自動セットアップ、ASIF ディスク）
 - ビルドには Xcode 16 以降 / Swift 6
 - Windows / x86_64 ゲストには: `brew install qemu swtpm`
+- 旧型 Mac（PowerPC）には: `brew install qemu`
 - Windows の共有フォルダとホストからゲストへのファイルのドロップには: `brew install samba`
 - Linux のシームレス統合には X11 セッションが必要です。Wayland には対応していません。
 
@@ -215,6 +216,7 @@ vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # �
 vitrinectl create-linux alpine --iso alpine.iso           # 任意の Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人インストールの Windows 11
 vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac、お手持ちのディスクから（実験的）
+vitrinectl disc tiger --insert Disc2.cdr                  # ディスクの交換（実行中も可）。run --from-disc でディスクから起動
 vitrinectl set win --eject                                # インストール後: インストーラーとシードのメディアを取り外す
 vitrinectl agent probe win --editor Notepad               # エージェントのエンドツーエンドチェック（QEMU ゲスト）
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C でシャットダウン

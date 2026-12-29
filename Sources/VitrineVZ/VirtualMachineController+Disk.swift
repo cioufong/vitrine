@@ -10,7 +10,7 @@ extension VirtualMachineController {
         public var message: String {
             switch self {
             case .macOSGuest: "macOS keeps its Recovery partition behind the system container, so the container can't take extra space. Create the VM with a larger disk instead."
-            case .oldMacGuest: "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk, or add a second disk."
+            case .oldMacGuest: "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk."
             case .running: "Shut the VM down first."
             case .inUse(let pid): "The VM is in use by another process (pid \(pid))."
             case .suspended: "The VM is suspended: start it and shut it down (a saved state expects the current disk size)."

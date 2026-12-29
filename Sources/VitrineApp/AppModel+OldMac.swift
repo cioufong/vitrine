@@ -12,14 +12,27 @@ extension AppModel {
         Task { @MainActor in
             // Not from inside the closing of its window, which may be what asked for this.
             await Task.yield()
-            if c.state == .paused { try? await c.resume() } // or its menu wouldn't open
-            if displayWindows[path]?.isVisible != true { openVMWindow?(path) }
+            if c.state == .paused { // or its menu wouldn't open
+                do { try await c.resume() } catch { report(error, "Could not resume") }
+            }
+            if let w = displayWindows[path], w.isMiniaturized { w.deminiaturize(nil) } else if displayWindows[path]?.isVisible != true { openVMWindow?(path) }
             for _ in 0..<40 where displayWindows[path]?.isVisible != true { try? await Task.sleep(nanoseconds: 50_000_000) }
             guard c.state == .running else { return } // it stopped meanwhile
             displayWindows[path]?.makeKeyAndOrderFront(nil)
             alert = .init(title: OldMacText.title(bundle.name, restart: restart),
                           message: OldMacText.advice(c.config.oldMacSystem ?? .osx, restart: restart, problem: problem))
         }
+    }
+
+    /// Before an old Mac is turned off by force, which it has no better way for.
+    func confirmForceStop(_ bundle: VMBundle) -> Bool {
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = String(localized: "Force “\(bundle.name)” off?")
+        a.informativeText = String(localized: "This is like pulling the power cord: what isn't saved is lost, and the disk of the virtual machine can be damaged. If it still responds, choose Shut Down in its own menu instead.")
+        a.addButton(withTitle: String(localized: "Cancel"))
+        a.addButton(withTitle: String(localized: "Force Stop")).hasDestructiveAction = true
+        return a.runModal() == .alertSecondButtonReturn
     }
 
     /// Asks for a disc image and puts it in the drive.
@@ -58,6 +71,14 @@ enum OldMacText {
         }
         let force = String(localized: "If it no longer responds, use Force Stop. That is like pulling the power cord: what isn't saved is lost, and the disk of the virtual machine can be damaged.", bundle: bundle)
         return [problem.map { String(localized: "It can't be suspended now: \($0)", bundle: bundle) }, how, force].compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    /// For what needs the VM off, not suspended.
+    static func suspended(_ system: VMConfig.OldMacSystem, bundle: Bundle = .main) -> String {
+        switch system {
+        case .os9: String(localized: "The virtual machine is suspended. Resume it and choose Shut Down in the Special menu inside it first.", bundle: bundle)
+        case .osx: String(localized: "The virtual machine is suspended. Resume it and choose Shut Down in the Apple menu inside it first.", bundle: bundle)
+        }
     }
 
     static func message(for refusal: OldMacDisc.Refusal, bundle: Bundle = .main) -> String {

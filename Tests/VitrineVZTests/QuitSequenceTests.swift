@@ -10,6 +10,7 @@ final class QuitSequenceTests: XCTestCase {
         var shutsDownOnQuit = false
         var isDisposable = false
         var needsShutDownInGuest = false
+        var suspendBlocker: String?
         var suspendError: Error?
         var shutsDown = true
         var events: [String] = []
@@ -69,6 +70,24 @@ final class QuitSequenceTests: XCTestCase {
         quit = await QuitSequence.run([old, other]) { if case .onlyForceLeft = $0 { true } else { false } }
         XCTAssertFalse(quit)
         XCTAssertEqual(old.events, ["suspend"])
+    }
+
+    func testAKnownBlockerOfAnOldMacIsAskedAboutBeforeAnythingElse() async {
+        let old = FakeVM("old"), other = FakeVM("other")
+        old.needsShutDownInGuest = true
+        old.suspendBlocker = "a drive"
+        other.shutsDownOnQuit = true
+        other.suspendBlocker = "a drive"
+        var questions: [QuitQuestion] = []
+        var quit = await QuitSequence.run([other, old]) { questions.append($0); return false }
+        XCTAssertFalse(quit)
+        XCTAssertEqual(questions, [.onlyForceLeft([.init(name: "old", reason: "a drive")])])
+        XCTAssertEqual(old.events + other.events, [], "nothing happened yet")
+
+        quit = await QuitSequence.run([other, old]) { _ in true }
+        XCTAssertTrue(quit)
+        XCTAssertEqual(old.events, ["note", "forceStop"])
+        XCTAssertEqual(other.events, ["shutDown"])
     }
 
     func testKeepingVitrineOpenLeavesTheVMRunning() async {

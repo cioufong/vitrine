@@ -340,7 +340,7 @@ struct VMActionsMenu: View {
             model.beginExport(bundle)
         }
         .disabled(exportBlocker != nil)
-        .help(exportBlocker.map { VMExportSession.text(for: $0) } ?? "")
+        .help(exportBlocker.map { VMExportSession.text(for: $0, oldMac: controller.config.oldMacSystem) } ?? "")
         Button("Move To…") { model.chooseMoveDestination(bundle) }.disabled(exportBlocker != nil)
         if bundle.libraryURL != bundle.url {
             Button("Move Back to Library…") { model.confirmMove(bundle, to: nil) }.disabled(exportBlocker != nil)
@@ -360,7 +360,7 @@ struct DiscMenuItems: View {
 
     var body: some View {
         let running = controller.state == .running || controller.state == .paused
-        let off = (controller.state == .stopped || controller.state == .error) && !controller.hasLiveBackend
+        let off = (controller.state == .stopped || controller.state == .error) && !controller.hasLiveBackend && !model.runsElsewhere(bundle)
         Button("Change Disc…") { model.chooseDisc(bundle) }
             .disabled(!off && !(running && !controller.config.features.isolated))
         Button("Eject Disc") { model.ejectDisc(bundle) }
