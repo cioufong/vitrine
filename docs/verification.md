@@ -11,7 +11,7 @@ Legend: **PASS** works as documented · **N/A** not available for this guest (se
 ## VMs in other folders and on external disks (2026-12-29)
 
 Host: MacBook Pro (`MacBookPro18,4`), Apple M1 Max, macOS 27.3. Branch `feat/vm-location`, debug build, throwaway library on a disk image of its
-own; other APFS disk images stood in for external disks. No real external disk was used. Fedora 45 with Xfce, on QEMU with 3D, and on
+own; other APFS disk images stood in for external disks. Fedora 45 with Xfce, on QEMU with 3D, and on
 Virtualization.framework where it says so.
 
 | Check | Result |
@@ -25,7 +25,12 @@ Virtualization.framework where it says so.
 | Disk too small; disk filled up by something else during the copy; running VM | PASS: refused, or "the disk is full", and the VM stays where it was |
 | Refused: in the library, in a VM, in a Trash, ExFAT, a disk that can only be read | PASS |
 | App: *Move To…*, the question, progress, stopping, *Move Back to Library…*, dimmed VM when the disk is away and its menu, the alert when the disk is pulled out | PASS after a fix: the VM's empty window stayed open when the alert was read after more than 10 s |
+| To the top folder of a disk; the VM's name typed in capitals; a clone of a VM on another disk, and stopping it | PASS after a fix: the top folder was refused |
+| Windows 11 (26300.9457, QEMU, TPM): cloned to another disk, moved to a third (13.2 GB, 2 min 12 s), started there, disk pulled out, started again, moved back (2 min 18 s), started | PASS after a fix: the copy took 18 GB, as APFS fills short gaps in a file; now 14.1 GB, as the original |
+| What Windows wrote before the disk was pulled out | As after a power cut: there when it was 25 s old, empty when it was a few seconds old; the file system is clean |
 | Killed after each step of a move, four kinds of move; a disk that is gone when it is time to clear up | PASS (automated, `VMMoveTests`) |
+
+Not run: a macOS guest, and a real external disk.
 
 ## 0.5.0 round (2026-12-24)
 
