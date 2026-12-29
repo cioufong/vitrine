@@ -226,6 +226,12 @@ enum DurableFile {
 }
 
 public extension VMBundle {
+    /// The VM that was here is in another folder now; what is left is the library's pointer to it.
+    var isMovedAway: Bool { VMLocation.isPointer(url) }
+
+    /// The VM's folder in the library, or what stands for it there: the same wherever the VM is moved to.
+    var libraryURL: URL { VMLibrary.pointers(to: url).first.map { VMBundle(url: $0.url).url } ?? url }
+
     /// The id in the settings, also in those of a newer Vitrine; nil when they can't be read.
     internal var storedID: UUID? {
         struct Identity: Decodable { var id: UUID }

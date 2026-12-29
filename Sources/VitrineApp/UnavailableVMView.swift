@@ -3,7 +3,7 @@ import VitrineCore
 
 extension VMBundle {
     /// The VM's folder is gone: deleted, moved, or on a volume that isn't mounted.
-    var isMissing: Bool { !FileManager.default.fileExists(atPath: url.path) }
+    var isMissing: Bool { isMovedAway || !FileManager.default.fileExists(atPath: url.path) }
 }
 
 /// What a VM's window shows when the VM can't be opened. The window closes itself if the VM no

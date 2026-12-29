@@ -96,6 +96,9 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// that do more around them (the app leaves Coherence and keeps a thumbnail). Nil: the
     /// controller just calls the method.
     public var lifecycleRequestHandler: ((VMControl.Request.Op) -> Void)?
+    /// Called when the VM was turned off because its disk was disconnected.
+    public var diskLostHandler: (() -> Void)?
+    private var diskWatch: Task<Void, Never>?
     var automationSink: DisplaySink?
     let automationInput = AutomationInputQueue()
 
@@ -137,6 +140,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// How many runs there have been, with the one that goes on.
     private(set) var runs = 0
     private func releaseRunLock() {
+        diskWatch?.cancel()
+        diskWatch = nil
         if ownsRunLock { bundle.releaseRunLock() }
         ownsRunLock = false
     }
@@ -186,6 +191,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         log.write(usesQEMU
             ? "started on QEMU (\(config.effectiveArchitecture.rawValue), cpus=\(config.cpuCount) mem=\(config.memoryMiB)MiB)"
             : "started (cpus=\(config.cpuCount) mem=\(config.memoryMiB)MiB)")
+        watchDisk()
         startAgentConnector()
         if !usesQEMU { autoInstallAgentIfNeeded() }
         didStartCommon()
@@ -1305,6 +1311,27 @@ public final class VirtualMachineController: NSObject, ObservableObject {
 
     /// Sets up the guest's Bluetooth bridge over SSH (BlueZ and a root service), then shares.
     public func installBluetoothSupport() async throws { try await bluetooth.install() }
+
+    // MARK: The VM's disk
+
+    /// A VM in another folder can lose its disk while it runs. Nothing it does can be saved then: it is turned off, as a
+    /// computer would be. A backend may take long to notice, and the guest goes on in its memory until then.
+    func watchDisk(every seconds: Double = 2) {
+        diskWatch?.cancel()
+        diskWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.ownsRunLock else { return }
+                guard self.bundle.hasLostItsDisk else { continue }
+                self.diskWatch = nil
+                await self.forceStop()
+                self.lastError = "The disk with \(self.bundle.name) was disconnected while the VM was running, so it was turned off."
+                self.state = .error
+                self.diskLostHandler?()
+                return
+            }
+        }
+    }
 
     // MARK: Teardown
 

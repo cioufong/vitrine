@@ -382,6 +382,14 @@ public struct VMBundle: Sendable, Hashable {
         close(fd) // drops the flock
     }
 
+    /// Whether the disk went away under a VM that this process holds the lock of. A file on it that is open stays
+    /// dead, also when the disk is connected again at once.
+    public var hasLostItsDisk: Bool {
+        guard let fd = BundleLocks.shared.fd(for: lockURL.path) else { return false }
+        var info = stat()
+        return fstat(fd, &info) != 0
+    }
+
     /// Runs `body` while holding the bundle lock, so the VM can't be started (or modified by
     /// another process) halfway through.
     public func withExclusiveLock<T>(_ body: () throws -> T) throws -> T {

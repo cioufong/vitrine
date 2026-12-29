@@ -1,0 +1,238 @@
+import AppKit
+import SwiftUI
+import VitrineCore
+
+/// Moves VMs to other folders and disks (Move To… in a VM's menu), off the main thread. The app's, not a window's: a
+/// move goes on when the window closes, and quitting has to stop it.
+@MainActor
+final class VMMoves: ObservableObject {
+    typealias Engine = @Sendable (VMBundle, URL?, BackupCancellation, @escaping @Sendable (VMMove.Progress) -> Void) throws -> VMMove.Outcome
+
+    /// The moves under way, by bundle path.
+    @Published private(set) var progress: [String: VMMove.Progress] = [:]
+    private var running: [String: (cancellation: BackupCancellation, work: Task<VMMove.Outcome, Error>)] = [:]
+    private let engine: Engine
+
+    init(engine: @escaping Engine = { try VMMove.move($0, to: $1, cancellation: $2, progress: $3) }) { self.engine = engine }
+
+    var isBusy: Bool { !running.isEmpty }
+    func isMoving(_ bundle: VMBundle) -> Bool { running[bundle.url.path] != nil }
+
+    /// nil when it was cancelled.
+    func run(_ bundle: VMBundle, to folder: URL?) async throws -> VMMove.Outcome? {
+        let path = bundle.url.path
+        guard running[path] == nil else { return nil }
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving a VM")
+        let (values, sink) = AsyncStream<VMMove.Progress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let cancellation = BackupCancellation(), engine = engine
+        let work = Task.detached(priority: .userInitiated) {
+            defer { sink.finish() }
+            return try engine(bundle, folder, cancellation) { sink.yield($0) }
+        }
+        running[path] = (cancellation, work)
+        progress[path] = .init(stage: .copying, fraction: 0)
+        defer {
+            running[path] = nil
+            progress[path] = nil
+            ProcessInfo.processInfo.endActivity(awake)
+        }
+        for await value in values { progress[path] = value }
+        do { return try await work.value } catch VitrineError.cancelled { return nil }
+    }
+
+    func cancel(_ bundle: VMBundle) { running[bundle.url.path]?.cancellation.cancel() }
+
+    /// Stops them and waits until the unfinished copies are gone.
+    func cancelAndWait() async {
+        let moves = Array(running.values)
+        for move in moves { move.cancellation.cancel() }
+        for move in moves { _ = try? await move.work.value }
+    }
+}
+
+/// What moves and moved VMs say, in the app's language.
+enum VMMoveText {
+    static func message(for error: Error, bundle: Bundle = .main) -> String {
+        switch error {
+        case let refusal as VMMove.Refusal: return message(for: refusal, bundle: bundle)
+        case let problem as VMLocation.ProblemError: return message(for: problem, bundle: bundle)
+        case is BackupError: return BackupText.message(for: error, bundle: bundle)
+        default: return error.localizedDescription
+        }
+    }
+
+    static func message(for refusal: VMMove.Refusal, bundle: Bundle = .main) -> String {
+        switch refusal {
+        case .isInLibrary: String(localized: "The virtual machine is in the library already.", bundle: bundle)
+        case .notInLibrary: String(localized: "Only a virtual machine of the library can be moved.", bundle: bundle)
+        case .installing: String(localized: "This virtual machine was never finished being created, so it can't be moved.", bundle: bundle)
+        case .suspended: String(localized: "The virtual machine is suspended. Resume it and shut it down first.", bundle: bundle)
+        case .unfinishedRestore(let path): String(localized: "Going back to a snapshot was interrupted. Recover the original files in \(path) first.", bundle: bundle)
+        case .unfinishedDisposableRun: String(localized: "The last run, whose changes are to be discarded, was cut short. Start the virtual machine and shut it down once first.", bundle: bundle)
+        case .namesItsOwnFile(let path): String(localized: "The settings name the file \(path) in the virtual machine by its full path, which a move would break.", bundle: bundle)
+        case .noFolder(let path): String(localized: "There is no folder \(path).", bundle: bundle)
+        case .exists(let path): String(localized: "\(path) already exists.", bundle: bundle)
+        case .network: String(localized: "A virtual machine can't be kept in a network folder: two Macs could start it at the same time.", bundle: bundle)
+        case .readOnly: String(localized: "This disk can only be read.", bundle: bundle)
+        case .notAPFS: String(localized: "This disk isn't formatted as APFS, so the empty space in the virtual machine would take up room too. Choose an APFS disk.", bundle: bundle)
+        case .noPermission: String(localized: "You have no permission to save in this folder.", bundle: bundle)
+        case .unrecognizable: String(localized: "Vitrine couldn't recognize this disk again after it was disconnected.", bundle: bundle)
+        case .twoDisks: String(localized: "Two connected disks have the same identity: one is a copy of the other. Disconnect one of them.", bundle: bundle)
+        case .insideLibrary: String(localized: "This folder is in the library. Choose one outside.", bundle: bundle)
+        case .insideVM: String(localized: "This folder is in a virtual machine.", bundle: bundle)
+        case .insideTrash: String(localized: "This folder is in the Trash.", bundle: bundle)
+        case .synced: String(localized: "This folder is synced with the cloud, which would upload the virtual machine and could take its files away.", bundle: bundle)
+        }
+    }
+
+    static func message(for error: VMLocation.ProblemError, bundle: Bundle = .main) -> String {
+        switch error.problem {
+        case .notConnected(let volume): String(localized: "Connect the disk “\(volume)”", bundle: bundle)
+        case .twoVolumes(let volume): String(localized: "Two connected disks say they are “\(volume)”: one is a copy of the other. Disconnect one.", bundle: bundle)
+        case .missing(let path): String(localized: "Not found in \(folder(of: path))", bundle: bundle)
+        case .otherVM(let path): String(localized: "There is another virtual machine in its place in \(folder(of: path))", bundle: bundle)
+        case .renamed(let name): String(localized: "Its folder in the library was renamed. Name it “\(name)” again.", bundle: bundle)
+        case .unreadable, .unknownVM: String(localized: "It isn't known where this virtual machine is.", bundle: bundle)
+        }
+    }
+
+    private static func folder(of path: String) -> String { ((path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath }
+
+    /// What the user is told before a move.
+    static func confirmation(_ plan: VMMove.Plan, toLibrary: Bool, bundle: Bundle = .main) -> String {
+        var lines: [String] = []
+        if let size = plan.size {
+            lines.append(String(localized: "\(formatBytes(size)) will be copied and checked, which can take a while. The virtual machine can't be used meanwhile.", bundle: bundle))
+            lines.append(String(localized: "Then the original goes to the Trash. It takes up its space until you empty the Trash.", bundle: bundle))
+        } else {
+            lines.append(String(localized: "It stays on the same disk, so this takes only a moment. The original goes to the Trash.", bundle: bundle))
+        }
+        if !toLibrary {
+            if plan.isUnencrypted {
+                lines.append(String(localized: "“\(plan.volume)” isn't encrypted: whoever has the disk can read the virtual machine and the password of its account.", bundle: bundle))
+            }
+            if plan.ignoresOwnership {
+                lines.append(String(localized: "“\(plan.volume)” ignores ownership: every user of a Mac that it is connected to can read the virtual machine.", bundle: bundle))
+            }
+        }
+        return lines.joined(separator: "\n\n")
+    }
+}
+
+extension AppModel {
+    func chooseMoveDestination(_ bundle: VMBundle) {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Move “\(bundle.name)” To")
+        panel.message = String(localized: "Choose a folder on this Mac or on an external disk (APFS).")
+        panel.prompt = String(localized: "Choose")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        NSApp.activate()
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        confirmMove(bundle, to: folder)
+    }
+
+    /// `folder` nil: back to the library.
+    func confirmMove(_ bundle: VMBundle, to folder: URL?) {
+        do {
+            let plan = try VMMove.plan(bundle, to: folder)
+            let alert = NSAlert()
+            alert.messageText = folder.map { String(localized: "Move “\(bundle.name)” to “\($0.lastPathComponent)”?") }
+                ?? String(localized: "Move “\(bundle.name)” back to the library?")
+            alert.informativeText = VMMoveText.confirmation(plan, toLibrary: folder == nil)
+            alert.addButton(withTitle: String(localized: "Move"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        } catch { return reportMove(error) }
+        openControlCenter?()
+        Task { await move(bundle, to: folder) }
+    }
+
+    func move(_ bundle: VMBundle, to folder: URL?) async {
+        do {
+            let outcome = try await moves.run(bundle, to: folder)
+            refresh()
+            guard let outcome else { return }
+            selection = bundles.first { $0.name == bundle.name }
+            if let problem = outcome.problem {
+                alert = .init(title: String(localized: "“\(bundle.name)” was moved, but the original is still there"), message: problem)
+            }
+        } catch {
+            refresh()
+            reportMove(error)
+        }
+    }
+
+    private func reportMove(_ error: Error) {
+        alert = .init(title: String(localized: "Could not move the virtual machine"), message: VMMoveText.message(for: error))
+    }
+
+    /// Takes a VM that can't be found any more out of the library.
+    func forget(_ vm: UnavailableVM) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Remove “\(vm.name)” from the library?")
+        alert.informativeText = String(localized: "Vitrine forgets where the virtual machine is. Nothing is deleted on its disk.")
+        alert.addButton(withTitle: String(localized: "Remove"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do { try VMLibrary.remove(vm) } catch { report(error) }
+        refresh()
+    }
+
+    /// A disk came or went: VMs on it do too, and a move that was cut short may be finished now.
+    func watchVolumes() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.finishMoves() }
+            }
+        }
+    }
+
+    func finishMoves() {
+        refresh()
+        Task { [weak self] in
+            let problems = await Task.detached(priority: .utility) { VMMove.finishInterrupted() }.value
+            guard let self else { return }
+            if self.moveProblems != problems { self.moveProblems = problems }
+            self.refresh()
+        }
+    }
+}
+
+/// A VM that was moved to where it can't be found now.
+struct AwayVMCard: View {
+    @EnvironmentObject var model: AppModel
+    let vm: UnavailableVM
+
+    private var isDiskAway: Bool {
+        switch vm.error.problem {
+        case .notConnected, .twoVolumes: true
+        default: false
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: isDiskAway ? "externaldrive.badge.xmark" : "questionmark.folder")
+                .font(.system(size: 24)).foregroundStyle(.secondary)
+                .frame(width: 96, height: 60)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(vm.name).font(.headline).lineLimit(1)
+                Text(VMMoveText.message(for: vm.error)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    .help(vm.error.localizedDescription)
+            }
+            .opacity(0.6)
+            Spacer(minLength: 0)
+            if !isDiskAway { Button("Remove…") { model.forget(vm) }.buttonStyle(.borderless) }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03)))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .contextMenu { Button("Remove from Library…") { model.forget(vm) } }
+        .accessibilityElement(children: .combine)
+    }
+}

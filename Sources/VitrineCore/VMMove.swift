@@ -20,6 +20,11 @@ public enum VMMove {
         public enum Stage: Sendable { case copying, checking }
         public var stage: Stage
         public var fraction: Double
+
+        public init(stage: Stage, fraction: Double) {
+            self.stage = stage
+            self.fraction = fraction
+        }
     }
 
     public struct Outcome: Sendable {
@@ -28,6 +33,38 @@ public enum VMMove {
         public var trashed: URL?
         /// What is left to do, in words: the original couldn't go to the Trash.
         public var problem: String?
+    }
+
+    /// Why a VM can't be moved, or not there.
+    public enum Refusal: Error, LocalizedError, Equatable, Sendable {
+        case isInLibrary, notInLibrary, installing, suspended, unfinishedRestore(path: String), unfinishedDisposableRun, namesItsOwnFile(path: String)
+        case noFolder(path: String), exists(path: String), network, readOnly, notAPFS, noPermission, unrecognizable, twoDisks
+        case insideLibrary, insideVM, insideTrash, synced
+
+        public var errorDescription: String? {
+            func place(_ reason: String) -> String { "a VM can't be kept there: \(reason)" }
+            switch self {
+            case .isInLibrary: return "the VM is in the VM library already"
+            case .notInLibrary: return "only a VM of the library can be moved"
+            case .installing: return "the VM was never finished being created, so it can't be moved"
+            case .suspended: return "the VM is suspended; resume it and shut it down before moving it"
+            case .unfinishedRestore(let path): return "unfinished snapshot restore at \(path); recover its original files before moving the VM"
+            case .unfinishedDisposableRun: return "the VM's last disposable run was cut short; start it and shut it down once before moving it"
+            case .namesItsOwnFile(let path): return "the VM's settings name the file \(path) in the VM by its full path, which a move would break"
+            case .noFolder(let path): return "there is no folder \(path)"
+            case .exists(let path): return "\(path) already exists"
+            case .network: return place("the folder is on the network, where two Macs could start the same VM")
+            case .readOnly: return place("the disk can only be read")
+            case .notAPFS: return place("the disk isn't formatted as APFS, so the VM's empty space would take room too")
+            case .noPermission: return place("you have no permission to save in that folder")
+            case .unrecognizable: return place("the disk can't be recognized again")
+            case .twoDisks: return place("two connected disks have the same identity (one is a copy of the other); disconnect one")
+            case .insideLibrary: return place("the folder is in the VM library")
+            case .insideVM: return place("the folder is in a VM")
+            case .insideTrash: return place("the folder is in the Trash")
+            case .synced: return place("the folder is synced with the cloud, which would upload the VM and could take its files away")
+            }
+        }
     }
 
     /// For tests.
@@ -80,10 +117,10 @@ public enum VMMove {
         let target = destination.appendingPathComponent(bundle.url.lastPathComponent, isDirectory: true)
         let isInLibrary = VMLibrary.pointers(to: bundle.url, in: library).isEmpty
         if folder == nil {
-            guard !isInLibrary else { throw VitrineError.invalidConfig("\(bundle.name) is in the VM library already") }
+            guard !isInLibrary else { throw Refusal.isInLibrary }
         } else {
             var info = stat()
-            guard lstat(target.path, &info) != 0 else { throw VitrineError.invalidConfig("\(target.path) already exists") }
+            guard lstat(target.path, &info) != 0 else { throw Refusal.exists(path: target.path) }
         }
         var size: UInt64?
         if !isSameVolume(bundle.url, destination) {
@@ -97,18 +134,17 @@ public enum VMMove {
     }
 
     private static func checkCanMove(_ bundle: VMBundle, library: URL) throws {
-        let name = bundle.name
         guard !VMLocation.isPointer(bundle.url), MCPPathPolicy.resolve(bundle.url.deletingLastPathComponent().path) == MCPPathPolicy.resolve(library.path)
                 || !VMLibrary.pointers(to: bundle.url, in: library).isEmpty else {
-            throw VitrineError.invalidConfig("\(bundle.url.path) is not a VM of the library")
+            throw Refusal.notInLibrary
         }
-        if bundle.isInstalling { throw VitrineError.invalidConfig("\(name) was never finished being created, so it can't be moved") }
-        if bundle.hasSavedState { throw VitrineError.invalidConfig("\(name) is suspended; resume it and shut it down before moving it") }
+        if bundle.isInstalling { throw Refusal.installing }
+        if bundle.hasSavedState { throw Refusal.suspended }
         if let recovery = try SnapshotRecovery.workspaces(in: bundle).first {
-            throw VitrineError.io("unfinished snapshot restore at \(recovery.path); recover its original files before moving the VM")
+            throw Refusal.unfinishedRestore(path: recovery.path)
         }
         if DisposableSession(bundle: bundle).isPending {
-            throw VitrineError.invalidConfig("the last disposable run of \(name) was cut short; start the VM and shut it down once before moving it")
+            throw Refusal.unfinishedDisposableRun
         }
         // A path into the package would lead to where it was.
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: bundle.configURL)), package = MCPPathPolicy.resolve(bundle.url.path)
@@ -123,7 +159,7 @@ public enum VMMove {
         if let path = strings(in: config).first(where: { text in
             (text.hasPrefix("/") || text.hasPrefix("~")) && MCPPathPolicy.isInside(MCPPathPolicy.resolve(text), package)
         }) {
-            throw VitrineError.invalidConfig("the settings of \(name) name the file \(path) in the VM by its full path, which a move would break")
+            throw Refusal.namesItsOwnFile(path: path)
         }
         _ = try bundle.loadConfig()
     }
@@ -131,33 +167,32 @@ public enum VMMove {
     private struct Disk { var name: String; var mountPoint: String; var ignoresOwnership: Bool }
 
     private static func checkDestination(_ folder: URL, isLibrary: Bool, library: URL) throws -> Disk {
-        func refuse(_ reason: String) -> VitrineError { .invalidConfig("a VM can't be kept in \(folder.path): \(reason)") }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
-            throw VitrineError.fileNotFound(folder.path)
+            throw Refusal.noFolder(path: folder.path)
         }
         var info = statfs()
-        guard statfs(folder.path, &info) == 0 else { throw refuse(String(cString: strerror(errno))) }
+        guard statfs(folder.path, &info) == 0 else { throw VitrineError.io("cannot read \(folder.path): \(String(cString: strerror(errno)))") }
         func text<T>(_ field: T) -> String { withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
         let disk = Disk(name: "", mountPoint: text(info.f_mntonname), ignoresOwnership: info.f_flags & UInt32(MNT_IGNORE_OWNERSHIP) != 0)
-        guard info.f_flags & UInt32(MNT_LOCAL) != 0 else { throw refuse("it is on the network, where two Macs could start the same VM") }
-        guard info.f_flags & UInt32(MNT_RDONLY) == 0 else { throw refuse("the disk can only be read") }
-        guard text(info.f_fstypename) == "apfs" else { throw refuse("the disk isn't formatted as APFS, so the VM's empty space would take room too") }
-        guard access(folder.path, W_OK | X_OK) == 0 else { throw refuse("you have no permission to save there") }
-        guard let volume = VMLocation.Volume.containing(folder.path) else { throw refuse("the disk can't be recognized again") }
+        guard info.f_flags & UInt32(MNT_LOCAL) != 0 else { throw Refusal.network }
+        guard info.f_flags & UInt32(MNT_RDONLY) == 0 else { throw Refusal.readOnly }
+        guard text(info.f_fstypename) == "apfs" else { throw Refusal.notAPFS }
+        guard access(folder.path, W_OK | X_OK) == 0 else { throw Refusal.noPermission }
+        guard let volume = VMLocation.Volume.containing(folder.path) else { throw Refusal.unrecognizable }
         guard VMLocation.Volume.connected().filter({ $0.uuid == volume.uuid }).count == 1 else {
-            throw refuse("two connected disks have the same identity (one is a copy of the other); disconnect one")
+            throw Refusal.twoDisks
         }
         if !isLibrary {
             let resolved = MCPPathPolicy.resolve(folder.path)
-            guard !MCPPathPolicy.isInside(resolved, MCPPathPolicy.resolve(library.path)) else { throw refuse("it is in the VM library") }
-            guard MCPPathPolicy.package(of: resolved) == nil else { throw refuse("it is in a VM") }
-            guard !resolved.split(separator: "/").contains(where: { [".trash", ".trashes"].contains($0.lowercased()) }) else { throw refuse("it is in the Trash") }
+            guard !MCPPathPolicy.isInside(resolved, MCPPathPolicy.resolve(library.path)) else { throw Refusal.insideLibrary }
+            guard MCPPathPolicy.package(of: resolved) == nil else { throw Refusal.insideVM }
+            guard !resolved.split(separator: "/").contains(where: { [".trash", ".trashes"].contains($0.lowercased()) }) else { throw Refusal.insideTrash }
             let home = FileManager.default.homeDirectoryForCurrentUser
             let synced = ["Library/Mobile Documents", "Library/CloudStorage"].map { MCPPathPolicy.resolve(home.appendingPathComponent($0).path) }
             guard !synced.contains(where: { MCPPathPolicy.isInside(resolved, $0) }),
                   (try? URL(fileURLWithPath: resolved).resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem != true else {
-                throw refuse("it is synced with the cloud, which would upload the VM and could take its files away")
+                throw Refusal.synced
             }
         }
         return Disk(name: volume.name, mountPoint: disk.mountPoint, ignoresOwnership: disk.ignoresOwnership)

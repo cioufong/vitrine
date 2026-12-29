@@ -26,8 +26,7 @@ extension AppModel {
 
     func handleProxyEvent(_ info: [String: String]) {
         guard let vm = info["vm"], let raw = info["event"], let event = GuestAppProxy.Event(rawValue: raw),
-              bundles.contains(where: { $0.url.path == vm }) else { return }
-        let bundle = VMBundle(url: URL(fileURLWithPath: vm))
+              let bundle = bundles.first(where: { GuestAppDock.identity($0) == vm }) else { return }
         switch event {
         case .launch:
             if let id = info["id"] { launchGuestApp(bundle, id: id) }
@@ -73,8 +72,8 @@ extension AppModel {
             return
         }
         if let (vm, id) = GuestAppProxy.parseLaunchURL(url) {
-            guard bundles.contains(where: { $0.url.path == vm }) else { return }
-            launchGuestApp(VMBundle(url: URL(fileURLWithPath: vm)), id: id)
+            guard let bundle = bundles.first(where: { GuestAppDock.identity($0) == vm }) else { return }
+            launchGuestApp(bundle, id: id)
             return
         }
         guard url.scheme == "vitrine", let action = url.host,
