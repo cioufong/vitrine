@@ -39,7 +39,9 @@ The host keeps one IOSurface-backed framebuffer and shows one borderless NSWindo
 layer displays the window's sub-rectangle (`contentsRect`). Input is mapped back to guest global
 coordinates and injected with CGEvent. No Parallels code was inspected.
 
-## Linux 3D (deferred, roadmap)
+## Linux 3D
+The first of these shipped in Vitrine 0.4.0; see [linux-gpu-roadmap.md](linux-gpu-roadmap.md).
+
 1. QEMU + virglrenderer/ANGLE (UTM-style build) — proven, GPL QEMU as external process.
 2. libkrun/krunkit Venus — Vulkan compute today, display path unclear.
 3. VZ `VZCustomVirtioDevice` virtio-gpu — blocked today (no config-write callback, no scanout object).

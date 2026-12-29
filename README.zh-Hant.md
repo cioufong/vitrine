@@ -356,9 +356,9 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 
 - Windows x64 模擬：提升速度，並在更多主機／ISO 組態上重複驗收；
   「安裝一次」範本以及在主機上套用 install.wim，仍是未來可能的工作。
-- Windows：跟隨視窗或無縫畫面變動的解析度——內建的 viogpudo 驅動程式只提供
-  固定的一組標準模式（640×480 … 5120×2160），因此任意尺寸需要支援自訂模式的
-  驅動程式，或由 agent 端選擇最接近的模式；比 USB 大量儲存裝置更快的安裝
+- Windows：與視窗或無縫畫面完全相符的解析度。開啟 3D 時，Windows 會從驅動程式的標準模式
+  （640×480 … 5120×2160）中選擇最接近的一個；其他尺寸需要支援自訂模式的驅動程式，
+  未開啟 3D 時解析度還不會跟隨。另外還有：比 USB 大量儲存裝置更快的安裝
   媒體；在開啟 Secure Boot 的情況下進行 Windows 驗收。
 - Arm 客體系統的 Secure Boot（Homebrew 的 QEMU 沒有附帶支援 Secure Boot 的 Arm 韌體），以及填入內容的
   撤銷清單（dbx；目前為空）。
@@ -379,6 +379,8 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。
 - 備份：增量備份、排程備份，以及輸出快照（目前已可輸出整台虛擬機器）。
+- 舊版 Mac 系統，並讓其中的 App 各自顯示為視窗：先做 PowerPC（Mac OS 9 與 PowerPC 版 Mac OS X），
+  使用 QEMU 與使用者自己的安裝媒體。會先確認能否順暢執行（[#39](https://github.com/cioufong/vitrine/issues/39)）。
 - 輸出成其他格式，與輸入功能相對應。
 - 所有客體系統類型都支援範本，不只 Windows：安裝一次，建立多台。
 - 登入時自動啟動虛擬機器，以及排程啟動與停止。

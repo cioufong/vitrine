@@ -254,7 +254,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 ## 路线图
 
 - Windows x64 模拟：提升速度，并在更多主机／ISO 配置上重复验收；“一次安装”模板以及在主机上应用 install.wim 仍是可能的后续工作。
-- Windows：分辨率跟随窗口或无缝模式屏幕——自带的 viogpudo 驱动程序只提供一组固定的标准模式（640×480 … 5120×2160），因此任意尺寸需要支持自定义模式的驱动程序，或在代理端选择最接近的模式；比 USB 大容量存储更快的安装介质；在开启安全启动的情况下进行 Windows 验收运行。
+- Windows：分辨率与窗口或无缝模式屏幕完全一致。开启 3D 时，Windows 会从驱动程序的标准模式（640×480 … 5120×2160）中选择最接近的一个；其他尺寸需要支持自定义模式的驱动程序，未开启 3D 时分辨率尚不会跟随。另外还有：比 USB 大容量存储更快的安装介质；在开启安全启动的情况下进行 Windows 验收运行。
 - Arm 客户机的安全启动（Homebrew 的 QEMU 未附带支持安全启动的 Arm 固件），以及已填充的吊销列表（dbx；目前为空）。
 - 在 M4 及更新的 Mac 上，让 Linux 和 Windows 客户机使用 Apple 的 Scalable Matrix Extension（SME），用于本地 AI 推理等大量矩阵运算。Virtualization.framework 和 QEMU 能否提供，仍待确认。
 - 无缝模式下的客户机菜单栏；从客户机向主机拖动文件。
@@ -269,6 +269,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
 - 备份：增量备份、定时备份，以及导出快照（目前已可导出整台虚拟机）。
+- 旧版 Mac 系统，并让其中的应用各自显示为窗口：先做 PowerPC（Mac OS 9 和 PowerPC 版 Mac OS X），使用 QEMU 和用户自己的安装介质。会先确认能否顺畅运行（[#39](https://github.com/cioufong/vitrine/issues/39)）。
 - 导出为其他格式，与导入功能相对应。
 - 所有客户机类型都支持模板，不只 Windows：安装一次，创建多台。
 - 登录时自动启动虚拟机，以及定时启动和停止。

@@ -88,12 +88,13 @@ sysbench builds differ too much for a percentage; no regression is visible.
 | macOS | Paravirtualized Metal (VZ) | Apple GPU used directly (not benchmarked) |
 | Linux (VZ) | virtio-gpu 2D, Vulkan through llvmpipe (CPU) | vkmark 616 |
 | Linux (krunkit experiment) | virtio-gpu **Venus** → MoltenVK → Metal | Vulkan 1.2 device *Virtio-GPU Venus (Apple M1 Max)*, 70+ extensions; needs a 16K-page guest kernel (`linux-image-arm64-16k`; with 4K pages blob memory can't be mapped). No swapchain (krunkit has no display), so vkmark can't run |
-| Windows | virtio-gpu 2D (viogpudo) | no 3D acceleration |
+| Windows | virtio-gpu 2D (viogpudo) | no 3D acceleration when measured |
 
 ## Pass criteria
 
 CPU single thread ≥ 85% and 4 threads ≥ 75% of the Mac with one VM running: **all three guests pass**.
-Open: Linux 3D desktops (needs a display path for Venus, see `linux-gpu-roadmap.md`) and Windows 3D.
+When this was measured there was no 3D on Linux desktops and Windows. Both have it since Vitrine 0.4.0, on the QEMU
+backend (see [linux-gpu-roadmap.md](linux-gpu-roadmap.md)); it isn't benchmarked here.
 
 ## Re-run, 2026-10-20 (after networking, camera, Bluetooth and status bar work)
 
