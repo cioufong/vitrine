@@ -17,12 +17,14 @@ struct UnavailableVMView: View {
     var body: some View {
         Text(message).padding()
             .task {
-                // A window that macOS is still restoring can ignore a dismissal, so repeat it. Once the
-                // window has closed, SwiftUI cancels this task (not always at once) and repeats do nothing.
-                for _ in 0..<40 {
-                    guard bundle.isMissing, !Task.isCancelled else { return }
+                // A window that macOS is still restoring can ignore a dismissal, and one with an alert on it does until
+                // the user has read that, so repeat it. Once the window has closed, SwiftUI cancels this task (not
+                // always at once) and repeats do nothing.
+                var tries = 0
+                while bundle.isMissing, !Task.isCancelled {
                     dismissWindow(id: windowID, value: bundle.url.path)
-                    try? await Task.sleep(for: .milliseconds(250))
+                    tries += 1
+                    try? await Task.sleep(for: .milliseconds(tries < 40 ? 250 : 1000))
                 }
             }
     }

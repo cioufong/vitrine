@@ -91,7 +91,9 @@ public struct VMLocation: Codable, Equatable, Sendable {
             self.root = root
         }
 
+        /// Empty for the volume's top folder.
         func relativePath(of real: String) -> String? {
+            if real == root { return "" }
             if root == "/" { return String(real.drop { $0 == "/" }) }
             guard real.hasPrefix(root + "/") else { return nil }
             return String(real.dropFirst(root.count + 1))

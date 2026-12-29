@@ -143,6 +143,22 @@ final class VMMoveTests: XCTestCase {
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: library.path), ["dev.vitrinevm"])
     }
 
+    /// Not in a folder of the disk: what most people choose.
+    func testToTheTopOfADisk() throws {
+        let vm = try makeVM(), before = try contents(vm.url)
+        let moved = try move(vm, to: Self.disk).bundle
+        XCTAssertEqual(MCPPathPolicy.resolve(moved.url.path), MCPPathPolicy.resolve(Self.disk.appendingPathComponent("dev.vitrinevm").path))
+        XCTAssertEqual(VMLocation.read(from: vm.url)?.path, "dev.vitrinevm")
+        XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before)
+        XCTAssertThrowsError(try move(moved, to: far, hooks(crashAfter: .named)))
+        try VMLibrary.find("dev").withExclusiveLock {}
+        XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before)
+        _ = try move(try VMLibrary.find("dev"), to: nil)
+        XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before)
+        XCTAssertFalse(fm.fileExists(atPath: Self.disk.appendingPathComponent("dev.vitrinevm").path))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: Self.disk.path).filter { $0.hasPrefix(VMMove.prefix) }, [])
+    }
+
     /// Killed after each step of each kind of move: there is one VM, whole, and the next look clears up.
     func testKilledAtEveryStep() throws {
         let ways: [(name: String, from: URL?, to: URL?)] = [("out", nil, far), ("back", far, nil), ("across", far, near), ("near", nil, near)]
