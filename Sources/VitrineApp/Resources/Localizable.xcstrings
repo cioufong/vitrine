@@ -17089,6 +17089,644 @@
           }
         }
       }
+    },
+    "%@ can't be read: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ を読み取れません: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 %1$@：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取 %1$@：%2$@"
+          }
+        }
+      }
+    },
+    "%@ can't be written: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ に書き込めません: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法写入 %1$@：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法寫入 %1$@：%2$@"
+          }
+        }
+      }
+    },
+    "%@ can't be removed: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ を取り除けません: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法移除 %1$@：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法移除 %1$@：%2$@"
+          }
+        }
+      }
+    },
+    "Vitrine wouldn't recognize the disk with %@ again once it was disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のあるディスクは、一度取り外すと Vitrine が再び認識できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 所在的磁盘断开后，Vitrine 将无法再识别它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 所在的磁碟拔除後，Vitrine 就無法再認出它。"
+          }
+        }
+      }
+    },
+    "%@ isn't on the disk as it was written, so the disk may be faulty. The virtual machine stays where it was.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を読み直すと、書き込んだ内容と異なっていました。ディスクが故障している可能性があります。仮想マシンは元の場所に残っています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 读回的内容与写入的不同，磁盘可能有故障。虚拟机仍在原来的位置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 讀回來的內容和寫入的不同，磁碟可能有問題。虛擬機器還在原本的位置。"
+          }
+        }
+      }
+    },
+    "The copy isn't complete. The virtual machine stays where it was.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーが完全ではありません。仮想マシンは元の場所に残っています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "副本不完整。虚拟机仍在原来的位置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複本不完整。虛擬機器還在原本的位置。"
+          }
+        }
+      }
+    },
+    "%@ changed while it was being copied. Try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピー中に %@ が変更されました。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 在拷贝过程中发生了变化。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 在複製途中有變動。請再試一次。"
+          }
+        }
+      }
+    },
+    "The settings of “%@” changed during the move. Try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動中に“%@”の設定が変更されました。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”的设置在移动过程中发生了变化。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」的設定在搬移途中有變動。請再試一次。"
+          }
+        }
+      }
+    },
+    "%@ changed while “%@” was being moved. Try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%2$@”の移動中に %1$@ が変更されました。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动“%2$@”时，%1$@ 发生了变化。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搬移「%2$@」時，%1$@ 有變動。請再試一次。"
+          }
+        }
+      }
+    },
+    "%@ was the unfinished copy of an interrupted move, and was removed. “%@” is where it was before.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ は中断した移動の作りかけのコピーだったため、取り除きました。“%2$@”は元の場所にあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 是中断的移动留下的未完成副本，已移除。“%2$@”仍在原来的位置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 是中斷的搬移留下的未完成複本，已經移除。「%2$@」還在原本的位置。"
+          }
+        }
+      }
+    },
+    "“%@” is being moved to %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”を %2$@ に移動しています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在将“%1$@”移动到 %2$@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在把「%1$@」搬到 %2$@。"
+          }
+        }
+      }
+    },
+    "“%@” in %@ is the copy of an interrupted move, maybe from another Mac. If you are sure that it is the one to keep, delete the file %@ in it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ にある“%1$@”は、中断した移動のコピーです（別の Mac で行われた可能性があります）。こちらを残してよいと確信できる場合は、その中のファイル %3$@ を削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 中的“%1$@”是中断的移动留下的副本，可能来自另一台 Mac。如果确定要保留这一份，请删除其中的文件 %3$@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 裡的「%1$@」是中斷的搬移留下的複本，可能來自另一台 Mac。如果確定要留這一份，請刪除裡面的檔案 %3$@。"
+          }
+        }
+      }
+    },
+    "%@ is a virtual machine itself. Nothing was removed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は仮想マシンそのものです。何も取り除いていません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 本身就是虚拟机，没有移除任何内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 本身就是虛擬機器，沒有移除任何東西。"
+          }
+        }
+      }
+    },
+    "There are other files in %@: %@. Move them elsewhere first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ に別のファイルがあります: %2$@。先に別の場所へ移してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 中还有其他文件：%2$@。请先将它们移到别处。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 裡還有其他檔案：%2$@。請先把它們移到別處。"
+          }
+        }
+      }
+    },
+    "the disk is full.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクの空き領域がありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘已满。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁碟已滿。"
+          }
+        }
+      }
+    },
+    "you have no permission.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセス権がありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你沒有權限。"
+          }
+        }
+      }
+    },
+    "the disk can only be read.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクは読み出し専用です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘是只读的。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個磁碟只能讀取。"
+          }
+        }
+      }
+    },
+    "the disk doesn't answer. It may be disconnected or faulty.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクが応答しません。取り外されたか、故障している可能性があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘没有响应，可能已断开或有故障。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁碟沒有回應，可能已經拔除或有問題。"
+          }
+        }
+      }
+    },
+    "it isn't there any more.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すでに存在しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已不存在。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已經不在了。"
+          }
+        }
+      }
+    },
+    "something with this name is there already.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ名前のものがすでにあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有同名的项目。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已經有同名的項目。"
+          }
+        }
+      }
+    },
+    "The disk with “%@” was disconnected while the virtual machine was running, so it was turned off.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンの実行中に“%@”のあるディスクが取り外されたため、電源を切りました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机运行时，“%@”所在的磁盘断开了，因此已将其关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器執行時，「%@」所在的磁碟被拔除，所以已經把它關閉。"
+          }
+        }
+      }
+    },
+    "macOS didn't turn “%@” off. Try Force Stop again. If that doesn't help, quit Vitrine, which ends the virtual machine.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS が“%@”を停止できませんでした。もう一度“強制停止”をお試しください。それでも停止しない場合は、Vitrine を終了すると仮想マシンも終了します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 没能关闭“%@”。请再试一次“强制停止”。如果仍然无效，请退出 Vitrine，虚拟机会随之结束。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 沒能關閉「%@」。請再試一次「強制停止」。如果還是沒用，請結束 Vitrine，虛擬機器就會跟著結束。"
+          }
+        }
+      }
+    },
+    "The virtual machine is running or busy. Shut it down before moving it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンは実行中か使用中です。移動する前にシステム終了してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机正在运行或忙碌。请先关机再移动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器正在執行或忙碌中。請先關機再搬移。"
+          }
+        }
+      }
+    },
+    "An earlier move of “%@” isn't over yet.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”の以前の移動がまだ完了していません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”之前的移动尚未完成。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」之前的搬移還沒完成。"
+          }
+        }
+      }
+    },
+    "If the disk is gone for good, remove “%@” from the library. The original then takes its place again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクが二度と使えない場合は、“%@”をライブラリから取り除いてください。元の仮想マシンがその場所に戻ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁盘再也找不回来，请从虚拟机库中移除“%@”，原来的虚拟机会回到它的位置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁碟再也找不回來，請從虛擬機器庫移除「%@」，原本那份就會回到它的位置。"
+          }
+        }
+      }
+    },
+    "If the disk is gone for good, delete the folder %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクが二度と使えない場合は、フォルダ %@ を削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁盘再也找不回来，请删除文件夹 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁碟再也找不回來，請刪除資料夾 %@。"
+          }
+        }
+      }
+    },
+    "If the disk is gone for good, delete the folder %@. What had been copied of the virtual machine is in it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクが二度と使えない場合は、フォルダ %@ を削除してください。仮想マシンのうち、コピー済みの分がその中にあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁盘再也找不回来，请删除文件夹 %@。其中有虚拟机已拷贝的部分。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁碟再也找不回來，請刪除資料夾 %@。虛擬機器已經複製的部分在裡面。"
+          }
+        }
+      }
+    },
+    "If the disk is gone for good, choose Remove from Library… in this virtual machine's menu.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクが二度と使えない場合は、この仮想マシンのメニューで“ライブラリから取り除く…”を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁盘再也找不回来，请在此虚拟机的菜单中选择“从虚拟机库中移除…”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果磁碟再也找不回來，請在這部虛擬機器的選單選擇「從虛擬機器庫移除…」。"
+          }
+        }
+      }
+    },
+    "“%@” isn't in the library any more. The original is still in %@. Move it into the library to use it, or delete it if you don't need it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”はライブラリにありませんが、元の仮想マシンは %2$@ に残っています。使う場合はライブラリに移し、不要な場合は削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”已不在虚拟机库中，但原来的虚拟机仍在 %2$@。要使用它，请将它移到虚拟机库中；不需要的话，请删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」已經不在虛擬機器庫，但原本那份還在 %2$@。要用的話，請把它移到虛擬機器庫；不需要就刪除。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -103,6 +103,10 @@ enum VMRunner {
                     // A failed suspend can leave an owned backend whose state is unknown. Keep
                     // the signal/control owner alive so a deliberate force-stop remains possible.
                     if c.qemu?.isRunning == true { continue }
+                    if c.runProblem == .didNotStop {
+                        print("macOS didn't turn \(c.bundle.name) off; it ends with this process")
+                        exit(1)
+                    }
                     print("\(c.bundle.name) stopped with error: \(c.lastError ?? "unknown")")
                     exit(1)
                 default: continue

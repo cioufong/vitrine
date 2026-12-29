@@ -378,6 +378,104 @@ final class VMMoveTests: XCTestCase {
         }
     }
 
+    /// The disk that the VM was just moved to never comes back: taken out of the library, the VM is what it was before.
+    func testTheOriginalComesBackWhenTheDiskIsGoneForGood() throws {
+        for (step, wasMoved) in [(VMMove.Hooks.Step.switched, false), (.switched, true), (.unmarked, false), (.unmarked, true)] {
+            let label = "\(step), \(wasMoved)"
+            var vm = try makeVM()
+            if wasMoved { vm = try move(vm, to: near).bundle }
+            let before = try contents(vm.url)
+            XCTAssertThrowsError(try move(vm, to: far, hooks(crashAfter: step)))
+            try Self.detach()
+            let problems = VMMove.finishInterrupted(in: library, hooks: hooks())
+            guard case .waiting(_, _, let original?, .forget)? = problems.first, problems.count == 1 else { XCTFail("\(label): \(problems)"); continue }
+            XCTAssertEqual(try contents(URL(fileURLWithPath: original)), before, label)
+            try VMLibrary.remove(try XCTUnwrap(VMLibrary.unavailable().first))
+            VMMove.finishInterrupted(in: library, hooks: hooks())
+            let found = try VMLibrary.find("dev")
+            XCTAssertEqual(MCPPathPolicy.resolve(found.url.path), MCPPathPolicy.resolve(vm.url.path), label)
+            XCTAssertEqual(try contents(found.url), before, label)
+            // Only the note of the copy is left, which says what to delete.
+            guard case .remains(_, _, _, let note)? = VMMove.finishInterrupted(in: library, hooks: hooks()).first else { XCTFail(label); continue }
+            XCTAssertFalse(fm.fileExists(atPath: note + "/dev.vitrinevm"), label)
+            // It comes back after all. A copy that nobody can have used goes; one that was a VM already stays.
+            try Self.attach()
+            XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [], label)
+            XCTAssertEqual(fm.fileExists(atPath: far.appendingPathComponent("dev.vitrinevm").path), step == .unmarked, label)
+            XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before, label)
+            try checkClean(label)
+            try VMLibrary.find("dev").deleteSafely()
+            try? fm.removeItemForcibly(at: far.appendingPathComponent("dev.vitrinevm"))
+        }
+    }
+
+    /// The VM was on the disk that is gone, and the move off it didn't end: nothing can bring it back, and that is what is said.
+    func testAMoveOffADiskThatIsGoneForGood() throws {
+        let vm = try move(try makeVM(), to: far).bundle
+        XCTAssertThrowsError(try move(vm, to: nil, hooks(crashAfter: .checked)))
+        try Self.detach()
+        let problems = VMMove.finishInterrupted(in: library, hooks: hooks())
+        guard case .waiting(_, _, nil, .delete(let note, hasCopy: true))? = problems.first else { return XCTFail("\(problems)") }
+        XCTAssertTrue(fm.fileExists(atPath: note + "/dev.vitrinevm/disk.img"))
+        try VMLibrary.remove(try XCTUnwrap(VMLibrary.unavailable().first))
+        VMMove.finishInterrupted(in: library, hooks: hooks())
+        XCTAssertTrue(fm.fileExists(atPath: note + "/dev.vitrinevm/disk.img"))
+        XCTAssertEqual(VMLibrary.list(), [])
+        try Self.attach()
+    }
+
+    /// The moved VM is deleted while its original still waits for the Trash: the original doesn't become the VM again.
+    func testADeletedVMDoesNotComeBack() throws {
+        XCTAssertThrowsError(try move(try makeVM(), to: far, hooks(crashAfter: .unmarked)))
+        var failing = hooks()
+        failing.trash = { _ in throw VitrineError.io("no Trash") }
+        VMMove.Hooks.standard = failing
+        try fm.removeItem(at: library.appendingPathComponent("dev.vitrinevm"))
+        try fm.removeItemForcibly(at: far.appendingPathComponent("dev.vitrinevm"))
+        guard case .onlyOriginal(_, let original)? = VMMove.finishInterrupted(in: library, hooks: failing).first else { return XCTFail() }
+        XCTAssertTrue(fm.fileExists(atPath: original + "/disk.img"))
+        XCTAssertEqual(VMLibrary.list(), [])
+        // What the message says to do works.
+        try fm.moveItem(atPath: original, toPath: library.appendingPathComponent("dev.vitrinevm").path)
+        XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [])
+        try VMLibrary.find("dev").withExclusiveLock {}
+        try checkClean("original")
+    }
+
+    /// The VM was forgotten and its original deleted: a copy that the move left is never removed unasked, and without one nothing is left to say.
+    func testAForgottenVMWhoseOriginalIsDeleted() throws {
+        for step in [VMMove.Hooks.Step.switched, .unmarked, .copied, .ready] {
+            XCTAssertThrowsError(try move(try makeVM(), to: far, hooks(crashAfter: step)))
+            let entry = library.appendingPathComponent("dev.vitrinevm"), copy = far.appendingPathComponent("dev.vitrinevm")
+            try fm.removeItemForcibly(at: entry)
+            if step == .switched || step == .unmarked {
+                guard case .onlyOriginal(_, let original)? = VMMove.finishInterrupted(in: library, hooks: hooks()).first else { return XCTFail("\(step)") }
+                try fm.removeItemForcibly(at: URL(fileURLWithPath: original))
+            }
+            let problems = VMMove.finishInterrupted(in: library, hooks: hooks())
+            if step == .unmarked {
+                XCTAssertEqual(problems, []) // it is a VM as any other
+                XCTAssertTrue(fm.fileExists(atPath: copy.path))
+            } else {
+                guard case .left(_, let path)? = problems.first else { return XCTFail("\(step): \(problems)") }
+                XCTAssertTrue(fm.fileExists(atPath: path + "/disk.img"), path)
+                try fm.removeItemForcibly(at: URL(fileURLWithPath: path))
+                XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [], "\(step)")
+            }
+            try checkClean("\(step)")
+            try? fm.removeItemForcibly(at: copy)
+        }
+    }
+
+    func testARunningVMIsRefused() throws {
+        let vm = try makeVM()
+        try vm.acquireRunLock()
+        defer { vm.releaseRunLock() }
+        for attempt in [{ _ = try VMMove.plan(vm, to: self.far, library: self.library) }, { _ = try self.move(vm, to: self.far) }] {
+            XCTAssertThrowsError(try attempt()) { guard case VMMove.Refusal.inUse = $0 else { return XCTFail("\($0)") } }
+        }
+    }
+
     /// The disk of a running VM is pulled out, and is back at once under the same name: what was open on it is dead all the same.
     func testALostDiskIsNoticed() throws {
         let vm = try move(try makeVM(), to: far).bundle

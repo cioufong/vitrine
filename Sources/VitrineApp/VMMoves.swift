@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VitrineCore
+import VitrineVZ
 
 /// Moves VMs to other folders and disks (Move To… in a VM's menu), off the main thread. The app's, not a window's: a
 /// move goes on when the window closes, and quitting has to stop it.
@@ -57,13 +58,72 @@ enum VMMoveText {
         case let refusal as VMMove.Refusal: return message(for: refusal, bundle: bundle)
         case let problem as VMLocation.ProblemError: return message(for: problem, bundle: bundle)
         case let left as VMMove.Leftover: return message(for: left, bundle: bundle)
+        case let failure as VMMove.Failure: return message(for: failure, bundle: bundle)
+        case let failed as VMMove.Unfinished: return message(for: failed.reason, bundle: bundle) + "\n" + message(for: failed.left, bundle: bundle)
+        case let earlier as VMMove.NotOver:
+            return ([String(localized: "An earlier move of “\(earlier.name)” isn't over yet.", bundle: bundle)] + earlier.problems.map { message(for: $0, bundle: bundle) })
+                .joined(separator: "\n")
         case is BackupError: return BackupText.message(for: error, bundle: bundle)
         default: return error.localizedDescription
         }
     }
 
+    static func message(for failure: VMMove.Failure, bundle: Bundle = .main) -> String {
+        switch failure {
+        case .file(let action, let path, let code):
+            let reason = reason(code, bundle: bundle)
+            switch action {
+            case .read, .open, .clone: return String(localized: "\(path) can't be read: \(reason)", bundle: bundle)
+            case .write, .create, .lock, .change, .copyAttributes: return String(localized: "\(path) can't be written: \(reason)", bundle: bundle)
+            case .remove: return String(localized: "\(path) can't be removed: \(reason)", bundle: bundle)
+            }
+        case .unrecognizable(let path): return String(localized: "Vitrine wouldn't recognize the disk with \(path) again once it was disconnected.", bundle: bundle)
+        case .faultyDisk(let path):
+            return String(localized: "\(path) isn't on the disk as it was written, so the disk may be faulty. The virtual machine stays where it was.", bundle: bundle)
+        case .incomplete: return String(localized: "The copy isn't complete. The virtual machine stays where it was.", bundle: bundle)
+        case .fileChanged(let path): return String(localized: "\(path) changed while it was being copied. Try again.", bundle: bundle)
+        case .settingsChanged(let name): return String(localized: "The settings of “\(name)” changed during the move. Try again.", bundle: bundle)
+        case .entryChanged(let name, let path): return String(localized: "\(path) changed while “\(name)” was being moved. Try again.", bundle: bundle)
+        case .wasCopy(let name, let path):
+            return String(localized: "\(path) was the unfinished copy of an interrupted move, and was removed. “\(name)” is where it was before.", bundle: bundle)
+        case .isBeingMoved(let name, let path): return String(localized: "“\(name)” is being moved to \(path).", bundle: bundle)
+        case .strayCopy(let name, let path):
+            return String(localized: "“\(name)” in \(path) is the copy of an interrupted move, maybe from another Mac. If you are sure that it is the one to keep, delete the file \(VMMove.markerName) in it.", bundle: bundle)
+        case .isVM(let path): return String(localized: "\(path) is a virtual machine itself. Nothing was removed.", bundle: bundle)
+        case .otherFiles(let folder, let names): return String(localized: "There are other files in \(folder): \(names). Move them elsewhere first.", bundle: bundle)
+        case .other(let reason): return reason
+        }
+    }
+
+    /// The usual reasons of files that can't be used; the others as macOS has them, which is in English.
+    private static func reason(_ code: Int32, bundle: Bundle) -> String {
+        switch code {
+        case ENOSPC, EDQUOT: String(localized: "the disk is full.", bundle: bundle)
+        case EACCES, EPERM: String(localized: "you have no permission.", bundle: bundle)
+        case EROFS: String(localized: "the disk can only be read.", bundle: bundle)
+        case EIO, ENXIO, ENODEV: String(localized: "the disk doesn't answer. It may be disconnected or faulty.", bundle: bundle)
+        case ENOENT: String(localized: "it isn't there any more.", bundle: bundle)
+        case EEXIST, ENOTEMPTY: String(localized: "something with this name is there already.", bundle: bundle)
+        default: "\(String(cString: strerror(code))) (\(code))"
+        }
+    }
+
+    /// What a VM's window says about how its last run ended.
+    @MainActor static func lastError(of controller: VirtualMachineController) -> String? {
+        controller.runProblem.map { message(for: $0, name: controller.bundle.name) } ?? controller.lastError
+    }
+
+    static func message(for problem: VirtualMachineController.RunProblem, name: String, bundle: Bundle = .main) -> String {
+        switch problem {
+        case .diskLost: String(localized: "The disk with “\(name)” was disconnected while the virtual machine was running, so it was turned off.", bundle: bundle)
+        case .didNotStop:
+            String(localized: "macOS didn't turn “\(name)” off. Try Force Stop again. If that doesn't help, quit Vitrine, which ends the virtual machine.", bundle: bundle)
+        }
+    }
+
     static func message(for refusal: VMMove.Refusal, bundle: Bundle = .main) -> String {
         switch refusal {
+        case .inUse: String(localized: "The virtual machine is running or busy. Shut it down before moving it.", bundle: bundle)
         case .isInLibrary: String(localized: "The virtual machine is in the library already.", bundle: bundle)
         case .notInLibrary: String(localized: "Only a virtual machine of the library can be moved.", bundle: bundle)
         case .installing: String(localized: "This virtual machine was never finished being created, so it can't be moved.", bundle: bundle)
@@ -92,10 +152,20 @@ enum VMMoveText {
             if twice { return message(for: .init(name: "", problem: .twoVolumes(volume: volume)), bundle: bundle) }
             return String(localized: "Connect the disk “\(volume)”. If it is gone for good, delete the folder \(note).", bundle: bundle)
         }
+        func advice(_ ifGone: VMMove.Leftover.IfGone, _ name: String) -> String {
+            switch ifGone {
+            case .forget:
+                String(localized: "If the disk is gone for good, remove “\(name)” from the library. The original then takes its place again.", bundle: bundle)
+            case .delete(let note, hasCopy: false): String(localized: "If the disk is gone for good, delete the folder \(note).", bundle: bundle)
+            case .delete(let note, hasCopy: true):
+                String(localized: "If the disk is gone for good, delete the folder \(note). What had been copied of the virtual machine is in it.", bundle: bundle)
+            }
+        }
         switch left {
-        case .waiting(let name, let reason, let original):
+        case .waiting(let name, let reason, let original, let ifGone):
             let text = String(localized: "The interrupted move of “\(name)” can't be finished yet: \(message(for: reason, bundle: bundle))", bundle: bundle)
-            return text + (original.map { "\n" + String(localized: "The original is in \($0).", bundle: bundle) } ?? "")
+            return ([text] + [original.map { String(localized: "The original is in \($0).", bundle: bundle) }, ifGone.map { advice($0, name) }].compactMap { $0 })
+                .joined(separator: "\n")
         case .replaced(let name, let by, let left):
             return String(localized: "The interrupted move of “\(name)” can't be finished: something else is in \(by). What the move left is in \(left).", bundle: bundle)
         case .putAside(let name, let original):
@@ -105,11 +175,13 @@ enum VMMoveText {
         case .remains(let name, let volume, let twice, let note):
             return String(localized: "The interrupted move of “\(name)” left an unfinished copy that has to be removed.", bundle: bundle) + " " + connect(volume, twice, note)
         case .notTrashed(let path, let reason):
-            return String(localized: "The original couldn't be put in the Trash: \(reason) Delete it yourself: \(path)", bundle: bundle)
+            return String(localized: "The original couldn't be put in the Trash: \(message(for: reason, bundle: bundle)) Delete it yourself: \(path)", bundle: bundle)
+        case .onlyOriginal(let name, let original):
+            return String(localized: "“\(name)” isn't in the library any more. The original is still in \(original). Move it into the library to use it, or delete it if you don't need it.", bundle: bundle)
         case .left(let name, let path):
             return String(localized: "Something is left of the move of “\(name)” in \(path). Look at it and delete it yourself.", bundle: bundle)
         case .unreadable(let path): return String(localized: "The record of an interrupted move in \(path) can't be read.", bundle: bundle)
-        case .failed(let name, let reason): return String(localized: "The move of “\(name)” can't be finished yet: \(reason)", bundle: bundle)
+        case .failed(let name, let reason): return String(localized: "The move of “\(name)” can't be finished yet: \(message(for: reason, bundle: bundle))", bundle: bundle)
         }
     }
 
@@ -207,7 +279,7 @@ extension AppModel {
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do { try VMLibrary.remove(vm) } catch { report(error) }
-        refresh()
+        finishMoves()
     }
 
     /// A disk came or went: VMs on it do too, and a move that was cut short may be finished now.
@@ -243,6 +315,12 @@ struct AwayVMCard: View {
         }
     }
 
+    private var help: String {
+        let text = VMMoveText.message(for: vm.error)
+        guard case .notConnected = vm.error.problem else { return text }
+        return text + "\n" + String(localized: "If the disk is gone for good, choose Remove from Library… in this virtual machine's menu.")
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: isDiskAway ? "externaldrive.badge.xmark" : "questionmark.folder")
@@ -251,7 +329,7 @@ struct AwayVMCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(vm.name).font(.headline).lineLimit(1)
                 Text(VMMoveText.message(for: vm.error)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                    .help(vm.error.localizedDescription)
+                    .help(help)
             }
             .opacity(0.6)
             Spacer(minLength: 0)

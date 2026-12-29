@@ -154,8 +154,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Returns without an error when `forceStop` ended it before the VM ran.
     public func start(recovery: Bool = false) async throws {
         guard state == .stopped || state == .suspended || state == .error, starting == nil else { return }
-        lastError = nil
         try bundle.acquireRunLock()
+        lastError = nil
         ownsRunLock = true
         runs += 1
         do {
@@ -175,7 +175,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             let forcedOff = attempt.forcedOff
             // Nothing is given up before the backend has ended.
             await qemu?.forceStop()
-            if let vm = virtualMachine, vm.canStop { try? await vm.stop() }
+            if let vm = virtualMachine, await !hasEnded(vm) {
+                starting = nil
+                didNotStop(vm)
+                if forcedOff { return }
+                throw error
+            }
             starting = nil
             if forcedOff {
                 log.write("forced off while starting")
@@ -427,6 +432,12 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         return (info?["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
+    private var reported: (problem: RunProblem, text: String)?
+    /// How long Virtualization.framework gets to turn a VM off.
+    var forceStopTimeout: TimeInterval = 30
+    /// For tests: how a VM is turned off.
+    var powerOff: @MainActor (VZVirtualMachine) async throws -> Void = { try await $0.stop() }
+
     /// Asks the guest to shut down; force-stops after `timeout`.
     public func stop(timeout: TimeInterval = 30) async {
         // Only the run this request was for: another may have started (on either backend) meanwhile.
@@ -481,8 +492,66 @@ public final class VirtualMachineController: NSObject, ObservableObject {
             return
         }
         guard let vm = virtualMachine else { return }
-        if vm.canStop { try? await vm.stop() }
-        if virtualMachine === vm { didStop(error: nil) }
+        let ended = await hasEnded(vm)
+        guard virtualMachine === vm else { return }
+        if ended { didStop(error: nil) } else { didNotStop(vm) }
+    }
+
+    /// Turns a VM off. False when macOS doesn't answer in time, or can't do it: the VM may still use its disk then.
+    private func hasEnded(_ vm: VZVirtualMachine) async -> Bool {
+        // `.stopping`: an earlier attempt is still under way. The others are as good as ended: off, or about to be let go by the start or suspend under way.
+        guard vm.canStop || vm.state == .stopping else { return true }
+        return await Self.finishes(within: forceStopTimeout) { [powerOff] in
+            if vm.canStop { try? await powerOff(vm) }
+            while vm.state == .stopping { try? await Task.sleep(nanoseconds: 100_000_000) }
+            return !vm.canStop
+        }
+    }
+
+    /// The VM keeps its lock, so that nothing else opens its disk. Should it end after all, the run ends as usual.
+    private func didNotStop(_ vm: VZVirtualMachine) {
+        report(.didNotStop)
+        log.write("could not be forced off: macOS didn't stop it within \(Int(forceStopTimeout)) s")
+        state = .error
+        Task { [weak self] in
+            while let self, self.virtualMachine === vm, self.state == .error {
+                if vm.state == .stopped { return self.didStop(error: nil) }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+    }
+
+    /// What ended a run, or keeps it from ending, in a form that the app can say in the user's language.
+    public enum RunProblem: Equatable, Sendable { case diskLost, didNotStop }
+    /// What `lastError` is about, when it is one of these.
+    public var runProblem: RunProblem? { lastError != nil && lastError == reported?.text ? reported?.problem : nil }
+
+    private func report(_ problem: RunProblem) {
+        let text = switch problem {
+        case .diskLost: "The disk with \(bundle.name) was disconnected while the VM was running, so it was turned off."
+        case .didNotStop: "macOS didn't turn \(bundle.name) off. Try Force Stop again; if that doesn't help, quit Vitrine, which ends the VM."
+        }
+        reported = (problem, text)
+        lastError = text
+    }
+
+    /// Whether `work` returns true within `seconds`. It isn't waited for any longer, but goes on.
+    static func finishes(within seconds: TimeInterval, _ work: @escaping @MainActor () async -> Bool) async -> Bool {
+        await withCheckedContinuation { continuation in
+            var waiting: CheckedContinuation<Bool, Never>? = continuation
+            func answer(_ result: Bool) {
+                waiting?.resume(returning: result)
+                waiting = nil
+            }
+            let timer = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if !Task.isCancelled { answer(false) }
+            }
+            Task { @MainActor in
+                answer(await work())
+                timer.cancel()
+            }
+        }
     }
 
     // Pause/resume only publish their result if nothing else (stop, suspend) took over meanwhile.
@@ -514,6 +583,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// Saves RAM + device state to the bundle and stops. The next `start()` resumes instantly.
     public func suspend() async throws {
         if state == .error, backend != nil {
+            if runProblem == .didNotStop, let lastError { throw VitrineError.backend(lastError) }
             throw VitrineError.backend("\(bundle.name) is in an unknown state after a failed suspend; force it off")
         }
         if config.features.disposable, state == .running || state == .paused {
@@ -1335,7 +1405,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     private func endIfDiskIsLost() -> Bool {
         guard ownsRunLock, bundle.hasLostItsDisk else { return false }
         releaseRunLock()
-        lastError = "The disk with \(bundle.name) was disconnected while the VM was running, so it was turned off."
+        report(.diskLost)
         state = .error
         diskLostHandler?()
         return true
@@ -1344,6 +1414,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     // MARK: Teardown
 
     private func didStop(error: Error?) {
+        if runProblem == .didNotStop { lastError = nil } // it did now
         tearDownRuntime()
         agentRetryTask?.cancel()
         agentRetryTask = nil

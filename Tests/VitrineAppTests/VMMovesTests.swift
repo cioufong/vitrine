@@ -103,7 +103,7 @@ final class VMMovesTests: XCTestCase {
         let refusals: [VMMove.Refusal] = [
             .isInLibrary, .notInLibrary, .installing, .suspended, .unfinishedRestore(path: "/a/b"), .unfinishedDisposableRun, .namesItsOwnFile(path: "/a/b"), .namesFileBeside(path: "/a/b"),
             .noFolder(path: "/a/b"), .exists(path: "/a/b"), .network, .readOnly, .notAPFS, .noPermission, .unrecognizable, .twoDisks,
-            .insideLibrary, .insideVM, .insideTrash, .synced,
+            .insideLibrary, .insideVM, .insideTrash, .synced, .inUse(detail: "the VM is running"),
         ]
         let problems: [VMLocation.Problem] = [
             .notConnected(volume: "T7"), .twoVolumes(volume: "T7"), .missing(path: "/a/b.vitrinevm"), .otherVM(path: "/a/b.vitrinevm"),
@@ -111,15 +111,29 @@ final class VMMovesTests: XCTestCase {
         ]
         let away = VMLocation.ProblemError(name: "dev", problem: .notConnected(volume: "T7"))
         let leftovers: [VMMove.Leftover] = [
-            .waiting(name: "dev", reason: away, original: "/a/b"), .replaced(name: "dev", by: "/a/b", left: "/a/c"), .putAside(name: "dev", original: "/a/b"),
+            .waiting(name: "dev", reason: away, original: "/a/b", ifGone: .forget), .replaced(name: "dev", by: "/a/b", left: "/a/c"), .putAside(name: "dev", original: "/a/b"),
             .original(name: "dev", volume: "T7", twice: false, note: "/a/b"), .original(name: "dev", volume: "T7", twice: true, note: "/a/b"),
-            .remains(name: "dev", volume: "T7", twice: false, note: "/a/b"), .notTrashed(path: "/a/b", reason: "T7"), .left(name: "dev", path: "/a/b"),
-            .unreadable(path: "/a/b"), .failed(name: "dev", reason: "T7"),
+            .remains(name: "dev", volume: "T7", twice: false, note: "/a/b"), .notTrashed(path: "/a/b", reason: .other("T7")), .left(name: "dev", path: "/a/b"),
+            .unreadable(path: "/a/b"), .failed(name: "dev", reason: .other("T7")),
+            .onlyOriginal(name: "dev", original: "/a/b"),
+            .waiting(name: "dev", reason: away, original: nil, ifGone: .delete(note: "/a/b", hasCopy: false)),
+            .waiting(name: "dev", reason: away, original: nil, ifGone: .delete(note: "/a/b", hasCopy: true)),
         ]
+        let codes: [Int32] = [ENOSPC, EACCES, EROFS, EIO, ENOENT, EEXIST]
+        var failures: [VMMove.Failure] = codes.map { .file(.write, path: "/a/b", code: $0) }
+        failures += [
+            .file(.read, path: "/a/b", code: EIO), .file(.remove, path: "/a/b", code: EIO), .unrecognizable(path: "/a/b"), .faultyDisk(path: "/a/b"), .incomplete,
+            .fileChanged(path: "/a/b"), .settingsChanged(name: "dev"), .entryChanged(name: "dev", path: "/a/b"), .wasCopy(name: "dev", path: "/a/b"),
+            .isBeingMoved(name: "dev", path: "/a/b"), .strayCopy(name: "dev", path: "/a/b"), .isVM(path: "/a/b"), .otherFiles(folder: "/a/b", names: "T7"),
+        ]
+        let others: [Error] = [VMMove.NotOver(name: "dev", problems: []), VMMove.Unfinished(reason: .incomplete, left: .unreadable(path: "/a/b"))]
         func texts(_ bundle: Bundle) -> [String] {
             var all = refusals.map { VMMoveText.message(for: $0, bundle: bundle) }
             all += problems.map { VMMoveText.message(for: VMLocation.ProblemError(name: "dev", problem: $0), bundle: bundle) }
             all += leftovers.map { VMMoveText.message(for: $0, bundle: bundle) }
+            all += failures.map { VMMoveText.message(for: $0, bundle: bundle) }
+            all += others.map { VMMoveText.message(for: $0, bundle: bundle) }
+            all += [.diskLost, .didNotStop].map { VMMoveText.message(for: $0, name: "dev", bundle: bundle) }
             let far = VMMove.Plan(size: 5 << 30, isUnencrypted: true, ignoresOwnership: true, volume: "T7")
             all += VMMoveText.confirmation(far, toLibrary: false, bundle: bundle).components(separatedBy: "\n\n")
             all += VMMoveText.confirmation(.init(size: nil, isUnencrypted: true, ignoresOwnership: true, volume: "T7"), toLibrary: true, bundle: bundle)
@@ -127,7 +141,7 @@ final class VMMovesTests: XCTestCase {
             return all
         }
         let english = texts(Bundle(for: VMMovesTests.self))
-        XCTAssertEqual(english.count, 20 + 6 + 10 + 4 + 1)
+        XCTAssertEqual(english.count, 21 + 6 + 13 + 19 + 2 + 2 + 4 + 1)
         XCTAssertEqual(Set(english).count, english.count)
         for language in ["ja", "zh-Hans", "zh-Hant"] {
             let translated = try texts(Catalog.bundle(language))

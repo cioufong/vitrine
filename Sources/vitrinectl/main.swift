@@ -360,7 +360,7 @@ func stopVM(_ b: VMBundle, suspend: Bool, force: Bool) throws -> String {
     }
     let deadline = Date().addingTimeInterval(90)
     while b.runningPID() != nil, Date() < deadline { usleep(200_000) }
-    if b.runningPID() != nil { throw VitrineError.backend("\(b.name) did not stop within 90s; try force") }
+    if b.runningPID() != nil { throw VitrineError.backend("\(b.name) did not stop within 90s; \(force ? "quit the Vitrine that runs it (pid \(owner.pid)), which ends the VM" : "try force")") }
     return suspend ? "suspended \(b.name)" : "stopped \(b.name)"
 }
 
@@ -669,6 +669,11 @@ do {
             die("\(name) can be used; `vitrinectl delete` deletes it")
         }
         try VMLibrary.remove(vm)
+        for problem in VMMove.finishInterrupted() { fputs("note: \(problem.localizedDescription)\n", stderr) }
+        if FileManager.default.fileExists(atPath: vm.pointer.path) {
+            print("\(vm.name) is again what it was before the interrupted move" + ((try? VMLibrary.find(vm.name)).map { ": \($0.url.path)" } ?? ""))
+            break
+        }
         print("\(vm.name) is no longer in the library; nothing was deleted on its disk. To have it back, move its folder into \(VMLibrary.root.path)")
 
     case "convert":

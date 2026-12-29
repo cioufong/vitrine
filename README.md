@@ -324,7 +324,7 @@ It keeps its name, identity, snapshots and settings, and is used as before, also
   before it moves a VM to one that isn't.
 - **A disk that is gone for good**: *Remove from Library…* in the VM's menu, or `vitrinectl forget <vm>`, takes the VM out of the library
   without touching any disk. To get it back, move its `.vitrinevm` folder into the library in the Finder. To use it on another Mac,
-  do the same there.
+  do the same there. If the disk went before a move to it was over, the original is still there and takes the VM's place in the library again.
 
 ### Tests
 

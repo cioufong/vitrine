@@ -115,6 +115,10 @@ private struct IdleScreen: View {
             case .starting, .stopping, .suspending:
                 ProgressView().controlSize(.large).tint(.white)
                 Text(controller.state.label).font(.title3)
+            case .error where controller.hasLiveBackend:
+                // It couldn't be turned off, or suspended: it can't be started, only ended.
+                Button("Force Stop", role: .destructive) { model.stop(bundle, force: true) }.controlSize(.large)
+                errorText
             default:
                 Button { model.start(bundle) } label: {
                     Image(systemName: "play.fill")
@@ -126,12 +130,16 @@ private struct IdleScreen: View {
                 .help(controller.state == .suspended ? "Resume" : "Start")
                 Text(controller.state == .suspended ? "Suspended — click to resume" : "\(bundle.name) is shut down")
                     .font(.title3)
-                if let e = controller.lastError {
-                    Text(e).font(.callout).foregroundStyle(.red.opacity(0.9)).frame(maxWidth: 440).multilineTextAlignment(.center)
-                }
+                errorText
             }
         }
         .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var errorText: some View {
+        if let e = VMMoveText.lastError(of: controller) {
+            Text(e).font(.callout).foregroundStyle(.red.opacity(0.9)).frame(maxWidth: 440).multilineTextAlignment(.center)
+        }
     }
 }
 

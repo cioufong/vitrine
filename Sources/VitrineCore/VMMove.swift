@@ -15,7 +15,7 @@ public enum VMMove {
     /// A move's folder in the library until it is locked and has its note: nobody takes it for one that was cut short.
     static let newPrefix = ".vitrine-new-move-"
     /// In a copy until the move is over, with the move's UUID. Such a copy isn't started: it may be deleted.
-    static let markerName = ".vitrine-moving"
+    public static let markerName = ".vitrine-moving"
     private static let noteName = "move.json", lockName = "lock"
 
     public struct Progress: Equatable, Sendable {
@@ -39,8 +39,8 @@ public enum VMMove {
 
     /// What of a move can't be settled yet, because a disk isn't connected or what is there isn't what the move left.
     public enum Leftover: Error, LocalizedError, Equatable, Sendable {
-        /// The VM can't be found. `original`: where it was put aside, if it was.
-        case waiting(name: String, reason: VMLocation.ProblemError, original: String?)
+        /// The VM can't be found. `original`: where the original is, if it is known. `ifGone`: what to do when the disk never comes back.
+        case waiting(name: String, reason: VMLocation.ProblemError, original: String?, ifGone: IfGone?)
         /// Something else has the VM's place in the library.
         case replaced(name: String, by: String, left: String)
         /// The same, and the original was put aside already.
@@ -48,10 +48,19 @@ public enum VMMove {
         /// The disk with the original, or with the unfinished copy, isn't there. `note`: what to delete when it never will be.
         case original(name: String, volume: String, twice: Bool, note: String)
         case remains(name: String, volume: String, twice: Bool, note: String)
-        case notTrashed(path: String, reason: String)
+        case notTrashed(path: String, reason: Failure)
+        /// The VM isn't where it was moved to, nor in the library: `original` is what there is of it.
+        case onlyOriginal(name: String, original: String)
         case left(name: String, path: String)
         case unreadable(path: String)
-        case failed(name: String, reason: String)
+        case failed(name: String, reason: Failure)
+
+        public enum IfGone: Equatable, Sendable {
+            /// Take the VM out of the library: the original takes its place again.
+            case forget
+            /// Delete the move's folder. `hasCopy`: what had been copied of the VM is in it.
+            case delete(note: String, hasCopy: Bool)
+        }
 
         public var errorDescription: String? {
             func connect(_ volume: String, _ twice: Bool, _ note: String, _ purpose: String) -> String {
@@ -59,8 +68,16 @@ public enum VMMove {
                     : "connect the disk “\(volume)” \(purpose). If the disk is gone for good, delete the folder \(note)"
             }
             switch self {
-            case .waiting(let name, let reason, let original):
-                return "an interrupted move of \(name) can't be finished yet: \(reason.localizedDescription)" + (original.map { ". The original is in \($0)" } ?? "")
+            case .waiting(let name, let reason, let original, let ifGone):
+                var text = "an interrupted move of \(name) can't be finished yet: \(reason.localizedDescription)"
+                if let original { text += ". The original is in \(original)" }
+                switch ifGone {
+                case .forget: text += ". If the disk is gone for good, take \(name) out of the library (vitrinectl forget \(name)); the original then takes its place again"
+                case .delete(let note, let hasCopy):
+                    text += ". If the disk is gone for good, delete the folder \(note)" + (hasCopy ? "; what had been copied of the VM is in it" : "")
+                case nil: break
+                }
+                return text
             case .replaced(let name, let by, let left):
                 return "an interrupted move of \(name) can't be finished: \(by) isn't the VM. What it left is in \(left)"
             case .putAside(let name, let original):
@@ -70,12 +87,85 @@ public enum VMMove {
             case .remains(let name, let volume, let twice, let note):
                 return connect(volume, twice, note, "to have the remains of an interrupted move of \(name) removed")
             case .notTrashed(let path, let reason):
-                return "the VM was moved, but the original couldn't be put in the Trash (\(reason)). Delete it yourself: \(path)"
+                return "the VM was moved, but the original couldn't be put in the Trash (\(reason.localizedDescription)). Delete it yourself: \(path)"
+            case .onlyOriginal(let name, let original):
+                return "\(name) isn't in the library any more, but the original is still in \(original). Move it into the library to use it, or delete it if you don't need it"
             case .left(let name, let path): return "something is left of a move of \(name) in \(path); look at it and delete it yourself"
             case .unreadable(let path): return "the note of an interrupted move at \(path) can't be read"
-            case .failed(let name, let reason): return "a move of \(name) can't be finished yet: \(reason)"
+            case .failed(let name, let reason): return "a move of \(name) can't be finished yet: \(reason.localizedDescription)"
             }
         }
+    }
+
+    /// What went wrong, in a form that the app can say in the user's language.
+    public enum Failure: Error, LocalizedError, Equatable, Sendable {
+        public enum Action: String, Sendable { case read, open, write, create, lock, change, remove, clone, copyAttributes = "copy the attributes of" }
+        /// `code`: errno.
+        case file(Action, path: String, code: Int32)
+        case unrecognizable(path: String)
+        case faultyDisk(path: String)
+        case incomplete
+        case fileChanged(path: String)
+        case settingsChanged(name: String)
+        case entryChanged(name: String, path: String)
+        /// The unfinished copy of a move that was used by its path.
+        case wasCopy(name: String, path: String)
+        case isBeingMoved(name: String, path: String)
+        case strayCopy(name: String, path: String)
+        /// Taking a VM out of the library.
+        case isVM(path: String)
+        case otherFiles(folder: String, names: String)
+        case other(String)
+
+        /// From errno, as the last call left it.
+        static func system(_ action: Action, _ path: String) -> Failure { .file(action, path: path, code: errno) }
+
+        init(_ error: Error) { self = error as? Failure ?? .other(error.localizedDescription) }
+
+        public var errorDescription: String? {
+            switch self {
+            case .file(let action, let path, let code): return "cannot \(action.rawValue) \(path): \(String(cString: strerror(code)))"
+            case .unrecognizable(let path): return "the disk with \(path) can't be recognized again"
+            case .faultyDisk(let path): return "\(path) isn't on the disk as it was written; the disk may be faulty. The VM stays where it was"
+            case .incomplete: return "the copy of the VM isn't complete; the VM stays where it was"
+            case .fileChanged(let path): return "\(path) changed while it was read"
+            case .settingsChanged(let name): return "the settings of \(name) changed while it was being moved; try again"
+            case .entryChanged(let name, let path): return "\(path) changed while \(name) was being moved; try again"
+            case .wasCopy(let name, let path): return "\(path) was the unfinished copy of a move that was cut short, and was removed; \(name) is where it was before"
+            case .isBeingMoved(let name, let path): return "\(name) is being moved to \(path)"
+            case .strayCopy(let name, let path):
+                return "\(name) at \(path) is the copy of a move that was cut short, maybe on another Mac. If you are sure that this is the VM to keep, delete the file \(markerName) in it"
+            case .isVM(let path): return "\(path) is a VM itself; nothing was removed"
+            case .otherFiles(let folder, let names): return "there are other files in \(folder) (\(names)); move them elsewhere first"
+            case .other(let reason): return reason
+            }
+        }
+    }
+
+    /// A move that failed and couldn't clear up after itself.
+    public struct Unfinished: Error, LocalizedError, Equatable, Sendable {
+        public var reason: Failure
+        public var left: Leftover
+
+        public init(reason: Failure, left: Leftover) {
+            self.reason = reason
+            self.left = left
+        }
+
+        public var errorDescription: String? { "\(reason.localizedDescription). \(left.localizedDescription)" }
+    }
+
+    /// An earlier move of the VM has to end first.
+    public struct NotOver: Error, LocalizedError, Equatable, Sendable {
+        public var name: String
+        public var problems: [Leftover]
+
+        public init(name: String, problems: [Leftover]) {
+            self.name = name
+            self.problems = problems
+        }
+
+        public var errorDescription: String? { (["another move of \(name) isn't over yet"] + problems.map(\.localizedDescription)).joined(separator: ": ") }
     }
 
     /// Why a VM can't be moved, or not there.
@@ -84,10 +174,13 @@ public enum VMMove {
         case namesItsOwnFile(path: String), namesFileBeside(path: String)
         case noFolder(path: String), exists(path: String), network, readOnly, notAPFS, noPermission, unrecognizable, twoDisks
         case insideLibrary, insideVM, insideTrash, synced
+        /// `detail`: who uses the VM, in English.
+        case inUse(detail: String)
 
         public var errorDescription: String? {
             func place(_ reason: String) -> String { "a VM can't be kept there: \(reason)" }
             switch self {
+            case .inUse(let detail): return detail
             case .isInLibrary: return "the VM is in the VM library already"
             case .notInLibrary: return "only a VM of the library can be moved"
             case .installing: return "the VM was never finished being created, so it can't be moved"
@@ -155,8 +248,15 @@ public enum VMMove {
     /// Throws the reason why the VM can't be moved there. `folder` is where the package goes; nil is the library.
     public static func plan(_ bundle: VMBundle, to folder: URL?, library: URL = VMLibrary.root) throws -> Plan {
         // Says so when it is running.
-        try bundle.withExclusiveLock {}
+        try takingLock(of: bundle) { try bundle.withExclusiveLock {} }
         return try plan(bundle, to: folder, library: library, hooks: .standard)
+    }
+
+    private static func takingLock(of bundle: VMBundle, _ take: () throws -> Void) throws {
+        do { try take() } catch let error as VitrineError {
+            guard bundle.lockOwner() != nil else { throw error }
+            throw Refusal.inUse(detail: error.localizedDescription)
+        }
     }
 
     static func plan(_ bundle: VMBundle, to folder: URL?, library: URL, hooks: Hooks) throws -> Plan {
@@ -252,7 +352,7 @@ public enum VMMove {
             throw Refusal.noFolder(path: folder.path)
         }
         var info = statfs()
-        guard statfs(folder.path, &info) == 0 else { throw VitrineError.io("cannot read \(folder.path): \(String(cString: strerror(errno)))") }
+        guard statfs(folder.path, &info) == 0 else { throw Failure.system(.read, folder.path) }
         func text<T>(_ field: T) -> String { withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) } }
         let disk = Disk(name: "", mountPoint: text(info.f_mntonname), ignoresOwnership: info.f_flags & UInt32(MNT_IGNORE_OWNERSHIP) != 0)
         guard info.f_flags & UInt32(MNT_LOCAL) != 0 else { throw Refusal.network }
@@ -289,11 +389,11 @@ public enum VMMove {
     static func move(_ bundle: VMBundle, to folder: URL?, library: URL, cancellation: BackupCancellation, hooks: Hooks,
                      progress: (Progress) -> Void) throws -> Outcome {
         let problems = finishInterrupted(in: library, hooks: hooks)
-        try bundle.acquireRunLock(role: .operation)
+        try takingLock(of: bundle) { try bundle.acquireRunLock(role: .operation) }
         defer { bundle.releaseRunLock() }
         // Two notes of one VM could contradict each other later.
         if let id = bundle.storedID, notes(in: library).contains(where: { $0.vmID == id }) {
-            throw VitrineError.io((["another move of \(bundle.name) isn't over yet"] + problems.map(\.localizedDescription)).joined(separator: ": "))
+            throw NotOver(name: bundle.name, problems: problems)
         }
         _ = try plan(bundle, to: folder, library: library, hooks: hooks)
         let settings = try Data(contentsOf: bundle.configURL)
@@ -304,20 +404,21 @@ public enum VMMove {
         var note = Note(name: bundle.name, vmID: config.id)
         if !isInLibrary {
             note.from = VMLocation(of: bundle.url, vmID: config.id, network: config.network)
-            guard note.from != nil else { throw VitrineError.io("the disk of \(bundle.name) can't be recognized again") }
+            guard note.from != nil else { throw Failure.unrecognizable(path: bundle.url.path) }
         }
         if let folder {
             note.to = VMLocation(of: folder, vmID: config.id, network: config.network)
-            guard note.to != nil else { throw VitrineError.io("the disk of \(folder.path) can't be recognized again") }
+            guard note.to != nil else { throw Failure.unrecognizable(path: folder.path) }
             note.to!.path += (note.to!.path.isEmpty ? "" : "/") + package
         }
 
         let id = UUID(), work = library.appendingPathComponent(prefix + id.uuidString, isDirectory: true)
         let new = library.appendingPathComponent(newPrefix + id.uuidString, isDirectory: true)
-        guard mkdir(new.path, 0o700) == 0 else { throw VitrineError.io("cannot create \(new.path): \(String(cString: strerror(errno)))") }
+        guard mkdir(new.path, 0o700) == 0 else { throw Failure.system(.create, new.path) }
         guard let lock = lock(new) else {
+            let failure = Failure.system(.lock, new.path)
             rmdir(new.path)
-            throw VitrineError.io("cannot lock \(new.path)")
+            throw failure
         }
         defer { close(lock) }
         var copyLock: Int32 = -1
@@ -329,7 +430,7 @@ public enum VMMove {
         }
         do {
             try DurableFile.write(JSONEncoder().encode(note), to: new.appendingPathComponent(noteName))
-            guard rename(new.path, work.path) == 0 else { throw VitrineError.io("cannot create \(work.path): \(String(cString: strerror(errno)))") }
+            guard rename(new.path, work.path) == 0 else { throw Failure.system(.create, work.path) }
             try DurableFile.sync(library)
         } catch {
             removeWork(new)
@@ -342,7 +443,7 @@ public enum VMMove {
             // The copy, hidden and marked, at its destination.
             let staging = folder.map { $0.appendingPathComponent(prefix + id.uuidString, isDirectory: true) } ?? work
             if folder != nil {
-                guard mkdir(staging.path, 0o700) == 0 else { throw VitrineError.io("cannot create \(staging.path): \(String(cString: strerror(errno)))") }
+                guard mkdir(staging.path, 0o700) == 0 else { throw Failure.system(.create, staging.path) }
             }
             let copy = staging.appendingPathComponent(package, isDirectory: true)
             copyLock = try self.copy(bundle.url, to: copy, id: id, cancellation: cancellation, hooks: hooks, progress: progress)
@@ -352,7 +453,7 @@ public enum VMMove {
             if let folder {
                 let target = folder.appendingPathComponent(package, isDirectory: true)
                 guard renamex_np(copy.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
-                    throw VitrineError.io("cannot create \(target.path): \(String(cString: strerror(errno)))")
+                    throw Failure.system(.create, target.path)
                 }
                 try DurableFile.sync(staging)
                 try DurableFile.sync(folder)
@@ -362,7 +463,7 @@ public enum VMMove {
             // What the library is to say, ready beside it.
             let replacement = work.appendingPathComponent(package, isDirectory: true)
             if let to = note.to {
-                guard mkdir(replacement.path, 0o700) == 0 else { throw VitrineError.io("cannot create \(replacement.path): \(String(cString: strerror(errno)))") }
+                guard mkdir(replacement.path, 0o700) == 0 else { throw Failure.system(.create, replacement.path) }
                 try to.write(to: replacement)
             }
             try DurableFile.sync(work)
@@ -372,27 +473,27 @@ public enum VMMove {
             try bundle.withConfigLock {
                 let copied = (folder == nil ? work : folder!).appendingPathComponent(package).appendingPathComponent("config.json")
                 guard try Data(contentsOf: bundle.configURL) == settings, try Data(contentsOf: copied) == settings else {
-                    throw VitrineError.io("the settings of \(bundle.name) changed while it was being moved; try again")
+                    throw Failure.settingsChanged(name: bundle.name)
                 }
                 // It may have become another VM meanwhile, or the pointer to one. What was copied is what has the lock.
-                guard bundle.isStillLocked, isEntry(entry, of: bundle) else { throw VitrineError.io("\(entry.path) changed while \(bundle.name) was being moved; try again") }
+                guard bundle.isStillLocked, isEntry(entry, of: bundle) else { throw Failure.entryChanged(name: bundle.name, path: entry.path) }
                 guard renamex_np(replacement.path, entry.path, UInt32(RENAME_SWAP)) == 0 else {
-                    throw VitrineError.io("cannot change \(entry.path): \(String(cString: strerror(errno)))")
+                    throw Failure.system(.change, entry.path)
                 }
             }
             // From here on the copy is the VM; nothing below fails the move.
         } catch {
             if error is Hooks.Crash { throw error }
             let left: Leftover?
-            do { left = try settleNow() } catch let failure where !(failure is Hooks.Crash) { left = .failed(name: bundle.name, reason: failure.localizedDescription) }
+            do { left = try settleNow() } catch let failure where !(failure is Hooks.Crash) { left = .failed(name: bundle.name, reason: .init(failure)) }
             if case VitrineError.cancelled = error { throw error }
             guard let left else { throw error }
-            throw VitrineError.io("\(error.localizedDescription). \(left.localizedDescription)")
+            throw Unfinished(reason: .init(error), left: left)
         }
         try hooks.after(.switched)
         let problem: Leftover?
         do { problem = try settleNow() } catch where !(error is Hooks.Crash) {
-            problem = error as? Leftover ?? .failed(name: bundle.name, reason: error.localizedDescription)
+            problem = error as? Leftover ?? .failed(name: bundle.name, reason: .init(error))
         }
         let moved = folder.map { $0.appendingPathComponent(package, isDirectory: true) } ?? entry
         return Outcome(bundle: VMBundle(url: moved), trashed: trashed, problem: problem)
@@ -439,7 +540,7 @@ public enum VMMove {
             var trashed: URL?
             do {
                 if let problem = try settle(work, id: id, note: note, library: library, held: nil, hooks: hooks, trashed: &trashed) { problems.append(problem) }
-            } catch { problems.append(error as? Leftover ?? .failed(name: note.name, reason: error.localizedDescription)) }
+            } catch { problems.append(error as? Leftover ?? .failed(name: note.name, reason: .init(error))) }
         }
         return problems
     }
@@ -485,17 +586,47 @@ public enum VMMove {
                 return removeWork(work) ? nil : .left(name: note.name, path: work.path)
             }
         }
-        let original = note.from == nil && isVM(aside) && marker(aside) == nil ? aside.path : nil
+        var original = note.from == nil && isVM(aside) && marker(aside) == nil ? aside.path : nil
+        var info = stat()
+        let isForgotten = lstat(entry.path, &info) != 0 && errno == ENOENT
+        // What the library had before the switch: the original, or the pointer to it.
+        let hadBefore = original != nil || note.from.map { from in
+            VMLocation.isPointer(aside) && VMLocation.read(from: aside).map { $0.volumeUUID == from.volumeUUID && $0.path == from.path } == true
+        } ?? false
+        if isForgotten, hadBefore, let to = note.to, to.candidates(among: volumes).isEmpty {
+            // The VM was taken out of the library as its disk is gone: it is again what it was before the move. RENAME_EXCL: nothing is replaced.
+            guard renamex_np(aside.path, entry.path, UInt32(RENAME_EXCL)) == 0 else { throw Failure.system(.create, entry.path) }
+            try DurableFile.sync(library)
+            try DurableFile.sync(work)
+            original = nil
+        }
 
         // The VM itself: nothing goes unless it is there.
         let current = isDone ? note.to : note.from
         if let current {
             if case .failure(let error) = current.resolve(name: note.name, strict: true, among: volumes) {
-                return .waiting(name: note.name, reason: error, original: original)
+                var known = original
+                if isDone, known == nil, let from = note.from.flatMap(place), isVM(from) { known = from.path }
+                var ifGone: Leftover.IfGone?
+                if case .notConnected = error.problem {
+                    ifGone = isDone && hadBefore ? .forget : .delete(note: work.path, hasCopy: isVM(aside))
+                }
+                return .waiting(name: note.name, reason: error, original: known, ifGone: ifGone)
             }
         } else if !isVM(entry) {
-            if let original { return .putAside(name: note.name, original: original) }
-            return .replaced(name: note.name, by: entry.path, left: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
+            if isForgotten {
+                if let original { return .onlyOriginal(name: note.name, original: original) }
+                // A copy may be the last there is of the VM, so it is the user's to delete. Without one, only the note is left to go.
+                let target = note.to.flatMap(place), hidden = target?.deletingLastPathComponent().appendingPathComponent(prefix + id.uuidString).appendingPathComponent(package)
+                var copies: [String] = []
+                if let target, marker(target) == id.uuidString { copies.append(target.path) }
+                if let hidden, fm.fileExists(atPath: hidden.path) { copies.append(hidden.path) }
+                if !copies.isEmpty { return .left(name: note.name, path: copies.joined(separator: ", ")) }
+            } else if let original {
+                return .putAside(name: note.name, original: original)
+            } else {
+                return .replaced(name: note.name, by: entry.path, left: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
+            }
         }
 
         // The original, put aside, with something else in its place by now: neither may go.
@@ -532,15 +663,20 @@ public enum VMMove {
                 return .remains(name: note.name, volume: to.volumeName, twice: isTwice(to), note: work.path)
             }
             let staging = target.deletingLastPathComponent().appendingPathComponent(prefix + id.uuidString, isDirectory: true)
-            if !isDone, marker(target) == id.uuidString {
-                // Out of the way first: half a VM must not have its name. The hidden folder is there, as it had it before.
-                _ = mkdir(staging.path, 0o700)
-                guard rename(target.path, staging.appendingPathComponent(package).path) == 0 else {
-                    throw VitrineError.io("cannot remove \(target.path): \(String(cString: strerror(errno)))")
+            if isForgotten, note.from == nil {
+                // Nothing with anything in it goes: even if no copy was seen above, the disk may only have failed to say so.
+                guard rmdir(staging.path) == 0 || errno == ENOENT else { return .left(name: note.name, path: staging.path) }
+            } else {
+                if !isDone, marker(target) == id.uuidString {
+                    // Out of the way first: half a VM must not have its name. The hidden folder is there, as it had it before.
+                    _ = mkdir(staging.path, 0o700)
+                    guard rename(target.path, staging.appendingPathComponent(package).path) == 0 else {
+                        throw Failure.system(.remove, target.path)
+                    }
                 }
+                if !isDone { try hooks.after(.undoing) }
+                try fm.removeItemForcibly(at: staging)
             }
-            if !isDone { try hooks.after(.undoing) }
-            try fm.removeItemForcibly(at: staging)
         }
         // Beside the library's entry: a pointer, or the copy of a move back that didn't happen. Never the original.
         if VMLocation.isPointer(aside) || (note.to == nil && !isDone) {
@@ -552,7 +688,7 @@ public enum VMMove {
 
     private static func discard(_ original: URL, _ hooks: Hooks) throws -> URL? {
         do { return try hooks.trash(original) } catch {
-            throw Leftover.notTrashed(path: original.path, reason: error.localizedDescription)
+            throw Leftover.notTrashed(path: original.path, reason: .init(error))
         }
     }
 
@@ -573,11 +709,11 @@ public enum VMMove {
         guard FileManager.default.fileExists(atPath: marker.path) else { return }
         finishInterrupted()
         guard FileManager.default.fileExists(atPath: bundle.url.path) else {
-            throw VitrineError.backend("\(bundle.url.path) was the unfinished copy of a move that was cut short, and was removed; \(bundle.name) is where it was before")
+            throw Failure.wasCopy(name: bundle.name, path: bundle.url.path)
         }
         guard FileManager.default.fileExists(atPath: marker.path) else { return }
-        if bundle.lockOwner() != nil { throw VitrineError.backend("\(bundle.name) is being moved to \(bundle.url.path)") }
-        throw VitrineError.backend("\(bundle.name) at \(bundle.url.path) is the copy of a move that was cut short, maybe on another Mac. If you are sure that this is the VM to keep, delete the file \(markerName) in it")
+        if bundle.lockOwner() != nil { throw Failure.isBeingMoved(name: bundle.name, path: bundle.url.path) }
+        throw Failure.strayCopy(name: bundle.name, path: bundle.url.path)
     }
 
     // MARK: Copying
@@ -597,7 +733,7 @@ public enum VMMove {
         var failure: Error?
         guard let walker = FileManager.default.enumerator(at: package, includingPropertiesForKeys: nil, options: [.producesRelativePathURLs],
                                                           errorHandler: { failure = $1; return false }) else {
-            throw VitrineError.io("cannot read \(package.path)")
+            throw Failure.system(.read, package.path)
         }
         var items: [Item] = []
         for case let url as URL in walker {
@@ -605,7 +741,7 @@ public enum VMMove {
             guard path != "run.lock" else { continue }
             var info = stat()
             guard lstat(package.appendingPathComponent(path).path, &info) == 0 else {
-                throw VitrineError.io("cannot read \(path): \(String(cString: strerror(errno)))")
+                throw Failure.system(.read, path)
             }
             let kind: Item.Kind
             switch info.st_mode & S_IFMT {
@@ -629,13 +765,12 @@ public enum VMMove {
     /// Copies the package to `copy`, gets it onto the disk and reads it back. Returns the copy's run lock, held.
     private static func copy(_ package: URL, to copy: URL, id: UUID, cancellation: BackupCancellation, hooks: Hooks,
                              progress: (Progress) -> Void) throws -> Int32 {
-        func failed(_ what: String, _ path: String) -> VitrineError { .io("cannot \(what) \(path): \(String(cString: strerror(errno)))") }
-        guard mkdir(copy.path, 0o700) == 0 else { throw failed("create", copy.path) }
+        guard mkdir(copy.path, 0o700) == 0 else { throw Failure.system(.create, copy.path) }
         // First the lock and the marker: nobody uses the copy before it is the VM.
         let lock = open(copy.appendingPathComponent("run.lock").path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
-        guard lock >= 0 else { throw failed("create the lock of", copy.path) }
+        guard lock >= 0 else { throw Failure.system(.lock, copy.path) }
         do {
-            guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw failed("lock", copy.path) }
+            guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw Failure.system(.lock, copy.path) }
             let owner = "\(getpid()) \(VMBundle.LockRole.operation.rawValue)\n"
             _ = owner.withCString { pwrite(lock, $0, strlen($0), 0) }
             try DurableFile.write(Data(id.uuidString.utf8), to: copy.appendingPathComponent(markerName))
@@ -656,14 +791,14 @@ public enum VMMove {
                 let from = package.appendingPathComponent(item.path), to = copy.appendingPathComponent(item.path)
                 switch item.kind {
                 case .folder:
-                    guard mkdir(to.path, 0o700) == 0 else { throw failed("create", to.path) }
+                    guard mkdir(to.path, 0o700) == 0 else { throw Failure.system(.create, to.path) }
                 case .link:
                     try FileManager.default.createSymbolicLink(atPath: to.path, withDestinationPath: item.link ?? "")
                 case .file where isClone:
-                    guard clonefile(from.path, to.path, UInt32(CLONE_NOFOLLOW)) == 0 else { throw failed("clone", from.path) }
+                    guard clonefile(from.path, to.path, UInt32(CLONE_NOFOLLOW)) == 0 else { throw Failure.system(.clone, from.path) }
                 case .file:
                     hashes[item.path] = try copyFile(from, to: to, cancellation: cancellation) { report(.copying, $0) }
-                    guard copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA | COPYFILE_NOFOLLOW)) == 0 else { throw failed("copy the attributes of", from.path) }
+                    guard copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA | COPYFILE_NOFOLLOW)) == 0 else { throw Failure.system(.copyAttributes, from.path) }
                 }
             }
             for item in items where item.kind == .file { try DurableFile.sync(copy.appendingPathComponent(item.path)) }
@@ -671,7 +806,7 @@ public enum VMMove {
             for item in items.reversed() + [nil] where item == nil || item!.kind == .folder {
                 let from = item.map { package.appendingPathComponent($0.path) } ?? package, to = item.map { copy.appendingPathComponent($0.path) } ?? copy
                 try DurableFile.sync(to)
-                guard copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA | COPYFILE_NOFOLLOW)) == 0 else { throw failed("copy the attributes of", from.path) }
+                guard copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA | COPYFILE_NOFOLLOW)) == 0 else { throw Failure.system(.copyAttributes, from.path) }
             }
             try DurableFile.sync(copy.deletingLastPathComponent())
             try hooks.after(.copied)
@@ -681,14 +816,14 @@ public enum VMMove {
             for (path, hash) in hashes.sorted(by: { $0.key < $1.key }) {
                 let read = try readFile(copy.appendingPathComponent(path), cancellation: cancellation, done: { report(.checking, $0) })
                 guard read == hash else {
-                    throw VitrineError.io("\(path) isn't on the disk as it was written; the disk may be faulty. The VM stays where it was")
+                    throw Failure.faultyDisk(path: path)
                 }
             }
             func list(_ items: [Item]) -> [String] {
                 items.filter { $0.path != markerName }.map { "\($0.path) \($0.kind) \($0.kind == .file ? $0.size : 0) \($0.link ?? "")" }.sorted()
             }
             guard try list(self.items(of: copy)) == list(items) else {
-                throw VitrineError.io("the copy of the VM isn't complete; the VM stays where it was")
+                throw Failure.incomplete
             }
             progress(.init(stage: .checking, fraction: 1))
             return lock
@@ -703,7 +838,7 @@ public enum VMMove {
     /// Copies what is in the file, not its empty parts, and returns the hash of that.
     private static func copyFile(_ from: URL, to: URL, cancellation: BackupCancellation, done: (UInt64) -> Void) throws -> SHA256.Digest {
         let output = open(to.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard output >= 0 else { throw VitrineError.io("cannot create \(to.path): \(String(cString: strerror(errno)))") }
+        guard output >= 0 else { throw Failure.system(.create, to.path) }
         defer { close(output) }
         // Past the cache, so that what is read back comes from the disk.
         _ = fcntl(output, F_NOCACHE, 1)
@@ -725,8 +860,7 @@ public enum VMMove {
                     let n = pwrite(output, part.baseAddress! + written, part.count - written, offset + off_t(start + written))
                     if n < 0, errno == EINTR { continue }
                     guard n > 0 else {
-                        if errno == ENOSPC { throw VitrineError.io("the disk is full; the VM stays where it was") }
-                        throw VitrineError.io("cannot write \(to.path): \(String(cString: strerror(errno)))")
+                        throw Failure.system(.write, to.path)
                     }
                     written += n
                 }
@@ -734,7 +868,7 @@ public enum VMMove {
                 end = offset + off_t(start + part.count)
             }
         }
-        guard ftruncate(output, size) == 0 else { throw VitrineError.io("cannot write \(to.path): \(String(cString: strerror(errno)))") }
+        guard ftruncate(output, size) == 0 else { throw Failure.system(.write, to.path) }
         punchGap(upTo: size)
         return hash
     }
@@ -748,7 +882,7 @@ public enum VMMove {
     /// zeros, so it doesn't depend on which parts are holes.
     private static func readFile(_ url: URL, cancellation: BackupCancellation, size: inout off_t, done: (UInt64) -> Void,
                                  piece: (UnsafeRawBufferPointer, off_t) throws -> Void) throws -> SHA256.Digest {
-        func failed() -> VitrineError { .io("cannot read \(url.path): \(String(cString: strerror(errno)))") }
+        func failed() -> Failure { .system(.read, url.path) }
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw failed() }
         defer { close(fd) }
@@ -776,7 +910,7 @@ public enum VMMove {
                 let n = pread(fd, buffer.baseAddress! + count, wanted - count, offset + off_t(count))
                 if n < 0, errno == EINTR { continue }
                 guard n > 0 else {
-                    if n == 0 { throw VitrineError.io("\(url.path) changed while it was read") }
+                    if n == 0 { throw Failure.fileChanged(path: url.path) }
                     throw failed()
                 }
                 count += n
