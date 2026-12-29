@@ -444,11 +444,11 @@ final class VMMoveTests: XCTestCase {
 
     /// The VM was forgotten and its original deleted: a copy that the move left is never removed unasked, and without one nothing is left to say.
     func testAForgottenVMWhoseOriginalIsDeleted() throws {
-        for step in [VMMove.Hooks.Step.switched, .unmarked, .copied] {
+        for step in [VMMove.Hooks.Step.switched, .unmarked, .copied, .ready] {
             XCTAssertThrowsError(try move(try makeVM(), to: far, hooks(crashAfter: step)))
             let entry = library.appendingPathComponent("dev.vitrinevm"), copy = far.appendingPathComponent("dev.vitrinevm")
             try fm.removeItemForcibly(at: entry)
-            if step != .copied {
+            if step == .switched || step == .unmarked {
                 guard case .onlyOriginal(_, let original)? = VMMove.finishInterrupted(in: library, hooks: hooks()).first else { return XCTFail("\(step)") }
                 try fm.removeItemForcibly(at: URL(fileURLWithPath: original))
             }

@@ -663,15 +663,20 @@ public enum VMMove {
                 return .remains(name: note.name, volume: to.volumeName, twice: isTwice(to), note: work.path)
             }
             let staging = target.deletingLastPathComponent().appendingPathComponent(prefix + id.uuidString, isDirectory: true)
-            if !isDone, marker(target) == id.uuidString {
-                // Out of the way first: half a VM must not have its name. The hidden folder is there, as it had it before.
-                _ = mkdir(staging.path, 0o700)
-                guard rename(target.path, staging.appendingPathComponent(package).path) == 0 else {
-                    throw Failure.system(.remove, target.path)
+            if isForgotten, note.from == nil {
+                // Nothing with anything in it goes: even if no copy was seen above, the disk may only have failed to say so.
+                guard rmdir(staging.path) == 0 || errno == ENOENT else { return .left(name: note.name, path: staging.path) }
+            } else {
+                if !isDone, marker(target) == id.uuidString {
+                    // Out of the way first: half a VM must not have its name. The hidden folder is there, as it had it before.
+                    _ = mkdir(staging.path, 0o700)
+                    guard rename(target.path, staging.appendingPathComponent(package).path) == 0 else {
+                        throw Failure.system(.remove, target.path)
+                    }
                 }
+                if !isDone { try hooks.after(.undoing) }
+                try fm.removeItemForcibly(at: staging)
             }
-            if !isDone { try hooks.after(.undoing) }
-            try fm.removeItemForcibly(at: staging)
         }
         // Beside the library's entry: a pointer, or the copy of a move back that didn't happen. Never the original.
         if VMLocation.isPointer(aside) || (note.to == nil && !isDone) {
