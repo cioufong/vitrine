@@ -15,6 +15,8 @@ public extension VMConfig {
         }
         /// The machine takes 2 GB at most; more than 1 GB isn't promised for Mac OS 9.
         public var memoryLimits: ClosedRange<UInt64> { self == .os9 ? 128...1024 : 256...2048 }
+        /// The menu with Shut Down and Restart in it.
+        public var shutDownMenu: String { self == .os9 ? "Special" : "Apple" }
         public var defaultMemoryMiB: UInt64 { self == .os9 ? 512 : 1024 }
         public var defaultDiskBytes: UInt64 { (self == .os9 ? 10 : 40) << 30 }
     }
@@ -24,6 +26,15 @@ public extension VMConfig {
 
     /// Whether a Vitrine agent exists for this guest.
     var supportsAgent: Bool { guestOS != .oldMac }
+
+    /// Whether Vitrine can have the guest shut down. Old Macs ignore the request: only their own menu does it.
+    var canRequestShutdown: Bool { guestOS != .oldMac }
+
+    /// What to do instead, for the command line and AI agents.
+    var shutDownInGuest: String {
+        "an old Mac can't be asked to shut down. Choose Shut Down in its \((oldMacSystem ?? .osx).shutDownMenu) menu; the VM then stops by itself. "
+            + "Forcing it off is like pulling the power cord and can damage its disk"
+    }
 
     /// The settings of a new old Mac: nothing on that needs an agent or a device these systems have no driver for.
     static func oldMac(name: String, system: OldMacSystem) -> VMConfig {
@@ -91,28 +102,49 @@ public extension VMConfig {
 
 /// Disc images for old Macs.
 public enum OldMacDisc {
-    /// Throws, with what to do about it, when QEMU can't use the image as it is.
+    /// Why an image can't be used. The app has its own words for each.
+    public struct Refusal: Error, LocalizedError, Equatable {
+        public enum Reason: Sendable { case missing, unreadable, empty, dmg, rawCopy, notAMacDisc }
+        public let reason: Reason
+        public let url: URL
+        public init(reason: Reason, url: URL) { self.reason = reason; self.url = url }
+
+        /// What makes a .dmg usable.
+        public var conversion: String {
+            "hdiutil convert \(OldMacDisc.quoted(url.path)) -format UDTO -o \(OldMacDisc.quoted(url.deletingPathExtension().path))"
+        }
+
+        public var errorDescription: String? {
+            let name = url.lastPathComponent
+            return switch reason {
+            case .missing: "File not found: \(url.path)"
+            case .unreadable: "can't read \(url.path)"
+            case .empty: "\(name) is empty"
+            case .dmg: "\(name) is a .dmg image; convert it first: \(conversion)"
+            case .rawCopy: "\(name) is a raw copy of a CD (2352-byte sectors, as in .bin/.cue); make an .iso or .cdr of it first"
+            case .notAMacDisc: "\(name) doesn't look like the image of a Mac disc"
+            }
+        }
+    }
+
+    /// Throws a `Refusal` when QEMU can't use the image as it is.
     public static func check(_ url: URL) throws {
-        let name = url.lastPathComponent
+        func refuse(_ reason: Refusal.Reason) -> Refusal { Refusal(reason: reason, url: url) }
         var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else { throw VitrineError.fileNotFound(url.path) }
-        guard !isFolder.boolValue, let h = try? FileHandle(forReadingFrom: url) else { throw VitrineError.io("can't read \(url.path)") }
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else { throw refuse(.missing) }
+        guard !isFolder.boolValue, let h = try? FileHandle(forReadingFrom: url) else { throw refuse(.unreadable) }
         defer { try? h.close() }
-        if DiskImage.isUDIF(url) {
-            throw VitrineError.unsupported("\(name) is a .dmg image; convert it first: hdiutil convert \(quoted(url.path)) -format UDTO -o \(quoted(url.deletingPathExtension().path))")
-        }
+        if DiskImage.isUDIF(url) { throw refuse(.dmg) }
         let start = (try? h.read(upToCount: 12)) ?? Data()
-        guard start.count == 12 else { throw VitrineError.unsupported("\(name) is empty") }
+        guard start.count == 12 else { throw refuse(.empty) }
         // Every sector of a raw CD copy begins with this pattern, and takes 2352 bytes.
-        if start == Data([0] + [UInt8](repeating: 0xFF, count: 10) + [0]) {
-            throw VitrineError.unsupported("\(name) is a raw copy of a CD (2352-byte sectors, as in .bin/.cue); make an .iso or .cdr of it first")
-        }
+        if start == Data([0] + [UInt8](repeating: 0xFF, count: 10) + [0]) { throw refuse(.rawCopy) }
     }
 
     /// `check`, and that there is a Mac or ISO 9660 disc on it: what a new VM is installed from.
     public static func checkInstaller(_ url: URL) throws {
         try check(url)
-        guard let h = try? FileHandle(forReadingFrom: url) else { throw VitrineError.io("can't read \(url.path)") }
+        guard let h = try? FileHandle(forReadingFrom: url) else { throw Refusal(reason: .unreadable, url: url) }
         defer { try? h.close() }
         func bytes(_ offset: UInt64, _ count: Int) -> Data {
             guard (try? h.seek(toOffset: offset)) != nil else { return Data() }
@@ -121,9 +153,9 @@ public enum OldMacDisc {
         let volume = bytes(1024, 2)
         guard bytes(0, 2) == Data("ER".utf8) || volume == Data("BD".utf8) || volume == Data("H+".utf8)
                 || bytes(32769, 5) == Data("CD001".utf8) else {
-            throw VitrineError.unsupported("\(url.lastPathComponent) doesn't look like the image of a Mac disc")
+            throw Refusal(reason: .notAMacDisc, url: url)
         }
     }
 
-    private static func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    fileprivate static func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 }

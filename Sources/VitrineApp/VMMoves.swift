@@ -63,6 +63,7 @@ enum VMMoveText {
         case let earlier as VMMove.NotOver:
             return ([String(localized: "An earlier move of “\(earlier.name)” isn't over yet.", bundle: bundle)] + earlier.problems.map { message(for: $0, bundle: bundle) })
                 .joined(separator: "\n")
+        case let refusal as OldMacDisc.Refusal: return OldMacText.message(for: refusal, bundle: bundle)
         case is BackupError: return BackupText.message(for: error, bundle: bundle)
         default: return error.localizedDescription
         }

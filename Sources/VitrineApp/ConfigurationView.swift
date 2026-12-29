@@ -134,7 +134,10 @@ private struct OptionsPane: View {
                 Toggle(UIName.startWithVitrine.text(), isOn: binding(\.features.startWithVitrine))
                 Picker("When window is closed", selection: binding(\.features.closeAction)) {
                     Text("Suspend").tag(VMConfig.CloseAction.suspend)
-                    Text("Shut down").tag(VMConfig.CloseAction.shutDown)
+                    // Vitrine can't shut an old Mac down.
+                    if controller.config.canRequestShutdown || controller.config.features.closeAction == .shutDown {
+                        Text("Shut down").tag(VMConfig.CloseAction.shutDown)
+                    }
                     Text("Keep running in background").tag(VMConfig.CloseAction.keepRunning)
                     Text("Ask what to do").tag(VMConfig.CloseAction.ask)
                 }
@@ -155,17 +158,19 @@ private struct OptionsPane: View {
                 Text("Nothing is shared: no clipboard, shared folders, dropped files, USB devices, camera, microphone, Bluetooth or seamless mode, whatever is set for them. Can be changed while the VM is shut down. The network is set apart: under Network, choose Offline or Only allowed sites.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Sharing") {
-                Toggle(UIName.shareClipboard.text(), isOn: binding(\.features.clipboard))
-                SharedFoldersEditor(controller: controller)
-            }
-            .disabled(controller.config.features.isolated)
-            Section("Applications") {
-                Toggle("Allow seamless mode (show guest windows on the Mac desktop)", isOn: binding(\.features.coherence))
-                    .disabled(controller.config.features.isolated)
-                LabeledContent("Vitrine Agent", value: controller.agentConnection.localizedDescription)
-                Button("Install Vitrine Agent") { model.installAgent(bundle) }
-                    .disabled(controller.state != .running || controller.config.account == nil)
+            if controller.config.supportsAgent {
+                Section("Sharing") {
+                    Toggle(UIName.shareClipboard.text(), isOn: binding(\.features.clipboard))
+                    SharedFoldersEditor(controller: controller)
+                }
+                .disabled(controller.config.features.isolated)
+                Section("Applications") {
+                    Toggle("Allow seamless mode (show guest windows on the Mac desktop)", isOn: binding(\.features.coherence))
+                        .disabled(controller.config.features.isolated)
+                    LabeledContent("Vitrine Agent", value: controller.agentConnection.localizedDescription)
+                    Button("Install Vitrine Agent") { model.installAgent(bundle) }
+                        .disabled(controller.state != .running || controller.config.account == nil)
+                }
             }
             if [.linux, .windows].contains(controller.config.guestOS) { // Macs set their clock themselves
                 Section("Date & Time") {
@@ -294,6 +299,10 @@ enum HardwareItem: String, CaseIterable, Identifiable {
         case .disk: return "internaldrive"
         }
     }
+    /// Old Macs have no sound yet, and no camera.
+    static func items(for config: VMConfig) -> [HardwareItem] {
+        config.guestOS == .oldMac ? allCases.filter { $0 != .sound } : allCases
+    }
     /// Settings of these items apply to the running VM too.
     var isLive: Bool { self == .usb }
 }
@@ -314,7 +323,7 @@ private struct HardwarePane: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            List(HardwareItem.allCases, selection: $item) { i in
+            List(HardwareItem.items(for: controller.config), selection: $item) { i in
                 Label(i.title(), systemImage: i.icon).tag(i)
             }
             .listStyle(.sidebar)
@@ -322,7 +331,8 @@ private struct HardwarePane: View {
             Divider()
             Form {
                 detail.disabled(locked && !item.isLive)
-                // Not under the lock above: installing the driver needs the VM running.
+                if item == .disk, controller.config.guestOS == .oldMac { discDriveSection }
+                // Not under the lock above: a disc can be changed while the VM runs, and installing the driver needs the VM running.
                 if item == .graphics { windows3DDriverSection }
             }.formStyle(.grouped)
         }
@@ -362,28 +372,35 @@ private struct HardwarePane: View {
                     }
                 }
             }
-            Section("Processors") {
-                ValueSlider("CPUs", selection: binding(\.cpuCount), values: Array(1...host.processorCount)) { "\($0)" }
-                Text("Your Mac has \(host.processorCount) cores.").font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Memory") {
-                ValueSlider("Memory", selection: binding(\.memoryMiB),
-                            values: (2...max(2, Int(host.physicalMemory >> 30))).map { UInt64($0) << 10 }) { mib in
-                    // `vitrinectl set --memory` can configure sizes between whole GiB (3584M).
-                    mib % 1024 == 0 ? String(localized: "\(Int(mib >> 10)) GB")
-                        : String(localized: "\((Double(mib) / 1024).formatted(.number.precision(.fractionLength(1)))) GB")
+            if let system = controller.config.oldMacSystem {
+                Section("Processors") { LabeledContent("CPUs") { Text("One PowerPC G4 (emulated)") } }
+                Section("Memory") {
+                    ValueSlider("Memory", selection: binding(\.memoryMiB), values: system.memoryChoices, format: OldMacText.memory)
                 }
-                Text("Your Mac has \(host.physicalMemory >> 30) GB.").font(.caption).foregroundStyle(.secondary)
-                if controller.config.memoryMiB << 20 > host.physicalMemory / 4 * 3 {
-                    Text("Leaving less than a quarter of the Mac's memory to macOS can make both slow.")
-                        .font(.caption).foregroundStyle(.orange)
+            } else {
+                Section("Processors") {
+                    ValueSlider("CPUs", selection: binding(\.cpuCount), values: Array(1...host.processorCount)) { "\($0)" }
+                    Text("Your Mac has \(host.processorCount) cores.").font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Memory") {
+                    ValueSlider("Memory", selection: binding(\.memoryMiB),
+                                values: (2...max(2, Int(host.physicalMemory >> 30))).map { UInt64($0) << 10 }) { mib in
+                        // `vitrinectl set --memory` can configure sizes between whole GiB (3584M).
+                        mib % 1024 == 0 ? String(localized: "\(Int(mib >> 10)) GB")
+                            : String(localized: "\((Double(mib) / 1024).formatted(.number.precision(.fractionLength(1)))) GB")
+                    }
+                    Text("Your Mac has \(host.physicalMemory >> 30) GB.").font(.caption).foregroundStyle(.secondary)
+                    if controller.config.memoryMiB << 20 > host.physicalMemory / 4 * 3 {
+                        Text("Leaving less than a quarter of the Mac's memory to macOS can make both slow.")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                 }
             }
         case .graphics:
             Section("Display") {
                 Picker("Resolution", selection: Binding(get: { "\(controller.config.display.widthPixels)x\(controller.config.display.heightPixels)" },
                                                        set: { setResolution($0) })) {
-                    if let s = NSScreen.main {
+                    if !isOldMac, let s = NSScreen.main {
                         let px = CoherenceDisplay.pixels(for: s)
                         Text("Best for this display (\(px.width)×\(px.height))").tag("\(px.width)x\(px.height)")
                     }
@@ -391,7 +408,12 @@ private struct HardwarePane: View {
                         Text($0.replacingOccurrences(of: "x", with: "×")).tag($0)
                     }
                 }
-                Toggle("Resize guest display with window", isOn: binding(\.display.autoResize))
+                if isOldMac {
+                    Text("The size the virtual machine starts with. It can also be changed in the guest (Monitors in Mac OS 9, Displays in Mac OS X).")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Toggle("Resize guest display with window", isOn: binding(\.display.autoResize))
+                }
                 if controller.config.guestOS == .windows && controller.config.effectiveBackend == .qemu {
                     Toggle(UIName.basicDisplay.text(), isOn: Binding(
                         get: { controller.config.display.basicFramebuffer },
@@ -411,11 +433,13 @@ private struct HardwarePane: View {
                         Text("Sharp pixels").tag(true)
                     }
                 }
-                LabeledContent("Acceleration", value: controller.config.guestOS == .macOS
-                               ? "Paravirtualized Metal (Apple GPU)"
-                               : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
+                if !isOldMac {
+                    LabeledContent("Acceleration", value: controller.config.guestOS == .macOS
+                                   ? "Paravirtualized Metal (Apple GPU)"
+                                   : controller.config.display.acceleration3D ? "virtio-gpu 3D (virgl)" : "virtio-gpu 2D")
+                }
             }
-            acceleration3DSection
+            if !isOldMac { acceleration3DSection }
         case .input:
             Section("Pointing") {
                 if controller.config.guestOS == .macOS {
@@ -428,8 +452,10 @@ private struct HardwarePane: View {
             }
             Section("Keyboard") {
                 Toggle("Swap ⌘ Command and ⌥ Option", isOn: binding(\.features.swapCommandOption))
-                Text("Puts the guest's Alt key under your thumb, where Windows and Linux expect it. Use Actions ▸ Send Key for combinations the Mac keeps for itself, such as Ctrl+Alt+Delete.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if !isOldMac {
+                    Text("Puts the guest's Alt key under your thumb, where Windows and Linux expect it. Use Actions ▸ Send Key for combinations the Mac keeps for itself, such as Ctrl+Alt+Delete.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         case .sound:
             Section("Sound") {
@@ -458,17 +484,22 @@ private struct HardwarePane: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
         case .usb:
-            Section("New USB devices") {
-                Picker("When a USB device is connected", selection: binding(\.features.usbConnect)) {
-                    Text("Ask what to do").tag(VMConfig.USBConnectPolicy.ask)
-                    Text("Connect to this VM").tag(VMConfig.USBConnectPolicy.connect)
-                    Text("Keep it on the Mac").tag(VMConfig.USBConnectPolicy.keepOnMac)
-                }
-                .disabled(controller.config.features.isolated)
-                Text(controller.config.features.isolated
-                     ? "This VM is isolated: it gets no USB devices."
-                     : "Applies while this VM is running and its window is in front. Devices can always be connected or disconnected from Devices → USB.")
+            if isOldMac {
+                Text("Old Macs can't use the Mac's USB devices. Disk images can be connected from the Devices menu, and discs changed under Hard Disk.")
                     .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Section("New USB devices") {
+                    Picker("When a USB device is connected", selection: binding(\.features.usbConnect)) {
+                        Text("Ask what to do").tag(VMConfig.USBConnectPolicy.ask)
+                        Text("Connect to this VM").tag(VMConfig.USBConnectPolicy.connect)
+                        Text("Keep it on the Mac").tag(VMConfig.USBConnectPolicy.keepOnMac)
+                    }
+                    .disabled(controller.config.features.isolated)
+                    Text(controller.config.features.isolated
+                         ? "This VM is isolated: it gets no USB devices."
+                         : "Applies while this VM is running and its window is in front. Devices can always be connected or disconnected from Devices → USB.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Connected now") {
                 if controller.usbAttachments.isEmpty {
@@ -482,10 +513,12 @@ private struct HardwarePane: View {
                     }
                 }
             }
-            Section("Bluetooth") {
-                LabeledContent("Bluetooth") { Text("Shared through the Mac") }
-                Text("Virtualization.framework and QEMU on Apple silicon have no Bluetooth controller to give a VM. Bluetooth keyboards, mice, trackpads and headphones paired with the Mac work in the VM through the Mac's input and sound.")
-                    .font(.caption).foregroundStyle(.secondary)
+            if !isOldMac {
+                Section("Bluetooth") {
+                    LabeledContent("Bluetooth") { Text("Shared through the Mac") }
+                    Text("Virtualization.framework and QEMU on Apple silicon have no Bluetooth controller to give a VM. Bluetooth keyboards, mice, trackpads and headphones paired with the Mac work in the VM through the Mac's input and sound.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         case .network:
             NetworkAdapterSection(controller: controller)
@@ -493,15 +526,11 @@ private struct HardwarePane: View {
                 PortForwardsEditor(controller: controller)
             }
         case .disk:
-            if let media = controller.config.installMedia {
+            if !isOldMac, let media = controller.config.installMedia {
                 Section("Installer (USB)") {
                     LabeledContent("Image", value: URL(fileURLWithPath: media).lastPathComponent)
                     Button("Eject Installer") {
-                        guard controller.config.guestOS == .oldMac else {
-                            do { try controller.updateConfig { $0.installMedia = nil } } catch { model.report(error) }
-                            return
-                        }
-                        Task { do { try await controller.changeDisc(to: nil) } catch { model.report(error) } } // out of the drive too
+                        do { try controller.updateConfig { $0.installMedia = nil } } catch { model.report(error) }
                     }
                     Text("Eject after installing so the VM boots from its own disk.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -523,10 +552,24 @@ private struct HardwarePane: View {
                     let url = bundle.resolve(d.path)
                     LabeledContent("Format", value: DiskImage.format(of: url) == .asif ? "Apple Sparse Image (ASIF)" : "Raw (sparse)")
                     LabeledContent("Size on disk", value: formatBytes(DiskImage.allocatedSize(of: url)))
-                    LabeledContent("Interface", value: d.interface.rawValue.uppercased())
+                    LabeledContent("Interface", value: isOldMac ? "IDE" : d.interface.rawValue.uppercased())
                 }
             }
         }
+    }
+
+    private var isOldMac: Bool { controller.config.guestOS == .oldMac }
+
+    @ViewBuilder private var discDriveSection: some View {
+        let disc = controller.config.installMedia
+        Section("Disc Drive") {
+            LabeledContent("Disc", value: disc.map { URL(fileURLWithPath: $0).lastPathComponent } ?? String(localized: "Empty"))
+            if let disc, !FileManager.default.fileExists(atPath: bundle.resolve(disc).path) {
+                Text("The image isn't there any more, so the drive is empty.").font(.caption).foregroundStyle(.orange)
+            }
+            HStack { DiscMenuItems(bundle: bundle, controller: controller) }
+        }
+        .disabled(runsElsewhere)
     }
 
     /// The presets, plus the VM's own size when it is none of them (an imported VM or a resized
@@ -534,6 +577,10 @@ private struct HardwarePane: View {
     var resolutionChoices: [String] {
         let current = "\(controller.config.display.widthPixels)x\(controller.config.display.heightPixels)"
         let best = NSScreen.main.map { s -> String in let px = CoherenceDisplay.pixels(for: s); return "\(px.width)x\(px.height)" }
+        if isOldMac {
+            let sizes = ["800x600", "1024x768", "1152x870", "1280x1024", "1600x1200", "1920x1080"]
+            return sizes.contains(current) ? sizes : [current] + sizes
+        }
         var list: [String] = ["1920x1080", "2560x1440", "2560x1600", "2880x1800", "3024x1964", "3456x2234", "3840x2160", "5120x2880"]
             .filter { $0 != best }
         if current != best, !list.contains(current) { list.insert(current, at: 0) }

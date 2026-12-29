@@ -37,7 +37,8 @@ VMs
   run <name> [--gui] [--recovery] [--console] [--from-disc]
                                          Run a VM (headless unless --gui); --console streams the Linux serial console,
                                          --from-disc starts an old Mac from the disc in its drive once
-  stop <name> [--force]                  Shut down a VM started by another vitrinectl/Vitrine process
+  stop <name> [--force]                  Shut down a VM started by another vitrinectl/Vitrine process (an old Mac
+                                         only shuts down from its own menu; --force pulls the plug)
   suspend <name>                         Save memory state to disk and stop
   display <name> WxH                     Change a QEMU guest's resolution (virtio-gpu guests)
   discard-state <name>                   Drop saved memory; the next start boots from disk
@@ -370,7 +371,8 @@ func stopVM(_ b: VMBundle, suspend: Bool, force: Bool) throws -> String {
     }
     let r = try VMControl.send(.init(op: op), to: b, timeout: 10)
     // The owner refuses a suspend up front when it can tell it would fail (e.g. a writable USB drive).
-    if r.refused == true { throw VitrineError.invalidConfig("can't suspend \(b.name): \(r.error ?? "refused")") }
+    // Or a shutdown that the guest can't be asked for (an old Mac).
+    if r.refused == true { throw VitrineError.unsupported("can't \(suspend ? "suspend" : "shut down") \(b.name): \(r.error ?? "refused")") }
     // Owners answer lifecycle requests with ok or a refusal; anything else is a build from before them.
     guard r.ok else {
         let verb = suspend ? "suspend" : "stop"

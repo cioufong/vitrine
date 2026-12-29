@@ -45,6 +45,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | 一键安装 macOS | macOS 27 自动配置＋自动安装代理 |
 | 一键安装 Linux 桌面 | 基于云镜像＋cloud-init 的 Debian 13、Ubuntu 26.04 LTS 和 Fedora 45（Xfce）|
 | Windows 11 on Arm／x64 | QEMU＋HVF／实验性 TCG 模拟 |
+| 旧款 Mac（PowerPC） | 用你自己的光盘安装 Mac OS 9 和 Mac OS X 10.4、10.5，以 QEMU 模拟：实验性，尚未用这些系统测试过（只测试过 Darwin 8，即 10.4 的开源核心）。没有声音、共享剪贴板和文件夹，也没有无缝模式 |
 | 快照 | 对虚拟机包内磁盘进行 APFS 克隆，可选保存内存状态；参见下文“快照安全” |
 | 备份 | 把已关机的虚拟机导出为单个压缩的 `.vitrinebackup` 文件，可设置密码；可在这台或另一台 Mac 上恢复为新的虚拟机。参见[备份与恢复](#备份与恢复) |
 | 其他文件夹或磁盘 | 已关机的虚拟机可以放在任何文件夹或外置 APFS 磁盘上，也能移回来。参见[把虚拟机放在别处](#把虚拟机放在别处) |
@@ -125,6 +126,7 @@ ad-hoc 构建不需要 Apple 账户。VZ 自带的桥接网络、VZ USB 直通�
 - **Debian 13**、**Ubuntu 26.04 LTS** 或 **Fedora 45 (Xfce)**——现成的桌面，自动完成配置。
 - **Linux**——任意 arm64 安装 ISO（Ubuntu、Fedora、Debian……）。
 - **Windows 11**——选择一个 Microsoft ISO；可选 Arm64（推荐——x64 应用通过 Prism 运行）或 x64（完全模拟，实验性）。
+- **旧款 Mac（PowerPC）**——实验性：选择你自己的 Mac OS 9 或 Mac OS X 10.4、10.5 光盘的映像（.iso、.cdr 或 .toast）。请使用单独销售的版本：随 Mac 附带的光盘通常只能安装在该机型上。Vitrine 无法请求这类系统关机，请在它自己的菜单中选择“关机”。这些系统不再获得安全更新。
 
 现成的 Linux 桌面会在首次启动时下载软件包，因此需要网络。在我们的测试中，Fedora 约需 3 分钟、Ubuntu 约 7 分钟、Debian 约 13 分钟。Ubuntu 或 Fedora 若中途被打断，请在虚拟机中运行 `sudo vitrine-install-desktop`。这两者不含网页浏览器。Fedora 每个版本约支持 13 个月，要安装下一版需先更新 Vitrine。不提供 GNOME：它在 Ubuntu 和 Fedora 中只能在 Wayland 上运行，而 Vitrine 的 Linux 代理需要 X11 才能提供无缝模式、剪贴板和显示大小调整。
 
@@ -138,6 +140,7 @@ vitrinectl create dev --user me --password '…'            # macOS 虚拟机
 vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # 或 ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任意 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 无人值守安装 Windows 11
+vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac，用你自己的光盘（实验性）
 vitrinectl set win --eject                                # 安装完成后：卸下安装介质和种子介质
 vitrinectl agent probe win --editor Notepad               # 端到端代理检查（QEMU 客户机）
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C 关机
@@ -269,7 +272,7 @@ cloud-init YAML 测试需要 Python 3 和 PyYAML（CI 固定为 6.0.3）。GUI �
 - 分发：Developer ID 签名与公证，之后可在应用内安装更新。
 - Linux 客户机：Wayland 会话下的无缝模式（目前需要 X11）；剪贴板支持 RTF 和 HTML（macOS 客户机已支持）。
 - 备份：增量备份、定时备份，以及导出快照（目前已可导出整台虚拟机）。
-- 旧版 Mac 系统，并让其中的应用各自显示为窗口：先做 PowerPC（Mac OS 9 和 PowerPC 版 Mac OS X），使用 QEMU 和用户自己的安装介质。会先确认能否顺畅运行（[#39](https://github.com/cioufong/vitrine/issues/39)）。
+- 旧款 Mac（[#39](https://github.com/cioufong/vitrine/issues/39)）：用真正的 Mac OS 9 和 Mac OS X 光盘测试、声音，以及让其中的应用各自显示为窗口。
 - 导出为其他格式，与导入功能相对应。
 - 所有客户机类型都支持模板，不只 Windows：安装一次，创建多台。
 - 登录时自动启动虚拟机，以及定时启动和停止。

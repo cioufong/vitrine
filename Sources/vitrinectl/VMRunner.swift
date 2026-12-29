@@ -4,8 +4,8 @@ import VitrineCore
 import VitrineVZ
 import VitrineQEMU
 
-/// Foreground VM process for `vitrinectl run`. SIGINT/SIGTERM → graceful shutdown; `vitrinectl
-/// stop|suspend` arrive over the control socket.
+/// Foreground VM process for `vitrinectl run`. SIGINT/SIGTERM → graceful shutdown (an old Mac is
+/// suspended); `vitrinectl stop|suspend` arrive over the control socket.
 @MainActor
 enum VMRunner {
     static var controller: VirtualMachineController?
@@ -26,7 +26,8 @@ enum VMRunner {
                         try await c.start(recovery: recovery, fromDisc: fromDisc)
                         // Forced off while starting: `watch` reports it and exits.
                         guard c.state == .running else { return watch(c) }
-                        print("\(bundle.name) is running (pid \(getpid())). Ctrl-C to shut down, `vitrinectl suspend \(bundle.name)` to suspend.")
+                        print("\(bundle.name) is running (pid \(getpid())). "
+                              + (c.needsShutDownInGuest ? "Ctrl-C suspends it; to shut it down, use its own menu." : "Ctrl-C to shut down, `vitrinectl suspend \(bundle.name)` to suspend."))
                         if gui { showWindow(c) }
                         c.displayViewProvider = { window?.contentView as? GuestDisplayView }
                         if console { tailConsole(bundle) }
@@ -49,7 +50,7 @@ enum VMRunner {
         for sig in [SIGINT, SIGTERM] {
             signal(sig, SIG_IGN)
             let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            src.setEventHandler { MainActor.assumeIsolated { perform(.stop, on: c) } }
+            src.setEventHandler { MainActor.assumeIsolated { perform(c.needsShutDownInGuest ? .suspend : .stop, on: c) } }
             src.resume()
             signalSources.append(src)
         }
@@ -124,7 +125,9 @@ enum VMRunner {
             v.automaticallyReconfiguresDisplay = c.config.display.autoResize
             view = v
         } else if let display = c.qemu?.display {
-            view = QEMUDisplayView(display: display)
+            let v = QEMUDisplayView(display: display)
+            v.setUp(for: c.config)
+            view = v
         } else {
             return
         }

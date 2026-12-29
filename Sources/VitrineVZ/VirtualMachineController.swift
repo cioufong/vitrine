@@ -442,8 +442,19 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     /// For tests: how a VM is turned off.
     var powerOff: @MainActor (VZVirtualMachine) async throws -> Void = { try await $0.stop() }
 
-    /// Asks the guest to shut down; force-stops after `timeout`.
+    /// Everything this run changes is discarded when it ends, so turning it off loses nothing.
+    public var runIsDiscarded: Bool { config.features.disposable && DisposableSession(bundle: bundle).isPending }
+
+    /// Only the user can shut this guest down, from its own menu.
+    public var needsShutDownInGuest: Bool { !config.canRequestShutdown && !runIsDiscarded }
+
+    /// Asks the guest to shut down; force-stops after `timeout`. A guest that can't be asked is left running,
+    /// unless this run is discarded anyway: it would always end up forced off.
     public func stop(timeout: TimeInterval = 30) async {
+        guard config.canRequestShutdown else {
+            if runIsDiscarded { await forceStop() } else { log.write("not turned off: \(config.shutDownInGuest)") }
+            return
+        }
         // Only the run this request was for: another may have started (on either backend) meanwhile.
         if let b = await requestShutdownAndWait(timeout: timeout), backend === b { await forceStop() }
     }
@@ -454,6 +465,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         // Left in .error by a suspend that couldn't be undone: a shutdown request can't be relied
         // on, and the VM isn't off. Only forcing it off ends it.
         if state == .error, backend != nil { return false }
+        guard config.canRequestShutdown else { return backend == nil }
         guard let b = await requestShutdownAndWait(timeout: timeout), backend === b else { return true }
         if b.hasStopped { await forceStop(); return true } // stopped, its stop not delivered yet: tidy up
         if state == .stopping { state = .running }
@@ -1541,6 +1553,9 @@ extension VirtualMachineController {
 
 extension VirtualMachineController: QuitTarget {
     public var name: String { bundle.name }
-    public var shutsDownOnQuit: Bool { suspendBlocker != nil || suspendUnsupportedReason != nil || config.features.disposable }
-    public var isDisposable: Bool { config.features.disposable }
+    public var shutsDownOnQuit: Bool {
+        guard config.canRequestShutdown else { return runIsDiscarded }
+        return suspendBlocker != nil || suspendUnsupportedReason != nil || config.features.disposable
+    }
+    public var isDisposable: Bool { runIsDiscarded }
 }

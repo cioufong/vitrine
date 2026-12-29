@@ -77,6 +77,9 @@ public enum AgentInstaller {
 
     public static func target(for bundle: VMBundle) throws -> Target {
         let config = try bundle.loadConfig()
+        guard config.supportsAgent else {
+            throw VitrineError.unsupported("commands and file copies need the Vitrine agent, and there is none for old Macs")
+        }
         guard let owner = bundle.lockOwner(), owner.role != .operation else {
             throw VitrineError.backend("VM is not running")
         }

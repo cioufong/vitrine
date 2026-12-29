@@ -23,7 +23,7 @@ struct VMStatusBar: View {
             stateItem
             desktopItem
             // The agent is in already, but answers only once there is a desktop.
-            if desktop.shown != .installing || agentConnected { agentItem }
+            if config.supportsAgent, desktop.shown != .installing || agentConnected { agentItem }
             if let ip = guestIP, !controller.networkCableDisconnected {
                 Button { copy(ip) } label: { Label(ip, systemImage: "network") }
                     .help("IP address — click to copy")
@@ -163,7 +163,7 @@ struct VMStatusBar: View {
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)
                     .help("Isolated: nothing is shared with this Mac")
                     .accessibilityLabel(Text("Isolated: nothing is shared with this Mac"))
-            } else {
+            } else if config.supportsAgent {
                 StatusToggle(label: "Clipboard sharing", isOn: config.features.clipboard, on: "doc.on.clipboard.fill", off: "doc.on.clipboard",
                              help: config.features.clipboard ? "Clipboard shared — click to stop sharing" : "Clipboard not shared — click to share") {
                     do { try controller.setClipboardSharing(!config.features.clipboard) } catch { model.report(error) }

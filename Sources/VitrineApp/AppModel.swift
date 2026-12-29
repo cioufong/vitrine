@@ -359,6 +359,13 @@ final class AppModel: ObservableObject {
             alert.informativeText = reasons + "\n\n" + String(localized: "Shut it down before quitting (like choosing Shut Down inside the VM), or keep Vitrine open and try again.")
             alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
             alert.addButton(withTitle: String(localized: "Shut Down and Quit"))
+        case .onlyForceLeft(let failures):
+            let names = ListFormatter.localizedString(byJoining: failures.map(\.name))
+            alert.messageText = String(localized: "Couldn't suspend \(names)")
+            alert.informativeText = failures.map { "\($0.name): \($0.reason)" }.joined(separator: "\n") + "\n\n"
+                + String(localized: "Vitrine can't shut an old Mac down. Keep Vitrine open and choose Shut Down in the menu inside the virtual machine. Forcing it off is like pulling the power cord: what isn't saved is lost, and its disk can be damaged.")
+            alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
+            alert.addButton(withTitle: String(localized: "Force Off and Quit"))
         case .didNotShutDown(let names):
             alert.messageText = String(localized: "\(ListFormatter.localizedString(byJoining: names)) didn't shut down")
             alert.informativeText = String(localized: "Forcing it off is like pulling the power cord: anything not yet saved inside the VM is lost.")
@@ -429,6 +436,7 @@ final class AppModel: ObservableObject {
 
     func restart(_ bundle: VMBundle) {
         guard let c = controllers[bundle.url.path] else { return }
+        if c.needsShutDownInGuest { return explainShutDownInGuest(bundle, restart: true) }
         exitCoherence(bundle)
         Task {
             await c.stop()
@@ -487,15 +495,16 @@ final class AppModel: ObservableObject {
 
     // MARK: Lifecycle actions
 
-    func start(_ bundle: VMBundle, recovery: Bool = false) {
+    func start(_ bundle: VMBundle, recovery: Bool = false, fromDisc: Bool = false) {
         guard let c = controller(for: bundle) else { return }
         Task {
-            do { try await c.start(recovery: recovery) } catch { report(error, "Could not start \(bundle.name)") }
+            do { try await c.start(recovery: recovery, fromDisc: fromDisc) } catch { report(error, "Could not start \(bundle.name)") }
         }
     }
 
     func stop(_ bundle: VMBundle, force: Bool = false) {
         guard let c = controllers[bundle.url.path] else { return }
+        if !force, c.needsShutDownInGuest { return explainShutDownInGuest(bundle) }
         captureThumbnail(bundle)
         Task { if force { await c.forceStop() } else { await c.stop() } }
     }
@@ -509,7 +518,8 @@ final class AppModel: ObservableObject {
                 let generation = c.qemu
                 let migrationBlocker = await generation?.migrationBlocker()
                 guard c.qemu === generation, c.state == .running || c.state == .paused else { return }
-                if c.suspendBlocker != nil || c.suspendUnsupportedReason != nil || migrationBlocker != nil {
+                if let reason = c.suspendUnsupportedReason ?? c.suspendBlocker ?? migrationBlocker {
+                    if c.needsShutDownInGuest { return explainShutDownInGuest(bundle, problem: reason) }
                     await c.stop()
                     return
                 }

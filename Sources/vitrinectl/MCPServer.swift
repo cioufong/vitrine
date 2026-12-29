@@ -399,10 +399,13 @@ enum MCPServer {
             guard b.runningPID() != nil else {
                 throw VitrineError.backend("\(b.name) didn't start; see \(runnerLog(b).path)")
             }
+            guard (try? b.loadConfig())?.supportsAgent != false else {
+                return [text("\(b.name) is starting. Use screenshot to watch it boot. It is an old Mac: screenshot, click, type_text and press_keys work, exec and file copies don't.")]
+            }
             return [text("\(b.name) is starting. Use screenshot to watch it boot; exec works once the guest agent is connected (Linux: soon after the start; others: once a user is logged in) or the guest's SSH server is up.")]
         },
         Tool(name: "stop_vm", title: "Shut down VM",
-             description: "Shuts a running VM down (an ACPI power button press; force=true pulls the plug, losing unsaved guest data).",
+             description: "Shuts a running VM down (an ACPI power button press; force=true pulls the plug, losing unsaved guest data). Old Macs (os oldMac) can't be asked: choose Shut Down in their own menu with click, or use suspend_vm.",
              properties: ["name": vmName, "force": ["type": "boolean", "description": "Power off immediately instead of asking the guest"]],
              required: ["name"], destructive: true) { a in
             [text(try stopVM(try a.vm(), suspend: false, force: a.bool("force")))]

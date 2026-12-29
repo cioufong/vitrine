@@ -74,6 +74,8 @@ extension VirtualMachineController {
             } catch {
                 return .failure(error)
             }
+        case .stop where needsShutDownInGuest:
+            return VMControl.Response(ok: false, error: config.shutDownInGuest, refused: true)
         case .stop, .forceStop:
             performLifecycleRequest(request.op)
             return VMControl.Response(ok: true)

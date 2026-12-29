@@ -9,6 +9,8 @@ public protocol QuitTarget: AnyObject {
     var shutsDownOnQuit: Bool { get }
     /// Nothing is kept from this run, so forcing it off loses nothing.
     var isDisposable: Bool { get }
+    /// The guest can't be asked to shut down (an old Mac): when it can't be suspended, only forcing it off is left.
+    var needsShutDownInGuest: Bool { get }
     func suspend() async throws
     /// Asks the guest to shut down; true once it has stopped. Never forces it off.
     func shutDown(timeout: TimeInterval) async -> Bool
@@ -26,6 +28,8 @@ public enum QuitQuestion: Equatable, Sendable {
     }
     /// These VMs couldn't be suspended: shut them down?
     case suspendFailed([Failure])
+    /// These VMs couldn't be suspended, nor can they be asked to shut down: force them off?
+    case onlyForceLeft([Failure])
     /// These VMs didn't shut down in time: force them off (like pulling the power cord)?
     case didNotShutDown([String])
 }
@@ -60,7 +64,13 @@ public enum QuitSequence {
             }
         }
         failures = ordered(failures, by: targets)
+        let onlyForceLeft = failures.filter { $0.0.needsShutDownInGuest }
+        failures.removeAll { $0.0.needsShutDownInGuest }
 
+        // Before the others are shut down: the answer may be to keep Vitrine open.
+        if !onlyForceLeft.isEmpty {
+            guard await ask(.onlyForceLeft(onlyForceLeft.map { .init(name: $0.0.name, reason: $0.1) })) else { return false }
+        }
         if !failures.isEmpty {
             guard await ask(.suspendFailed(failures.map { .init(name: $0.0.name, reason: $0.1) })) else { return false }
             await withTaskGroup(of: (QuitTarget, Bool).self) { group in
@@ -76,6 +86,10 @@ public enum QuitSequence {
         if !mustAsk.isEmpty, await !ask(.didNotShutDown(mustAsk.map(\.name))) { return false }
         for t in hanging {
             t.note("did not shut down in time while Vitrine quit; forced off")
+            await t.forceStop()
+        }
+        for (t, _) in onlyForceLeft {
+            t.note("could not be suspended while Vitrine quit; forced off")
             await t.forceStop()
         }
         return true
