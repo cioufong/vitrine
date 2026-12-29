@@ -175,7 +175,7 @@ struct VMStatusBar: View {
             if controller.guestTakesBluetooth || controller.bluetoothSharing != .off {
                 BluetoothSwitch(controller: controller)
             }
-            if controller.qemu == nil, config.guestOS != .windows {
+            if controller.qemu == nil, config.effectiveBackend == .vz {
                 StatusToggle(label: "Resize display with window", isOn: config.display.autoResize,
                              on: "arrow.up.left.and.arrow.down.right", off: "arrow.up.left.and.arrow.down.right",
                              help: config.display.autoResize ? "Display follows the window size — click to keep it fixed"

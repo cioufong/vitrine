@@ -28,9 +28,23 @@ public struct QEMUEnvironment: Sendable, Equatable {
     }
 
     public func system(_ arch: VMConfig.Architecture) -> URL {
-        binDirectory.appendingPathComponent(arch == .aarch64 ? "qemu-system-aarch64" : "qemu-system-x86_64")
+        switch arch {
+        case .aarch64: binDirectory.appendingPathComponent("qemu-system-aarch64")
+        case .x86_64: binDirectory.appendingPathComponent("qemu-system-x86_64")
+        case .ppc: binDirectory.appendingPathComponent("qemu-system-ppc")
+        }
     }
 
+    /// `detect` looks for what most VMs need; the PowerPC emulator is only checked for a VM that runs on it.
+    func requireSystem(_ arch: VMConfig.Architecture) throws -> URL {
+        let url = system(arch)
+        if arch == .ppc, !FileManager.default.isExecutableFile(atPath: url.path) {
+            throw VitrineError.unsupported("this QEMU has no PowerPC emulator (\(url.path)); run `brew upgrade qemu`")
+        }
+        return url
+    }
+
+    /// UEFI firmware; old Macs have none (QEMU brings their OpenBIOS itself).
     public func firmwareCode(_ arch: VMConfig.Architecture) -> URL {
         shareDirectory.appendingPathComponent(arch == .aarch64 ? "edk2-aarch64-code.fd" : "edk2-x86_64-secure-code.fd")
     }
@@ -52,7 +66,7 @@ public struct QEMUEnvironment: Sendable, Equatable {
     /// banks are 64 MiB, and the x86_64 store must fill the 4 MiB flash its code leaves. Other tools
     /// ship firmware builds with other layouts (UTM's aarch64 store is 640 KiB).
     public static func variableStoreFits(size: UInt64, _ arch: VMConfig.Architecture) -> Bool {
-        size == (arch == .aarch64 ? 64 << 20 : UInt64(EFIVariableStore.x86Size))
+        arch != .ppc && size == (arch == .aarch64 ? 64 << 20 : UInt64(EFIVariableStore.x86Size))
     }
 
     /// swtpm (TPM 2.0 emulator) for Windows 11, if installed.

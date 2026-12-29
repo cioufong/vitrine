@@ -12,7 +12,7 @@ enum VMRunner {
     static var window: NSWindow?
     static var signalSources: [DispatchSourceSignal] = []
 
-    nonisolated static func run(bundle: VMBundle, gui: Bool, recovery: Bool, console: Bool = false) -> Never {
+    nonisolated static func run(bundle: VMBundle, gui: Bool, recovery: Bool, console: Bool = false, fromDisc: Bool = false) -> Never {
         MainActor.assumeIsolated {
             let app = NSApplication.shared
             app.setActivationPolicy(gui ? .regular : .prohibited)
@@ -23,7 +23,7 @@ enum VMRunner {
                 installSignalHandlers(c)
                 Task { @MainActor in
                     do {
-                        try await c.start(recovery: recovery)
+                        try await c.start(recovery: recovery, fromDisc: fromDisc)
                         // Forced off while starting: `watch` reports it and exits.
                         guard c.state == .running else { return watch(c) }
                         print("\(bundle.name) is running (pid \(getpid())). Ctrl-C to shut down, `vitrinectl suspend \(bundle.name)` to suspend.")
@@ -86,7 +86,7 @@ enum VMRunner {
             var lastAgent = ""
             while true {
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                if c.agentStatus != lastAgent {
+                if c.config.supportsAgent, c.agentStatus != lastAgent {
                     lastAgent = c.agentStatus
                     let caps = c.agent?.guestHello?.capabilities.sorted().joined(separator: " ") ?? ""
                     print("agent: \(lastAgent)" + (caps.isEmpty ? "" : " [\(caps)]"))

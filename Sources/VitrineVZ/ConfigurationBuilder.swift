@@ -73,6 +73,8 @@ public enum ConfigurationBuilder {
             vz.serialPorts = [try serialConsole(bundle: bundle)]
         case .windows:
             throw VitrineError.unsupported("Windows guests run on the QEMU backend")
+        case .oldMac:
+            throw VitrineError.unsupported("old Mac guests run on the QEMU backend")
         }
 
         vz.storageDevices = try config.disks.map { try storageDevice(for: $0, guestOS: config.guestOS, bundle: bundle) }

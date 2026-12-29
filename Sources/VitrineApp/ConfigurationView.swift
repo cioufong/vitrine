@@ -167,7 +167,7 @@ private struct OptionsPane: View {
                 Button("Install Vitrine Agent") { model.installAgent(bundle) }
                     .disabled(controller.state != .running || controller.config.account == nil)
             }
-            if controller.config.guestOS != .macOS { // macOS guests set their clock themselves (network time)
+            if [.linux, .windows].contains(controller.config.guestOS) { // Macs set their clock themselves
                 Section("Date & Time") {
                     Toggle("Sync guest clock and time zone with this Mac", isOn: binding(\.features.timeSync))
                     Picker("Time zone", selection: binding(\.features.timeZone)) {
@@ -233,11 +233,12 @@ struct SharedFoldersEditor: View {
     }
 
     /// QEMU Linux guests get one virtio-9p export per folder (QEMUArguments).
-    var usesNineP: Bool { controller.config.effectiveBackend == .qemu && controller.config.guestOS != .windows }
+    var usesNineP: Bool { controller.config.effectiveBackend == .qemu && controller.config.guestOS == .linux }
 
     var guestLocation: String {
         switch (controller.config.guestOS, controller.config.effectiveBackend) {
         case (.macOS, _): String(localized: "Guest path: /Volumes/My Shared Files")
+        case (.oldMac, _): "" // no shared folders
         case (.windows, _): String(localized: "Guest: network drives from Z: down")
         case (_, .vz): String(localized: "Guest path: /mnt/vitrine/<folder>")
         case (_, .qemu): String(localized: "Guest: virtio-9p, one mount tag per folder")
@@ -442,7 +443,7 @@ private struct HardwarePane: View {
             }
             Section("Camera") {
                 LabeledContent("Camera") {
-                    Text(controller.config.guestOS == .windows ? "Not available" : "Shared from the VM window")
+                    Text([.windows, .oldMac].contains(controller.config.guestOS) ? "Not available" : "Shared from the VM window")
                 }
                 Group {
                     switch controller.config.guestOS {
@@ -450,7 +451,7 @@ private struct HardwarePane: View {
                         Text("Linux guests with the Vitrine agent get the Mac's camera as a webcam (a v4l2loopback device) while you turn it on with the camera switch in the VM window's status bar. Vitrine installs the guest's half the first time. The camera is never shared at startup.")
                     case .macOS:
                         Text("macOS guests get the Mac's camera as “Vitrine Camera” while the camera switch in the VM window's status bar is on. The camera extension inside the Vitrine agent must be signed by an Apple Developer team before macOS activates it (docs/signing.md).")
-                    case .windows:
+                    case .windows, .oldMac:
                         Text("Virtualization.framework and QEMU have no virtual camera to give this guest. An external USB webcam can be connected under USB & Bluetooth where USB passthrough is available.")
                     }
                 }
@@ -819,6 +820,7 @@ extension VirtualMachineController.DiskGrowBlocker {
     var localizedMessage: String {
         switch self {
         case .macOSGuest: String(localized: "macOS keeps its Recovery partition behind the system container, so the container can't take extra space. Create the VM with a larger disk instead.")
+        case .oldMacGuest: String(localized: "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk, or add a second disk.")
         case .running: String(localized: "Shut the VM down first.")
         case .inUse(let pid): String(localized: "The VM is in use by another process (pid \(pid)).")
         case .suspended: String(localized: "The VM is suspended: start it and shut it down (a saved state expects the current disk size).")

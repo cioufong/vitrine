@@ -12,6 +12,7 @@ public enum AgentInstaller {
         switch os {
         case .macOS: return agentBundle()
         case .linux: return linuxAgentPackage()
+        case .oldMac: return nil // there is none
         case .windows: return nil // installed by the unattended setup; updated with installWindows
         }
     }
@@ -146,6 +147,7 @@ public enum AgentInstaller {
     @discardableResult
     public static func install(into bundle: VMBundle) async throws -> String {
         let config = try? bundle.loadConfig()
+        if config?.supportsAgent == false { throw VitrineError.unsupported("there is no Vitrine agent for old Macs") }
         if config?.guestOS == .linux { return try await installLinux(into: bundle) }
         if config?.guestOS == .windows { return try await installWindows(into: bundle, arch: config?.effectiveArchitecture ?? .aarch64) }
         guard let app = agentBundle() else {

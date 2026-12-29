@@ -136,6 +136,13 @@ extension VirtualMachineController {
             return VMControl.Response(ok: true)
         case .exec, .pushFile, .pullFile, .job:
             return await handleRemote(request)
+        case .disc:
+            do {
+                try await changeDisc(to: request.paths?.first.map { URL(fileURLWithPath: $0) })
+                return VMControl.Response(ok: true)
+            } catch {
+                return .failure(error)
+            }
         case .usbList:
             return VMControl.Response(ok: true, usb: usbAttachments)
         case .usbAttach:

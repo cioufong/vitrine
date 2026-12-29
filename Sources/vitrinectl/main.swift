@@ -23,6 +23,10 @@ VMs
                                          Linux on the QEMU backend (x86_64 = full emulation)
   create-windows <name> --iso PATH [--arch x64] [--user NAME --password PW|--password-stdin] [--locale zh-TW] [--cpus N] [--memory 8G] [--disk 80G]
                                          Windows 11 on QEMU (Arm64 via HVF; x64 emulated)
+  create-oldmac <name> --iso PATH --system os9|osx [--memory 512M] [--disk 10G]
+                                         An emulated PowerPC Mac for Mac OS 9 or Mac OS X 10.4 and 10.5, installed
+                                         from your own disc (.iso, .cdr or .toast; experimental)
+  disc <name> --insert PATH | --eject    Change the disc in an old Mac's drive, also while it runs
   screenshot <name> <out.png>            Save the display of a running VM (full resolution PNG)
   read-screen <name> [--find TEXT]       Print the text on the display of a running VM and where it is ("x,y  text",
                                          as click takes them; the first use can take one to two minutes)
@@ -30,8 +34,9 @@ VMs
                       [--full-name "Full Name"] [--desktop no]
                                          One-click Linux from an official cloud image + cloud-init. The first
                                          boot installs an Xfce desktop over the network
-  run <name> [--gui] [--recovery] [--console]
-                                         Run a VM (headless unless --gui); --console streams the Linux serial console
+  run <name> [--gui] [--recovery] [--console] [--from-disc]
+                                         Run a VM (headless unless --gui); --console streams the Linux serial console,
+                                         --from-disc starts an old Mac from the disc in its drive once
   stop <name> [--force]                  Shut down a VM started by another vitrinectl/Vitrine process
   suspend <name>                         Save memory state to disk and stop
   display <name> WxH                     Change a QEMU guest's resolution (virtio-gpu guests)
@@ -160,7 +165,7 @@ struct Args {
     /// The last word when it is an option that lacks its value.
     var withoutValue: String?
 
-    static let flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh"]
+    static let flagNames: Set<String> = ["gui", "recovery", "force", "ro", "rosetta", "console", "all", "eject", "password-stdin", "dry-run", "ssh", "from-disc"]
 
     /// An option without a value ends the process, unless `keepsTrailing`: then the caller has to look at `withoutValue`.
     init(_ argv: ArraySlice<String>, flagNames: Set<String> = Args.flagNames, keepsTrailing: Bool = false) {
@@ -342,6 +347,19 @@ func liveReloadShares(_ b: VMBundle) -> String {
     return " (applies on next start)"
 }
 
+/// Changes the disc in an old Mac's drive, through the process that runs the VM if one does.
+func changeDisc(of b: VMBundle, to disc: URL?) throws -> String {
+    try b.loadConfig().requireDiscDrive()
+    if let disc { try OldMacDisc.check(disc) }
+    if b.runningPID() != nil {
+        let r = try VMControl.send(.init(op: .disc, paths: disc.map { [$0.path] }), to: b, timeout: 20)
+        guard r.ok else { die(r.error ?? "the disc couldn't be changed") }
+    } else {
+        try b.changeDisc(to: disc)
+    }
+    return disc.map { "inserted \($0.lastPathComponent) into \(b.name)" } ?? "ejected the disc from \(b.name)"
+}
+
 /// Asks whichever process runs `b` to shut it down (or suspend it) and waits up to 90 s.
 func stopVM(_ b: VMBundle, suspend: Bool, force: Bool) throws -> String {
     guard let owner = b.lockOwner() else { throw VitrineError.invalidConfig("\(b.name) is not running") }
@@ -423,7 +441,7 @@ do {
             print(b.name.padding(toLength: 24, withPad: " ", startingAt: 0)
                   + status(of: b).padding(toLength: 11, withPad: " ", startingAt: 0)
                   + "\(c.cpuCount)".padding(toLength: 5, withPad: " ", startingAt: 0)
-                  + "\(c.memoryMiB / 1024) GiB".padding(toLength: 9, withPad: " ", startingAt: 0)
+                  + (c.memoryMiB < 1024 ? "\(c.memoryMiB) MiB" : "\(c.memoryMiB / 1024) GiB").padding(toLength: 9, withPad: " ", startingAt: 0)
                   + formatBytes(disk))
         }
         for vm in unavailable { print(vm.name.padding(toLength: 24, withPad: " ", startingAt: 0) + "unavailable: \(vm.error.localizedDescription)") }
@@ -440,6 +458,10 @@ do {
                                         "proxy-user", "proxy-dns", "password", "ip", "time-zone", "secure-boot", "gdb"],
                               flags: ["eject", "password-stdin"])
         let b = try VMLibrary.find(args.arg(0, "name"))
+        if args.flags == ["eject"], args.options.isEmpty, try b.loadConfig().guestOS == .oldMac {
+            print(try changeDisc(of: b, to: nil))
+            break
+        }
         let growTo: UInt64? = args.options["disk"].map {
             guard let bytes = UInt64(sizeString: $0) else { die("bad --disk, want e.g. 128G") }
             return bytes
@@ -490,7 +512,7 @@ do {
             }
             try gateway.apply(to: &c)
             if let v = args.options["time-zone"] {
-                guard c.guestOS != .macOS else { throw VitrineError.invalidConfig("--time-zone is for Linux and Windows guests; macOS guests set theirs themselves") }
+                guard c.guestOS == .linux || c.guestOS == .windows else { throw VitrineError.invalidConfig("--time-zone is for Linux and Windows guests; Macs set theirs themselves") }
                 c.features.timeZone = v.lowercased() == "mac" ? nil : v
                 if c.features.timeZone != nil { c.features.timeSync = true }
             }
@@ -815,6 +837,7 @@ do {
             if c.shares.isEmpty { print("no shared folders") }
             for s in c.shares { print("\(s.name)\t\(s.hostPath)\(s.readOnly ? "\t(read-only)" : "")") }
             switch c.guestOS {
+            case .oldMac: break
             case .macOS: print("Guest path: /Volumes/My Shared Files/<name>")
             case .linux where c.effectiveBackend == .qemu:
                 for s in c.shares { print("mount -t 9p -o trans=virtio,version=9p2000.L \(s.mountTag) /mnt/\(s.mountTag)") }
@@ -1021,6 +1044,27 @@ do {
         let b = try LinuxCreator.create(o)
         print("created \(b.url.path)\nStart it with: vitrinectl run \(b.name) --gui   (or --console for a headless serial console)")
 
+    case "create-oldmac":
+        try args.requireKnown(options: ["iso", "system", "memory", "disk"], flags: [])
+        guard let iso = args.options["iso"] else { die("create-oldmac needs --iso PATH, the image of your Mac OS disc") }
+        guard let system = args.options["system"].flatMap({ VMConfig.OldMacSystem(rawValue: $0.lowercased()) }) else {
+            die("create-oldmac needs --system os9 (Mac OS 9) or --system osx (Mac OS X 10.4 or 10.5)")
+        }
+        var o = OldMacCreator.Options(name: args.arg(0, "name"), system: system,
+                                      disc: URL(fileURLWithPath: (iso as NSString).expandingTildeInPath).standardizedFileURL)
+        if let v = args.options["memory"] { o.memoryMiB = parseMiB(v) }
+        if let v = args.options["disk"] { o.diskBytes = need(UInt64(sizeString: v), "bad --disk") }
+        let b = try OldMacCreator.create(o)
+        print("created \(b.url.path)\nStart it with: vitrinectl run \(b.name) --gui   (it starts from the disc until something is installed)")
+
+    case "disc":
+        try args.requireKnown(options: ["insert"], flags: ["eject"])
+        let b = try VMLibrary.find(args.arg(0, "name"))
+        guard (args.options["insert"] != nil) != args.flags.contains("eject") else { die("usage: vitrinectl disc <name> --insert PATH | --eject") }
+        print(try changeDisc(of: b, to: args.options["insert"].map {
+            URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL
+        }))
+
     case "create-windows":
         guard let iso = args.options["iso"] else { die("create-windows needs --iso PATH (\(WindowsCreator.downloadPageArm))") }
         var o = WindowsCreator.Options(name: args.arg(0, "name"),
@@ -1217,7 +1261,7 @@ do {
     case "run":
         let b = try VMLibrary.find(args.arg(0, "name"))
         VMRunner.run(bundle: b, gui: args.flags.contains("gui"), recovery: args.flags.contains("recovery"),
-                     console: args.flags.contains("console"))
+                     console: args.flags.contains("console"), fromDisc: args.flags.contains("from-disc"))
 
     default:
         die("unknown command \(command)\n\n\(usage)")

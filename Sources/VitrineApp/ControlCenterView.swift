@@ -345,7 +345,7 @@ struct VMActionsMenu: View {
 }
 
 extension VMConfig {
-    var osVersionLabel: String { installedOS ?? guestOS.rawValue.capitalized }
+    var osVersionLabel: String { installedOS ?? VMImportSession.osLabel(guestOS) }
 }
 
 extension VirtualMachineController.RunState {

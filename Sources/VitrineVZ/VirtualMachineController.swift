@@ -152,7 +152,8 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     }
 
     /// Returns without an error when `forceStop` ended it before the VM ran.
-    public func start(recovery: Bool = false) async throws {
+    /// `fromDisc`: an old Mac starts from the disc in its drive once.
+    public func start(recovery: Bool = false, fromDisc: Bool = false) async throws {
         guard state == .stopped || state == .suspended || state == .error, starting == nil else { return }
         try bundle.acquireRunLock()
         lastError = nil
@@ -169,7 +170,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         starting = attempt
         state = .starting
         do {
-            if usesQEMU { try await launchQEMU(attempt) } else { try await launchVirtualization(attempt, recovery: recovery) }
+            if usesQEMU { try await launchQEMU(attempt, fromDisc: fromDisc) } else { try await launchVirtualization(attempt, recovery: recovery) }
             try attempt.check()
         } catch {
             let forcedOff = attempt.forcedOff
@@ -203,9 +204,11 @@ public final class VirtualMachineController: NSObject, ObservableObject {
         attempt.end?()
     }
 
-    private func launchQEMU(_ attempt: StartAttempt) async throws {
+    private func launchQEMU(_ attempt: StartAttempt, fromDisc: Bool) async throws {
         try config.validate(bundle: bundle)
+        try checkDisc(fromDisc: fromDisc)
         let machine = try QEMUMachine(bundle: bundle, config: config)
+        machine.startsFromDisc = fromDisc
         machine.onExit = { [weak self, weak machine] exit in
             guard let self, let machine, self.qemu === machine else { return }
             self.whenStarted { [weak self] in
@@ -985,7 +988,7 @@ public final class VirtualMachineController: NSObject, ObservableObject {
     private func startAgentConnector() {
         agentRetryTask?.cancel()
         // Leaves the agent's single connection free for diagnostics (vitrinectl agent probe).
-        if ProcessInfo.processInfo.environment["VITRINE_NO_AGENT"] == "1" { return }
+        if ProcessInfo.processInfo.environment["VITRINE_NO_AGENT"] == "1" || !config.supportsAgent { return }
         agentRetryTask = Task { [weak self] in
             var delay: UInt64 = 1_000_000_000
             while !Task.isCancelled {

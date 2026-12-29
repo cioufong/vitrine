@@ -17727,6 +17727,50 @@
           }
         }
       }
+    },
+    "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk, or add a second disk.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当時の Mac OS は、増えた領域にパーティションを広げられません。より大きなディスクで VM を作り直すか、2 台目のディスクを追加してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当时的 Mac OS 无法把分区扩展到新增的空间。请用更大的磁盘新建虚拟机，或添加第二块磁盘。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當時的 Mac OS 無法把分割區擴大到新增的空間。請用更大的磁碟建立新的虛擬機器，或加入第二顆磁碟。"
+          }
+        }
+      }
+    },
+    "Old Macs have no 3D acceleration.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧型 Mac には 3D アクセラレーションがありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧款 Mac 没有 3D 加速。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "舊型 Mac 沒有 3D 加速。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -351,6 +351,7 @@ extension VMBackup {
             config.backend = original.backend
             config.architecture = original.architecture
             config.virtualizationHardware = original.virtualizationHardware
+            config.oldMacSystem = original.oldMacSystem
             if original.cpuCount > hooks.hostCPUs {
                 config.cpuCount = hooks.hostCPUs
                 notes.append(.cpusReduced(from: original.cpuCount, to: hooks.hostCPUs))

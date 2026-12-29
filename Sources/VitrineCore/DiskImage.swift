@@ -126,6 +126,14 @@ public enum DiskImage {
         return !(sector[510] == 0x55 && sector[511] == 0xAA)
     }
 
+    /// True when a disk or disc has an Apple partition map: the driver descriptor in block 0, the map from block 1.
+    public static func hasApplePartitionMap(_ url: URL) -> Bool {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? h.close() }
+        guard let start = try? h.read(upToCount: 514), start.count == 514 else { return false }
+        return start.prefix(2) == Data("ER".utf8) && start.suffix(2) == Data("PM".utf8)
+    }
+
     /// True for a UDIF disk image (`hdiutil` .dmg), which ends in a 512-byte "koly" trailer.
     public static func isUDIF(_ url: URL) -> Bool {
         guard let h = try? FileHandle(forReadingFrom: url) else { return false }
