@@ -150,11 +150,7 @@ public struct VMBundle: Sendable, Hashable {
         // Never makes the package's folder: a disk that was pulled out would get an empty VM where it was.
         try data.write(to: configURL, options: .atomic)
         // For a moved VM the library keeps the network settings, to know them without its disk.
-        for pointer in VMLibrary.pointers(to: url) where pointer.location.vmID == config.id && pointer.location.network != config.network {
-            var location = pointer.location
-            location.network = config.network
-            do { try location.write(to: pointer.url) } catch { appendToLog("could not update \(pointer.url.path): \(error.localizedDescription)") }
-        }
+        VMLibrary.refreshPointers(to: self)
     }
 
     /// Whoever still has the VM where it was must not write there: that is the library's pointer to it now.
@@ -357,6 +353,7 @@ public struct VMBundle: Sendable, Hashable {
             }
         }
         BundleLocks.shared.set(fd, for: key)
+        VMLibrary.refreshPointers(to: self)
     }
 
     /// A line in the VM's log (same format as the controller's).
@@ -379,6 +376,8 @@ public struct VMBundle: Sendable, Hashable {
 
     public func releaseRunLock() {
         guard let fd = BundleLocks.shared.take(lockURL.path) else { return }
+        // A snapshot restore brings other settings.
+        VMLibrary.refreshPointers(to: self)
         ftruncate(fd, 0)
         close(fd) // drops the flock
     }

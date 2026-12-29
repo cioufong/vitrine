@@ -32,7 +32,20 @@ public struct VMLocation: Codable, Equatable, Sendable {
     static func realPath(_ path: String) -> String? {
         guard let found = realpath(path, nil) else { return nil }
         defer { free(found) }
-        return String(cString: found)
+        // The startup disk's data is joined to `/`; one spelling for one file.
+        let path = String(cString: found), data = "/System/Volumes/Data/"
+        return path.hasPrefix(data) ? String(path.dropFirst(data.count - 1)) : path
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        version = try values.decode(Int.self, forKey: .version)
+        vmID = try values.decode(UUID.self, forKey: .vmID)
+        volumeUUID = try values.decode(String.self, forKey: .volumeUUID)
+        volumeName = try values.decode(String.self, forKey: .volumeName)
+        path = try values.decode(String.self, forKey: .path)
+        // A kind of network that this Vitrine doesn't know is no reason not to find the VM.
+        network = (try? values.decode(VMConfig.NetworkConfig.self, forKey: .network)) ?? .init()
     }
 
     // MARK: Volumes
@@ -107,19 +120,25 @@ public struct VMLocation: Codable, Equatable, Sendable {
         case unknownVM(path: String)
     }
 
-    /// Where the package is, or would be: on each connected volume with the UUID.
-    func candidates(among volumes: [Volume]) -> [URL] {
+    /// Where the package is, or would be: on each connected volume with the UUID. The startup disk gets another UUID when
+    /// macOS is installed anew and everything brought over from a backup or another Mac: without a volume with the UUID,
+    /// the VM is also taken from the same place there, when its id says that it is the one.
+    func candidates(among volumes: [Volume]) -> [URL] { places(among: volumes).map(\.url) }
+
+    private func places(among volumes: [Volume]) -> [(volume: Volume, url: URL)] {
         // One volume can be mounted once only, but may be listed twice.
         var seen = Set<String>()
-        return volumes.filter { $0.uuid == volumeUUID && seen.insert($0.root).inserted }.map { $0.url(of: path) }
+        let places = volumes.filter { seen.insert($0.root).inserted }.map { (volume: $0, url: $0.url(of: path)) }
+        let exact = places.filter { $0.volume.uuid == volumeUUID }
+        return exact.isEmpty ? places.filter { $0.volume.root == "/" && VMBundle(url: $0.url).storedID == vmID } : exact
     }
 
     /// The VM, or why it can't be used. Settings that can't be read are let through unless `strict`: a
     /// snapshot restore that was cut short is undone when the VM is locked next, and `loadConfig` says what is wrong.
     func resolve(name: String, strict: Bool, among volumes: [Volume]) -> Result<VMBundle, ProblemError> {
         func problem(_ p: Problem) -> Result<VMBundle, ProblemError> { .failure(.init(name: name, problem: p)) }
-        let places = candidates(among: volumes)
-        guard let url = places.first else { return problem(.notConnected(volume: volumeName)) }
+        let places = places(among: volumes)
+        guard let (volume, url) = places.first else { return problem(.notConnected(volume: volumeName)) }
         guard places.count == 1 else { return problem(.twoVolumes(volume: volumeName)) }
         let bundle = VMBundle(url: url)
         guard !path.split(separator: "/").contains(".."), bundle.url.pathExtension == VMBundle.pathExtension else {
@@ -128,7 +147,8 @@ public struct VMLocation: Codable, Equatable, Sendable {
         // Nothing in between may have become a link: the path is one without any.
         var isFolder: ObjCBool = false
         guard let real = Self.realPath(url.path), real.lowercased() == url.path.lowercased(),
-              FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else {
+              FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue,
+              Volume.containing(real)?.uuid == volume.uuid else { // not of another disk mounted in between
             return problem(.missing(path: url.path))
         }
         guard bundle.name == name else { return problem(.renamed(name: bundle.name)) }
@@ -158,9 +178,9 @@ public struct VMLocation: Codable, Equatable, Sendable {
 
     // MARK: The pointer
 
+    /// The file alone decides: an older Vitrine that still has the VM open where it was may save its settings there.
     static func isPointer(_ folder: URL) -> Bool {
-        let fm = FileManager.default
-        return fm.fileExists(atPath: folder.appendingPathComponent(fileName).path) && !fm.fileExists(atPath: VMBundle(url: folder).configURL.path)
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent(fileName).path)
     }
 
     static func read(from pointer: URL) -> VMLocation? {
@@ -310,7 +330,10 @@ public extension VMLibrary {
     static func networkSettings() -> [(name: String, network: VMConfig.NetworkConfig)] {
         entries().compactMap {
             switch $0 {
-            case .vm(let bundle): return bundle.isInstalling ? nil : (try? bundle.loadConfig()).map { (bundle.name, $0.network) }
+            case .vm(let bundle):
+                if bundle.isInstalling { return nil }
+                if let config = try? bundle.loadConfig() { return (bundle.name, config.network) }
+                return pointers(to: bundle.url).first.map { (bundle.name, $0.location.network) }
             case .unavailable(let vm): return vm.location.map { (vm.name, $0.network) }
             }
         }
@@ -321,9 +344,32 @@ public extension VMLibrary {
         networkSettings().filter { $0.network.mode == .network && $0.network.networkName == name }
     }
 
+    /// Brings the pointers to a VM up to date: with its network settings, and with the volume that it is on now.
+    internal static func refreshPointers(to bundle: VMBundle, library: URL = root) {
+        let pointers = pointers(to: bundle.url, in: library)
+        guard !pointers.isEmpty, let config = try? bundle.loadConfig() else { return }
+        let volumes = VMLocation.Volume.connected()
+        for pointer in pointers where pointer.location.vmID == config.id {
+            var location = pointer.location
+            location.network = config.network
+            // A move that isn't over goes by the volume that is in the pointer.
+            if !volumes.contains(where: { $0.uuid == location.volumeUUID }), !VMMove.isPending(in: library),
+               let now = VMLocation(of: bundle.url, vmID: config.id, network: config.network) { location = now }
+            guard location != pointer.location else { continue }
+            do { try location.write(to: pointer.url) } catch {
+                bundle.appendToLog("could not update \(pointer.url.path): \(error.localizedDescription)")
+            }
+        }
+    }
+
     /// Forgets a VM that can't be used now. Nothing is touched but the pointer.
     static func remove(_ vm: UnavailableVM) throws {
         guard VMLocation.isPointer(vm.pointer) else { throw VitrineError.io("\(vm.pointer.path) is a VM itself; nothing was removed") }
+        let own = [VMLocation.fileName, "config.json", "run.lock", ".DS_Store"]
+        let others = try FileManager.default.contentsOfDirectory(atPath: vm.pointer.path).filter { name in !own.contains(name) && !name.hasPrefix(".\(VMLocation.fileName).") }
+        guard others.isEmpty else {
+            throw VitrineError.io("there are other files in \(vm.pointer.path) (\(others.sorted().joined(separator: ", "))); move them elsewhere first")
+        }
         try removePointer(vm.pointer)
     }
 

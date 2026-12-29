@@ -49,6 +49,11 @@ public enum VMMove {
         var to: VMLocation?
     }
 
+    /// Whether a move is going on, or was cut short.
+    static func isPending(in library: URL) -> Bool {
+        ((try? FileManager.default.contentsOfDirectory(atPath: library.path)) ?? []).contains { $0.hasPrefix(prefix) }
+    }
+
     // MARK: Before
 
     /// What the user should know before a move.
@@ -435,7 +440,7 @@ public enum VMMove {
         return items
     }
 
-    private static func isSameVolume(_ a: URL, _ b: URL) -> Bool {
+    static func isSameVolume(_ a: URL, _ b: URL) -> Bool {
         var first = stat(), second = stat()
         return stat(a.path, &first) == 0 && stat(b.path, &second) == 0 && first.st_dev == second.st_dev
     }

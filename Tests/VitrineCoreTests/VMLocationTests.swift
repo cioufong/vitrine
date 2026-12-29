@@ -58,7 +58,7 @@ final class VMLocationTests: XCTestCase {
     }
 
     func testWithoutItsDiskTheVMIsKnownButNotUsable() throws {
-        let vm = try moved("dev") { $0.volumeUUID = UUID().uuidString; $0.volumeName = "T7" }
+        let vm = try moved("dev") { $0.volumeUUID = UUID().uuidString; $0.volumeName = "T7"; $0.path = "VMs/dev.vitrinevm" }
         let id = try vm.loadConfig().id
         XCTAssertEqual(VMLibrary.list(), [])
         XCTAssertEqual(VMLibrary.unavailable().map(\.error.problem), [.notConnected(volume: "T7")])
@@ -119,6 +119,7 @@ final class VMLocationTests: XCTestCase {
     func testAPathThatLeavesTheVolumeIsRefused() throws {
         try moved("dev") { $0.path += "/../dev.vitrinevm" }
         XCTAssertEqual(VMLibrary.list(), [])
+        XCTAssertEqual(VMLibrary.unavailable().map(\.error.problem.kind), ["unreadable"])
     }
 
     func testAPointerOutsideTheLibraryIsNotFollowed() throws {
@@ -126,6 +127,67 @@ final class VMLocationTests: XCTestCase {
         let foreign = elsewhere.appendingPathComponent("foreign.vitrinevm")
         try fm.moveItem(at: VMLibrary.bundleURL(named: "dev"), to: foreign)
         XCTAssertThrowsError(try VMLibrary.find(foreign.path).loadConfig())
+    }
+
+    /// The startup disk has another UUID after everything was brought over to another Mac.
+    func testTheStartupDiskGotAnotherUUID() throws {
+        let vm = try moved("dev") { $0.volumeUUID = UUID().uuidString }, pointer = VMLibrary.bundleURL(named: "dev")
+        let old = try XCTUnwrap(VMLocation.read(from: pointer))
+        XCTAssertTrue(same(try VMLibrary.findByName("dev"), vm))
+        // Not while a move goes by what the pointer says.
+        let move = library.appendingPathComponent(VMMove.prefix + UUID().uuidString)
+        try fm.createDirectory(at: move, withIntermediateDirectories: false)
+        VMLibrary.refreshPointers(to: vm)
+        XCTAssertEqual(VMLocation.read(from: pointer), old)
+        try fm.removeItem(at: move)
+        // Using it is enough to have it known for good.
+        try vm.withExclusiveLock {}
+        XCTAssertEqual(VMLocation.read(from: pointer), VMLocation(of: vm.url, vmID: old.vmID, network: old.network))
+        // Another VM there isn't it.
+        var wrong = old
+        wrong.vmID = UUID()
+        try wrong.write(to: pointer)
+        XCTAssertEqual(VMLibrary.unavailable().map(\.error.problem.kind), ["notConnected"])
+    }
+
+    func testWhatIsSavedInAPointerDoesNotMakeItAVM() throws {
+        let vm = try moved("dev"), pointer = VMLibrary.bundleURL(named: "dev")
+        try fm.copyItem(at: vm.configURL, to: VMBundle(url: pointer).configURL)
+        XCTAssertTrue(same(try VMLibrary.find("dev"), vm))
+        try fm.removeItem(at: vm.url)
+        // Nothing of the user's goes with a pointer.
+        let own = pointer.appendingPathComponent("notes.txt")
+        try Data("mine".utf8).write(to: own)
+        let gone = try XCTUnwrap(VMLibrary.unavailable().first)
+        XCTAssertThrowsError(try VMLibrary.remove(gone)) { XCTAssertTrue($0.localizedDescription.contains("notes.txt")) }
+        XCTAssertTrue(fm.fileExists(atPath: own.path))
+        try fm.removeItem(at: own)
+        try VMLibrary.remove(gone)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: library.path), [])
+    }
+
+    func testANetworkOfANewerVitrineDoesNotHideTheVM() throws {
+        let vm = try moved("dev"), file = VMLibrary.bundleURL(named: "dev").appendingPathComponent(VMLocation.fileName)
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["network"] = ["mode": "teleport"]
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        XCTAssertTrue(same(try VMLibrary.find("dev"), vm))
+    }
+
+    /// Another VM at the pointer's place is deleted: the one that was there stays known.
+    func testDeletingAnotherVMInItsPlaceKeepsThePointer() throws {
+        let vm = try moved("dev")
+        try fm.removeItem(at: vm.url)
+        try VMBundle.create(at: vm.url, config: VMConfig(name: "dev")).deleteSafely()
+        XCTAssertEqual(VMLibrary.unavailable().map(\.error.problem.kind), ["missing"])
+    }
+
+    func testSettingsOfASnapshotReachThePointer() throws {
+        let vm = try moved("dev"), store = SnapshotStore(bundle: vm)
+        let snapshot = try store.create(name: "before")
+        try vm.updateConfig { $0.network.networkName = "other" }
+        try store.restore(snapshot.id)
+        XCTAssertEqual(VMLocation.read(from: VMLibrary.bundleURL(named: "dev"))?.network.networkName, "lab")
     }
 
     func testSavedNetworkSettingsReachThePointer() throws {
@@ -150,18 +212,18 @@ final class VMLocationTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: vm.url.path))
     }
 
-    func testAnExportClonesNextToTheVM() throws {
+    func testARestoredCopyOfAMovedVMGetsItsOwnID() throws {
         let vm = try moved("dev")
         try Data(repeating: 1, count: 4096).write(to: vm.url.appendingPathComponent("disk.img"))
         try vm.updateConfig { $0.disks = [.init(path: "disk.img")] }
         let file = root.appendingPathComponent("dev.vitrinebackup")
         try VMBackup.export(VMLibrary.find("dev"), to: file, password: nil, vitrineVersion: "test")
         XCTAssertTrue(fm.fileExists(atPath: file.path))
-        XCTAssertEqual(try fm.contentsOfDirectory(atPath: elsewhere.path), ["dev.vitrinevm"])
         // The original is known, also without its disk: the restored one gets an id of its own.
         let pointer = VMLibrary.bundleURL(named: "dev")
         var location = try XCTUnwrap(VMLocation.read(from: pointer))
         location.volumeUUID = UUID().uuidString
+        location.path = "VMs/dev.vitrinevm"
         try location.write(to: pointer)
         let restored = try VMBackup.restore(file, name: "copy", password: nil)
         XCTAssertNotEqual(try restored.bundle.loadConfig().id, location.vmID)
@@ -170,7 +232,7 @@ final class VMLocationTests: XCTestCase {
     /// On a disk of its own: found again under another mount point, unknown without it.
     func testADiskThatIsConnectedAgainElsewhere() throws {
         let image = root.appendingPathComponent("disk.sparseimage"), mount = root.appendingPathComponent("mount")
-        try hdiutil(["create", "-size", "60m", "-fs", "APFS", "-volname", "T7", "-type", "SPARSE", "-quiet", image.path])
+        try hdiutil(["create", "-size", "900m", "-fs", "APFS", "-volname", "T7", "-type", "SPARSE", "-quiet", image.path])
         func attach(_ at: URL) throws { try hdiutil(["attach", image.path, "-nobrowse", "-quiet", "-mountpoint", at.path]) }
         func detach(_ at: URL) throws { try hdiutil(["detach", at.path, "-force", "-quiet"]) }
         try attach(mount)
@@ -185,6 +247,27 @@ final class VMLocationTests: XCTestCase {
         try fm.createDirectory(at: pointer, withIntermediateDirectories: false)
         try location.write(to: pointer)
         XCTAssertTrue(same(try VMLibrary.find("dev"), vm))
+
+        // An export clones next to the VM, on its disk; a clone in the library is a full copy without the holes.
+        let disk = vm.url.appendingPathComponent("disk.img")
+        XCTAssertTrue(fm.createFile(atPath: disk.path, contents: Data(repeating: 7, count: 1 << 20)))
+        let handle = try FileHandle(forWritingTo: disk)
+        try handle.truncate(atOffset: 1 << 30)
+        try handle.close()
+        try vm.updateConfig { $0.disks = [.init(path: "disk.img")] }
+        var seen = Set<String>()
+        try VMBackup.export(vm, to: root.appendingPathComponent("dev.vitrinebackup"), password: nil, vitrineVersion: "test") { _ in
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: mount.appendingPathComponent("VMs").path)) ?? [] { seen.insert(name) }
+        }
+        XCTAssertTrue(seen.contains { $0.hasPrefix(".vitrine-export-") }, "\(seen)")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: mount.appendingPathComponent("VMs").path), ["dev.vitrinevm"])
+        let size = try XCTUnwrap(VMCloner.fullCopySize(of: vm))
+        XCTAssertTrue((1 << 20 ..< 2 << 20).contains(size), "\(size)")
+        let clone = try VMCloner.clone(vm, to: VMLibrary.bundleURL(named: "copy"), newName: "copy")
+        XCTAssertNil(VMCloner.fullCopySize(of: clone))
+        XCTAssertLessThan(DiskImage.allocatedSize(of: clone.url.appendingPathComponent("disk.img")), 2 << 20)
+        XCTAssertTrue(fm.contentsEqual(atPath: disk.path, andPath: clone.url.appendingPathComponent("disk.img").path))
+        try clone.deleteSafely()
 
         try detach(mount)
         mounted = nil
