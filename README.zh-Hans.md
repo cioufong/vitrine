@@ -47,6 +47,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任意 MCP 
 | Windows 11 on Arm／x64 | QEMU＋HVF／实验性 TCG 模拟 |
 | 快照 | 对虚拟机包内磁盘进行 APFS 克隆，可选保存内存状态；参见下文“快照安全” |
 | 备份 | 把已关机的虚拟机导出为单个压缩的 `.vitrinebackup` 文件，可设置密码；可在这台或另一台 Mac 上恢复为新的虚拟机。参见[备份与恢复](#备份与恢复) |
+| 其他文件夹或磁盘 | 已关机的虚拟机可以放在任何文件夹或外置 APFS 磁盘上，也能移回来。参见[把虚拟机放在别处](#把虚拟机放在别处) |
 | 挂起／恢复 | VZ 和 QEMU，包括 Windows on Arm |
 | 退出行为 | 默认挂起正在运行的虚拟机；失败时会报告，而不是悄悄丢弃状态 |
 | 剪贴板 | macOS：文本、RTF、HTML、图像；Linux/Windows：文本和 PNG。通过 Vitrine 代理时，只有虚拟机窗口（或其无缝模式窗口）处于焦点时才把 Mac 剪贴板发给它，客户机也只能在此时或失去焦点后 2 秒内改写 Mac 剪贴板；密码管理器标为隐藏或临时的内容一律不共享。未由 Vitrine 安装代理的 VZ 客户机使用 VZ 的 SPICE 剪贴板，始终共享；Vitrine 装好代理后，下次从磁盘启动（而非从挂起恢复）时才移除 |
@@ -163,6 +164,7 @@ vitrinectl push deb ./notes /home/me/notes                # 复制进去（pull 
 vitrinectl console deb                                    # 串口控制台；Ctrl-] 断开
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 备份已关机的虚拟机；会询问密码
 vitrinectl import ~/Desktop/deb.vitrinebackup --name deb2 # 恢复为新的虚拟机
+vitrinectl move deb --to /Volumes/T7/VMs                  # 放到外置磁盘；--to library 可移回来
 vitrinectl import old.utm                                 # 或 .vmwarevm/.pvm/.vbox/.ova，或 .qcow2/.vmdk/.vhdx/.vdi 磁盘
 open 'vitrine://start?vm=deb'                             # 从脚本启动／显示／挂起／停止
 vitrinectl list
@@ -196,6 +198,16 @@ vitrinectl list
 **请只恢复你信任的人提供的备份。** 恢复的虚拟机会运行备份中的任何内容。如果剪贴板共享原本已打开，则会保持打开：虚拟机窗口位于最前面时，客户机可以读取你在这台 Mac 上拷贝的内容，直到你在“配置”▸“选项”中关闭“共享剪贴板”。3D 加速也会保持打开，让客户机可以接触到这台 Mac 上更多的图形软件，直到你在“配置”▸“硬件”▸“图形”中将其关闭。
 
 哪些已用真实的虚拟机验证、哪些没有，请参阅 [docs/verification.md](docs/verification.md)（英文）。
+
+### 把虚拟机放在别处
+
+已关机的虚拟机可以放在其他文件夹或外置磁盘上：在控制中心的虚拟机菜单中选择 **移动到…**，或运行 `vitrinectl move <虚拟机> --to <文件夹>`。选择 **移回虚拟机库…** 或使用 `--to library` 即可移回来。名称、标识、快照和设置都不变，使用方式也一样；AI 代理可以照常使用，但不能移动虚拟机。
+
+- **磁盘** 必须是 APFS 格式，并直接连接到这台 Mac。网络文件夹、与云端同步的文件夹和其他格式的磁盘都不接受。“磁盘工具”可以把磁盘格式化为 APFS，但会抹掉磁盘上的内容。
+- **原来的虚拟机会移到** 它所在磁盘的废纸篓，而且是在副本写完并完整读回检查之后。移动到另一个磁盘时，清空废纸篓之前它仍会占用空间。移动如果被取消、强制结束或遇到断电，虚拟机会留在原处，或者完成移动；Vitrine 下次运行时会清理干净。
+- **磁盘没有连接时**，虚拟机会变暗并显示磁盘名称。如果在虚拟机运行时拔掉磁盘，Vitrine 会在几秒内将其关闭，尚未存储的内容会丢失：请先关机并推出磁盘。
+- **拿到磁盘的人** 都能读取上面的虚拟机及其账户密码，除非磁盘已加密。移动到未加密的磁盘之前，Vitrine 会先提醒。
+- **磁盘再也找不回来时**：在虚拟机菜单中选择 *从虚拟机库中移除…*，或运行 `vitrinectl forget <虚拟机>`，即可从虚拟机库中移除，不会改动任何磁盘。要找回来，请在访达中把它的 `.vitrinevm` 文件夹移入虚拟机库；要在另一台 Mac 上使用，也是同样的做法。
 
 ### 测试
 

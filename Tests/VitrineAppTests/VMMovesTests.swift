@@ -20,6 +20,7 @@ final class VMMovesTests: XCTestCase {
 
     override func tearDown() async throws {
         if let savedHome { setenv("VITRINE_HOME", savedHome, 1) } else { unsetenv("VITRINE_HOME") }
+        VMMove.Hooks.standard = .init()
         try? fm.removeItem(at: root)
     }
 
@@ -38,6 +39,7 @@ final class VMMovesTests: XCTestCase {
                 try FileManager.default.moveItem(at: url, to: to)
                 return to
             }
+            VMMove.Hooks.standard = hooks // also for whoever clears up when it takes the lock
             return try VMMove.move(bundle, to: folder, library: VMLibrary.root, cancellation: cancellation, hooks: hooks, progress: progress)
         }
     }
@@ -99,7 +101,7 @@ final class VMMovesTests: XCTestCase {
 
     func testTexts() throws {
         let refusals: [VMMove.Refusal] = [
-            .isInLibrary, .notInLibrary, .installing, .suspended, .unfinishedRestore(path: "/a/b"), .unfinishedDisposableRun, .namesItsOwnFile(path: "/a/b"),
+            .isInLibrary, .notInLibrary, .installing, .suspended, .unfinishedRestore(path: "/a/b"), .unfinishedDisposableRun, .namesItsOwnFile(path: "/a/b"), .namesFileBeside(path: "/a/b"),
             .noFolder(path: "/a/b"), .exists(path: "/a/b"), .network, .readOnly, .notAPFS, .noPermission, .unrecognizable, .twoDisks,
             .insideLibrary, .insideVM, .insideTrash, .synced,
         ]
@@ -117,7 +119,7 @@ final class VMMovesTests: XCTestCase {
             return all
         }
         let english = texts(Bundle(for: VMMovesTests.self))
-        XCTAssertEqual(english.count, 19 + 6 + 4 + 1)
+        XCTAssertEqual(english.count, 20 + 6 + 4 + 1)
         XCTAssertEqual(Set(english).count, english.count)
         for language in ["ja", "zh-Hans", "zh-Hant"] {
             let translated = try texts(Catalog.bundle(language))

@@ -299,7 +299,7 @@ final class VMLocationTests: XCTestCase {
             XCTAssertNotNil(policy.protectedRoot(for: path), path)
         }
         XCTAssertNotNil(policy.protectedRoot(forDestination: config))
-        for work in [".vitrine-move-1/disk.img", ".vitrine-delete-1/config.json", ".vitrine-export-1/files/x", ".Trashes/501/DEV.VITRINEVM/x"] {
+        for work in [".vitrine-move-1/disk.img", ".vitrine-new-move-1/move.json", ".vitrine-delete-1/config.json", ".vitrine-export-1/files/x", ".Trashes/501/DEV.VITRINEVM/x"] {
             XCTAssertNotNil(policy.protectedRoot(forDestination: elsewhere.appendingPathComponent(work).path), work)
         }
         XCTAssertNil(policy.protectedRoot(forDestination: elsewhere.appendingPathComponent("notes.txt").path))

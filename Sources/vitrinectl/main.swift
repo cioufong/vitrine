@@ -667,7 +667,7 @@ do {
             die("\(name) can be used; `vitrinectl delete` deletes it")
         }
         try VMLibrary.remove(vm)
-        print("\(vm.name) is no longer in the library; nothing was deleted on its disk")
+        print("\(vm.name) is no longer in the library; nothing was deleted on its disk. To have it back, move its folder into \(VMLibrary.root.path)")
 
     case "convert":
         try args.requireKnown(options: [], flags: [])

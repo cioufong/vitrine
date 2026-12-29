@@ -16737,6 +16737,28 @@
           }
         }
       }
+    },
+    "The settings name the file %@ by its place next to the virtual machine, which a move would break.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定がファイル %@ を仮想マシンからの相対位置で指定しているため、移動すると使えなくなります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置以相对于虚拟机的位置引用了文件 %@，移动后会失效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定以虛擬機器旁邊的相對位置指到檔案 %@，搬移後會失效。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

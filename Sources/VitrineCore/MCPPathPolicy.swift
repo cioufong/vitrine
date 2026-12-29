@@ -120,7 +120,7 @@ public struct MCPPathPolicy: Sendable {
         return "/" + parts[...i].joined(separator: "/")
     }
 
-    static let workPrefixes = [".vitrine-move-", ".vitrine-delete-", ".vitrine-export-", ".vitrine-new-export-"]
+    static let workPrefixes = [".vitrine-move-", ".vitrine-new-move-", ".vitrine-delete-", ".vitrine-export-", ".vitrine-new-export-"]
 
     /// The protected root `path` falls in or contains, or nil when the tools may use it. For a
     /// folder, also every symlink inside it (scp -r copies what they point to), and every VM.

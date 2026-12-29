@@ -38,19 +38,23 @@ final class VMMoveTests: XCTestCase {
         root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("move-\(UUID().uuidString)")
         library = root.appendingPathComponent("library")
         trash = root.appendingPathComponent("trash")
-        for folder in [library!, trash!, near, far] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        for folder in [library!, trash!, near, far, farTrash] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
         savedHome = ProcessInfo.processInfo.environment["VITRINE_HOME"]
         setenv("VITRINE_HOME", library.path, 1)
+        // Whoever takes a VM's lock clears up too, and must not use the user's Trash.
+        VMMove.Hooks.standard = hooks()
     }
 
     override func tearDownWithError() throws {
+        VMMove.Hooks.standard = .init()
         if let savedHome { setenv("VITRINE_HOME", savedHome, 1) } else { unsetenv("VITRINE_HOME") }
-        for folder in [root!, far] { try? fm.removeItemForcibly(at: folder) }
+        for folder in [root!, far, farTrash] { try? fm.removeItemForcibly(at: folder) }
     }
 
     /// On the library's disk, and on another.
     private var near: URL { root.appendingPathComponent("near") }
     private var far: URL { Self.disk.appendingPathComponent("VMs") }
+    private var farTrash: URL { Self.disk.appendingPathComponent("Trash") }
 
     private func makeVM(_ name: String = "dev") throws -> VMBundle {
         var config = VMConfig(name: name)
@@ -68,6 +72,9 @@ final class VMMoveTests: XCTestCase {
         try fm.createDirectory(at: bundle.url.appendingPathComponent("tpm/deep"), withIntermediateDirectories: true)
         try Data("secret".utf8).write(to: bundle.url.appendingPathComponent("tpm/deep/state"))
         chmod(bundle.url.appendingPathComponent("tpm/deep/state").path, 0o600)
+        try fm.createSymbolicLink(atPath: bundle.url.appendingPathComponent("tpm/link").path, withDestinationPath: "deep/state")
+        XCTAssertEqual(setxattr(bundle.url.appendingPathComponent("tpm").path, "test.note", "abc", 3, 0, 0), 0)
+        chmod(bundle.url.appendingPathComponent("tpm/deep").path, 0o500)
         try Data("not for a copy".utf8).write(to: bundle.lockURL)
         return bundle
     }
@@ -86,10 +93,11 @@ final class VMMoveTests: XCTestCase {
     private func hooks(crashAfter step: VMMove.Hooks.Step? = nil) -> VMMove.Hooks {
         var hooks = VMMove.Hooks()
         hooks.after = { if $0 == step { throw VMMove.Hooks.Crash() } }
-        let trash = trash!
+        let trash = trash!, farTrash = farTrash, disk = MCPPathPolicy.resolve(Self.disk.path)
         hooks.trash = { url in
-            let to = trash.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
-            // As the Finder: also from another disk's folder.
+            // Each disk has its own, as for the Finder.
+            let to = (MCPPathPolicy.isInside(MCPPathPolicy.resolve(url.path), disk) ? farTrash : trash)
+                .appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
             try FileManager.default.moveItem(at: url, to: to)
             return to
         }
@@ -122,6 +130,10 @@ final class VMMoveTests: XCTestCase {
             XCTAssertLessThanOrEqual(DiskImage.allocatedSize(of: outcome.bundle.url.appendingPathComponent("disk.img")), size)
             let mode = try fm.attributesOfItem(atPath: outcome.bundle.url.appendingPathComponent("tpm/deep/state").path)[.posixPermissions] as? Int
             XCTAssertEqual(mode, 0o600)
+            let deep = try fm.attributesOfItem(atPath: outcome.bundle.url.appendingPathComponent("tpm/deep").path)[.posixPermissions] as? Int
+            XCTAssertEqual(deep, 0o500)
+            XCTAssertEqual(getxattr(outcome.bundle.url.appendingPathComponent("tpm").path, "test.note", nil, 0, 0, 0), 3)
+            XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: outcome.bundle.url.appendingPathComponent("tpm/link").path), "deep/state")
             XCTAssertEqual(seen.last, .init(stage: .checking, fraction: 1))
             XCTAssertFalse(outcome.bundle.isLocked)
             try outcome.bundle.withExclusiveLock {}
@@ -135,7 +147,7 @@ final class VMMoveTests: XCTestCase {
     func testKilledAtEveryStep() throws {
         let ways: [(name: String, from: URL?, to: URL?)] = [("out", nil, far), ("back", far, nil), ("across", far, near), ("near", nil, near)]
         for way in ways {
-            for step in VMMove.Hooks.Step.allCases {
+            for step in VMMove.Hooks.Step.allCases where step != .undoing {
                 let label = "\(way.name), \(step)"
                 let original = try makeVM(), id = try original.loadConfig().id
                 let before = try contents(original.url)
@@ -164,6 +176,79 @@ final class VMMoveTests: XCTestCase {
         }
     }
 
+    /// Killed while a move that failed is undone.
+    func testKilledInTheUndo() throws {
+        let vm = try makeVM(), before = try contents(vm.url)
+        for folder in [far, near] {
+            var hooks = hooks()
+            hooks.after = {
+                if $0 == .named { throw VitrineError.io("a failure") }
+                if $0 == .undoing { throw VMMove.Hooks.Crash() }
+            }
+            XCTAssertThrowsError(try move(vm, to: folder, hooks))
+            XCTAssertEqual(try contents(try VMLibrary.find("dev").url), before)
+            XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: self.hooks()), [])
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path), [])
+            try checkClean("undo")
+        }
+    }
+
+    /// The pointer was renamed and its name given to a new VM: that one is not the moved VM's place.
+    func testANewVMWithTheNameOfAMovedOneIsLeftAlone() throws {
+        let moved = try move(try makeVM(), to: far).bundle, entry = VMLibrary.bundleURL(named: "dev")
+        try fm.moveItem(at: entry, to: library.appendingPathComponent("dev-old.vitrinevm"))
+        let new = try makeVM(), before = try contents(new.url)
+        for folder in [near, nil] { XCTAssertThrowsError(try move(moved, to: folder)) }
+        XCTAssertThrowsError(try VMMove.plan(moved, to: near, library: library))
+        XCTAssertEqual(try contents(new.url), before)
+        XCTAssertTrue(fm.fileExists(atPath: moved.configURL.path))
+        try checkClean("renamed")
+
+        // It happens during the move.
+        try fm.removeItemForcibly(at: new.url)
+        try fm.moveItem(at: library.appendingPathComponent("dev-old.vitrinevm"), to: entry)
+        var hooks = hooks()
+        let library = library!
+        hooks.after = {
+            guard $0 == .ready else { return }
+            try FileManager.default.moveItem(at: entry, to: library.appendingPathComponent("dev-old.vitrinevm"))
+            _ = try VMBundle.create(at: entry, config: VMConfig(name: "dev"))
+        }
+        XCTAssertThrowsError(try move(moved, to: near, hooks))
+        XCTAssertNoThrow(try VMBundle(url: entry).loadConfig())
+        XCTAssertFalse(VMLocation.isPointer(entry))
+        XCTAssertTrue(fm.fileExists(atPath: moved.configURL.path))
+    }
+
+    /// After the switch the pointer went, and a VM of the same id is in its place: both the copy and the original stay.
+    func testAVMOfTheSameIDInTheLibraryUndoesNothing() throws {
+        let vm = try makeVM(), before = try contents(vm.url), entry = vm.url
+        let backup = trash.appendingPathComponent("backup.vitrinevm")
+        try fm.copyItem(at: entry, to: backup)
+        XCTAssertThrowsError(try move(vm, to: far, hooks(crashAfter: .switched)))
+        try fm.removeItem(at: entry)
+        try fm.moveItem(at: backup, to: entry)
+        for _ in 0..<2 {
+            let problems = VMMove.finishInterrupted(in: library, hooks: hooks())
+            XCTAssertEqual(problems.count, 1)
+            XCTAssertTrue(problems.first?.contains("original is in") == true, "\(problems)")
+        }
+        XCTAssertEqual(try contents(far.appendingPathComponent("dev.vitrinevm")).filter { $0.key != VMMove.markerName }, before)
+        let work = try XCTUnwrap(try fm.contentsOfDirectory(atPath: library.path).first { $0.hasPrefix(VMMove.prefix) })
+        XCTAssertEqual(try contents(library.appendingPathComponent(work).appendingPathComponent("dev.vitrinevm")), before)
+        // Another move would only add to it.
+        XCTAssertThrowsError(try move(VMBundle(url: entry), to: near))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: near.path), [])
+    }
+
+    func testAMoveThatIsJustBeginningIsLeftAlone() throws {
+        let young = library.appendingPathComponent(VMMove.newPrefix + "1"), old = library.appendingPathComponent(VMMove.newPrefix + "2")
+        for folder in [young, old] { try fm.createDirectory(at: folder, withIntermediateDirectories: false) }
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: old.path)
+        XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: library.path), [young.lastPathComponent])
+    }
+
     /// The disk is gone when it is time to clear up: nothing is removed, until it is back.
     func testClearingUpWaitsForTheDisk() throws {
         for step in [VMMove.Hooks.Step.copied, .named, .switched] {
@@ -185,6 +270,20 @@ final class VMMoveTests: XCTestCase {
             try checkClean("\(step)")
             try VMLibrary.find("dev").deleteSafely()
         }
+    }
+
+    /// The disk of a running VM is pulled out, and is back at once under the same name: what was open on it is dead all the same.
+    func testALostDiskIsNoticed() throws {
+        let vm = try move(try makeVM(), to: far).bundle
+        XCTAssertFalse(vm.hasLostItsDisk)
+        try vm.acquireRunLock()
+        XCTAssertFalse(vm.hasLostItsDisk)
+        try Self.detach()
+        XCTAssertTrue(vm.hasLostItsDisk)
+        try Self.attach()
+        XCTAssertTrue(vm.hasLostItsDisk)
+        vm.releaseRunLock()
+        try VMLibrary.find("dev").withExclusiveLock { XCTAssertFalse(vm.hasLostItsDisk) }
     }
 
     func testTheUnfinishedCopyCannotBeStartedByItsPath() throws {
@@ -286,13 +385,17 @@ final class VMMoveTests: XCTestCase {
         try fm.createDirectory(at: inside, withIntermediateDirectories: false)
         refused("in a VM", to: inside)
         try fm.removeItem(at: inside)
-        refused("not found", to: root.appendingPathComponent("nowhere"))
+        refused("there is no folder", to: root.appendingPathComponent("nowhere"))
         XCTAssertThrowsError(try move(vm, to: nil))
         try Data().write(to: vm.savedStateURL)
         refused("suspended")
         try fm.removeItem(at: vm.savedStateURL)
         try vm.updateConfig { $0.disks[0].path = vm.url.appendingPathComponent("disk.img").path }
         refused("full path")
+        try Data().write(to: library.appendingPathComponent("beside.img"))
+        try vm.updateConfig { $0.disks[0].path = "../beside.img" }
+        refused("next to the VM")
+        try fm.removeItem(at: library.appendingPathComponent("beside.img"))
         try vm.updateConfig { $0.disks[0].path = "disk.img" }
         try vm.acquireRunLock()
         refused("already in use")

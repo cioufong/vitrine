@@ -65,6 +65,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | Windows 11 on Arm / x64 | QEMU + HVF / experimental TCG emulation |
 | Snapshots | APFS clones of bundle-contained disks, optional memory state; see snapshot safety below |
 | Backups | A VM that is shut down as one compressed `.vitrinebackup` file, with a password if you like; restored as a new VM on this or another Mac. See [backup and restore](#backup-and-restore) |
+| Another folder or disk | A VM that is shut down can be kept in any folder or on an external APFS disk, and brought back. See [keeping a VM elsewhere](#keeping-a-vm-elsewhere) |
 | Suspend / resume | VZ and QEMU, including Windows on Arm |
 | Quit behavior | Suspends running VMs by default; reports failures instead of silently discarding state |
 | Clipboard | macOS: text, RTF, HTML, images; Linux/Windows: text and PNG. Through the Vitrine agent the Mac clipboard reaches a VM only while its window (or one of its seamless windows) is focused, and the guest may set the Mac clipboard only then or within 2 s after; content password managers mark concealed or transient is never shared. VZ guests without a Vitrine agent installed by Vitrine use VZ's SPICE clipboard, which is shared at all times; it goes away at the first boot from disk (not a resume) after Vitrine installs its agent |
@@ -236,6 +237,7 @@ vitrinectl push deb ./notes /home/me/notes                # copy in (pull copies
 vitrinectl console deb                                    # serial console; Ctrl-] detaches
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # back up a VM that is shut down; asks for a password
 vitrinectl import ~/Desktop/deb.vitrinebackup --name deb2 # restore it as a new VM
+vitrinectl move deb --to /Volumes/T7/VMs                  # keep it on an external disk; --to library brings it back
 vitrinectl import old.utm                                 # or .vmwarevm/.pvm/.vbox/.ova, or a .qcow2/.vmdk/.vhdx/.vdi disk
 open 'vitrine://start?vm=deb'                             # start/show/suspend/stop from scripts
 vitrinectl list
@@ -304,6 +306,25 @@ that stays on: while its window is in front, the guest can read what you copy on
 to more of this Mac's graphics software until you turn it off under Configuration ▸ Hardware ▸ Graphics.
 
 What was checked with a real VM, and what wasn't, is in [docs/verification.md](docs/verification.md).
+
+### Keeping a VM elsewhere
+
+A VM that is shut down can be kept in another folder or on an external disk: choose **Move To…** in its menu in the
+Control Center, or run `vitrinectl move <vm> --to <folder>`. **Move Back to Library…**, or `--to library`, brings it back.
+It keeps its name, identity, snapshots and settings, and is used as before, also by AI agents, which can't move VMs.
+
+- **The disk** has to be APFS and connected to this Mac. Network folders, folders synced with a cloud and disks in other formats
+  are refused. Disk Utility formats a disk as APFS, which erases it.
+- **The original goes to the Trash** of its disk once the copy has been written and read back in full. On another disk it takes up
+  its space until you empty the Trash. A move that is cancelled, killed or cut short by a power cut leaves the VM where it was,
+  or finishes; Vitrine clears up the next time it runs.
+- **When the disk isn't connected**, the VM is shown dimmed with the disk's name. If you disconnect the disk while the VM runs, Vitrine
+  turns the VM off within seconds, and what it hadn't saved is lost: shut it down and eject the disk first.
+- **Whoever has the disk** can read the VM on it and the password of its account, unless the disk is encrypted. Vitrine says so
+  before it moves a VM to one that isn't.
+- **A disk that is gone for good**: *Remove from Library…* in the VM's menu, or `vitrinectl forget <vm>`, takes the VM out of the library
+  without touching any disk. To get it back, move its `.vitrinevm` folder into the library in the Finder. To use it on another Mac,
+  do the same there.
 
 ### Tests
 

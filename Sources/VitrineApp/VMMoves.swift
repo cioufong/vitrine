@@ -70,6 +70,7 @@ enum VMMoveText {
         case .unfinishedRestore(let path): String(localized: "Going back to a snapshot was interrupted. Recover the original files in \(path) first.", bundle: bundle)
         case .unfinishedDisposableRun: String(localized: "The last run, whose changes are to be discarded, was cut short. Start the virtual machine and shut it down once first.", bundle: bundle)
         case .namesItsOwnFile(let path): String(localized: "The settings name the file \(path) in the virtual machine by its full path, which a move would break.", bundle: bundle)
+        case .namesFileBeside(let path): String(localized: "The settings name the file \(path) by its place next to the virtual machine, which a move would break.", bundle: bundle)
         case .noFolder(let path): String(localized: "There is no folder \(path).", bundle: bundle)
         case .exists(let path): String(localized: "\(path) already exists.", bundle: bundle)
         case .network: String(localized: "A virtual machine can't be kept in a network folder: two Macs could start it at the same time.", bundle: bundle)
