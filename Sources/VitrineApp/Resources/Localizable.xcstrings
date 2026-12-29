@@ -15593,6 +15593,1502 @@
           }
         }
       }
+    },
+    "The virtual machine is in the library already.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはすでにライブラリにあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已经在虚拟机库中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器已經在虛擬機器庫裡。"
+          }
+        }
+      }
+    },
+    "Only a virtual machine of the library can be moved.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動できるのはライブラリの仮想マシンだけです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只能移动虚拟机库中的虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只能搬移虛擬機器庫裡的虛擬機器。"
+          }
+        }
+      }
+    },
+    "This virtual machine was never finished being created, so it can't be moved.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この仮想マシンは作成が完了していないため、移動できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此虚拟机没有创建完成，因此无法移动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這部虛擬機器沒有建立完成，所以無法搬移。"
+          }
+        }
+      }
+    },
+    "The virtual machine is suspended. Resume it and shut it down first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはサスペンド中です。先に再開してシャットダウンしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已挂起。请先恢复运行，然后关机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器正在休眠。請先繼續執行，再關機。"
+          }
+        }
+      }
+    },
+    "Going back to a snapshot was interrupted. Recover the original files in %@ first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スナップショットへの復元が中断されています。先に %@ にある元のファイルを復旧してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复到快照的过程被中断。请先恢复 %@ 中的原始文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還原到快照的過程中斷了。請先救回 %@ 裡的原始檔案。"
+          }
+        }
+      }
+    },
+    "The last run, whose changes are to be discarded, was cut short. Start the virtual machine and shut it down once first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を破棄する設定の前回の実行が途中で終わっています。先に仮想マシンを一度起動してシャットダウンしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次运行（其更改应被丢弃）意外中断。请先启动虚拟机并关机一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次執行（變更不保留）意外中斷。請先啟動虛擬機器並關機一次。"
+          }
+        }
+      }
+    },
+    "The settings name the file %@ in the virtual machine by its full path, which a move would break.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定が仮想マシン内のファイル %@ をフルパスで指定しているため、移動すると使えなくなります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置以完整路径引用了虚拟机中的文件 %@，移动后会失效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定以完整路徑指到虛擬機器裡的檔案 %@，搬移後會失效。"
+          }
+        }
+      }
+    },
+    "There is no folder %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダ %@ がありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有文件夹 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有資料夾 %@。"
+          }
+        }
+      }
+    },
+    "%@ already exists.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ はすでにあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已存在。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已經存在。"
+          }
+        }
+      }
+    },
+    "A virtual machine can't be kept in a network folder: two Macs could start it at the same time.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークフォルダには置けません。2台のMacが同時に起動するおそれがあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机不能放在网络文件夹中：两台 Mac 可能会同时启动它。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器不能放在網路資料夾：兩部 Mac 可能會同時啟動它。"
+          }
+        }
+      }
+    },
+    "This disk can only be read.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクは読み出し専用です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此磁盘只能读取。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個磁碟只能讀取。"
+          }
+        }
+      }
+    },
+    "This disk isn't formatted as APFS, so the empty space in the virtual machine would take up room too. Choose an APFS disk.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクはAPFSフォーマットではないため、仮想マシンの空き領域も容量を使います。APFSのディスクを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此磁盘不是 APFS 格式，虚拟机中的空白空间也会占用容量。请选择 APFS 磁盘。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個磁碟不是 APFS 格式，虛擬機器裡的空白空間也會佔用容量。請選擇 APFS 磁碟。"
+          }
+        }
+      }
+    },
+    "You have no permission to save in this folder.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダに保存する権限がありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有权限存储到此文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你沒有權限儲存到這個資料夾。"
+          }
+        }
+      }
+    },
+    "Two connected disks have the same identity: one is a copy of the other. Disconnect one of them.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続中の2つのディスクの識別情報が同じです。一方は他方のコピーです。どちらかを取り外してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两个已连接的磁盘标识相同：其中一个是另一个的副本。请断开其中一个。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有兩個已連接的磁碟識別碼相同，其中一個是另一個的複本。請拔掉其中一個。"
+          }
+        }
+      }
+    },
+    "This folder is in the library. Choose one outside.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはライブラリの中にあります。外のフォルダを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹在虚拟机库中。请选择虚拟机库以外的文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個資料夾在虛擬機器庫裡。請選擇虛擬機器庫以外的資料夾。"
+          }
+        }
+      }
+    },
+    "This folder is in a virtual machine.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダは仮想マシンの中にあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹在虚拟机中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個資料夾在虛擬機器裡。"
+          }
+        }
+      }
+    },
+    "This folder is in the Trash.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはゴミ箱の中にあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹在废纸篓中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個資料夾在垃圾桶裡。"
+          }
+        }
+      }
+    },
+    "This folder is synced with the cloud, which would upload the virtual machine and could take its files away.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはクラウドと同期されています。仮想マシンがアップロードされ、ファイルがMacから消えるおそれがあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹与云端同步，会上传虚拟机，还可能移走其中的文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個資料夾會和雲端同步，會上傳虛擬機器，也可能把檔案移走。"
+          }
+        }
+      }
+    },
+    "Connect the disk “%@”": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスク“%@”を接続してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请连接磁盘“%@”"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請接上磁碟「%@」"
+          }
+        }
+      }
+    },
+    "Two connected disks say they are “%@”: one is a copy of the other. Disconnect one.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”が2つ接続されています。一方は他方のコピーです。どちらかを取り外してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有两个已连接的磁盘都是“%@”：其中一个是另一个的副本。请断开一个。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有兩個已連接的磁碟都是「%@」，其中一個是另一個的複本。請拔掉一個。"
+          }
+        }
+      }
+    },
+    "Not found in %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ に見つかりません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 中找不到"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 找不到"
+          }
+        }
+      }
+    },
+    "There is another virtual machine in its place in %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の同じ場所に別の仮想マシンがあります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 中的相同位置是另一台虚拟机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 裡的同一個位置是另一部虛擬機器"
+          }
+        }
+      }
+    },
+    "Its folder in the library was renamed. Name it “%@” again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブラリ内のフォルダ名が変更されています。“%@”に戻してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在虚拟机库中的文件夹被重新命名。请改回“%@”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在虛擬機器庫裡的資料夾被改名了。請改回「%@」。"
+          }
+        }
+      }
+    },
+    "It isn't known where this virtual machine is.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この仮想マシンの場所がわかりません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不知道此虚拟机在哪里。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不知道這部虛擬機器在哪裡。"
+          }
+        }
+      }
+    },
+    "%@ will be copied and checked, which can take a while. The virtual machine can't be used meanwhile.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ をコピーして確認します。時間がかかることがあり、その間は仮想マシンを使えません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将复制并核对 %@，可能需要一段时间。期间无法使用虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會複製並核對 %@，可能需要一段時間。這段期間不能使用虛擬機器。"
+          }
+        }
+      }
+    },
+    "Then the original goes to the Trash. It takes up its space until you empty the Trash.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのあと元の仮想マシンはゴミ箱に入ります。ゴミ箱を空にするまで容量を使います。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "然后原来的虚拟机会移到废纸篓。清空废纸篓前仍会占用空间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成後，原本那份會移到垃圾桶。清空垃圾桶之前仍會佔用空間。"
+          }
+        }
+      }
+    },
+    "It stays on the same disk, so this takes only a moment. The original goes to the Trash.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じディスク内なので、すぐに終わります。元の仮想マシンはゴミ箱に入ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍在同一磁盘上，因此很快就能完成。原来的虚拟机会移到废纸篓。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因為在同一個磁碟，很快就會完成。原本那份會移到垃圾桶。"
+          }
+        }
+      }
+    },
+    "“%@” isn't encrypted: whoever has the disk can read the virtual machine and the password of its account.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”は暗号化されていません。ディスクを手にした人は、仮想マシンの中身とアカウントのパスワードを読み取れます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”未加密：任何拿到磁盘的人都能读取虚拟机及其账户密码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」沒有加密：拿到磁碟的人都能讀取虛擬機器和它的帳號密碼。"
+          }
+        }
+      }
+    },
+    "“%@” ignores ownership: every user of a Mac that it is connected to can read the virtual machine.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”は所有権を無視します。接続先のMacのすべてのユーザが仮想マシンを読み取れます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”忽略所有权：所连接的 Mac 上的每个用户都能读取虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」會忽略擁有權：接上它的 Mac 上每個使用者都能讀取虛擬機器。"
+          }
+        }
+      }
+    },
+    "Move “%@” To": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”の移動先"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将“%@”移动到"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將「%@」搬到"
+          }
+        }
+      }
+    },
+    "Choose a folder on this Mac or on an external disk (APFS).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacまたは外部ディスク（APFS）のフォルダを選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择此 Mac 或外置磁盘（APFS）上的文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇這部 Mac 或外接磁碟（APFS）上的資料夾。"
+          }
+        }
+      }
+    },
+    "Move “%@” back to the library?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”をライブラリに戻しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要将“%@”移回虚拟机库吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要將「%@」搬回虛擬機器庫嗎？"
+          }
+        }
+      }
+    },
+    "Move": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搬移"
+          }
+        }
+      }
+    },
+    "Could not move the virtual machine": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンを移動できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法移动虚拟机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法搬移虛擬機器"
+          }
+        }
+      }
+    },
+    "Remove “%@” from the library?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”をライブラリから取り除きますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要将“%@”从虚拟机库中移除吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要從虛擬機器庫移除「%@」嗎？"
+          }
+        }
+      }
+    },
+    "Vitrine forgets where the virtual machine is. Nothing is deleted on its disk.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrineは仮想マシンの場所を忘れます。ディスク上のものは何も削除されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 将不再记得虚拟机的位置。其磁盘上的内容不会被删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 會忘記虛擬機器的位置。磁碟上的東西不會刪除。"
+          }
+        }
+      }
+    },
+    "Remove from Library…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブラリから取り除く…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从虚拟机库中移除…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從虛擬機器庫移除…"
+          }
+        }
+      }
+    },
+    "A virtual machine is being moved": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンを移動しています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在移动虚拟机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在搬移虛擬機器"
+          }
+        }
+      }
+    },
+    "“%@” was turned off": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”の電源を切りました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已關閉"
+          }
+        }
+      }
+    },
+    "Its disk was disconnected while it was running. What the virtual machine hadn't saved is lost.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中にディスクが取り外されました。仮想マシンが保存していなかったものは失われました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行时其磁盘被断开。虚拟机尚未存储的内容已丢失。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行中磁碟被拔掉了。虛擬機器還沒儲存的內容已經遺失。"
+          }
+        }
+      }
+    },
+    "Clone “%@” to the library?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”をライブラリに複製しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要将“%@”克隆到虚拟机库吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要將「%@」複製到虛擬機器庫嗎？"
+          }
+        }
+      }
+    },
+    "The virtual machine is on another disk, so %@ will be copied to the library's, which can take a while.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンは別のディスクにあるため、%@ をライブラリのディスクにコピーします。時間がかかることがあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机在另一个磁盘上，因此会将 %@ 复制到虚拟机库所在的磁盘，可能需要一段时间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器在另一個磁碟上，所以會把 %@ 複製到虛擬機器庫所在的磁碟，可能需要一段時間。"
+          }
+        }
+      }
+    },
+    "Moving…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在移动…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搬移中…"
+          }
+        }
+      }
+    },
+    "Checking the copy…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーを確認中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在核对副本…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在核對複本…"
+          }
+        }
+      }
+    },
+    "Stop Moving": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動を中止"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止移动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止搬移"
+          }
+        }
+      }
+    },
+    "Cloning…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在克隆…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製中…"
+          }
+        }
+      }
+    },
+    "Move To…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動先を選ぶ…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动到…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搬到…"
+          }
+        }
+      }
+    },
+    "Move Back to Library…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブラリに戻す…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移回虚拟机库…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搬回虛擬機器庫…"
+          }
+        }
+      }
+    },
+    "Move “%@” to “%@”?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”を“%2$@”に移動しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要将“%1$@”移动到“%2$@”吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要將「%1$@」搬到「%2$@」嗎？"
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取り除く"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        }
+      }
+    },
+    "The settings name the file %@ by its place next to the virtual machine, which a move would break.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定がファイル %@ を仮想マシンからの相対位置で指定しているため、移動すると使えなくなります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置以相对于虚拟机的位置引用了文件 %@，移动后会失效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定以虛擬機器旁邊的相對位置指到檔案 %@，搬移後會失效。"
+          }
+        }
+      }
+    },
+    "Vitrine wouldn't recognize this disk again once it was disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクは、取り外したあとにVitrineが見分けられません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开后，Vitrine 将无法再次识别此磁盘。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個磁碟拔掉後，Vitrine 會認不出它。"
+          }
+        }
+      }
+    },
+    "“%@” was moved, but something is left to do": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”は移動しましたが、まだ残っている作業があります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已移动，但还有事项需要处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已經搬好，但還有事情要處理"
+          }
+        }
+      }
+    },
+    "Connect the disk “%@”. If it is gone for good, delete the folder %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスク“%1$@”を接続してください。二度と使えない場合は、フォルダ %2$@ を削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请连接磁盘“%1$@”。如果磁盘再也找不回来，请删除文件夹 %2$@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請接上磁碟「%1$@」。如果磁碟再也找不回來，請刪除資料夾 %2$@。"
+          }
+        }
+      }
+    },
+    "The interrupted move of “%@” can't be finished yet: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断した“%1$@”の移動をまだ完了できません: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”中断的移动尚无法完成：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」中斷的搬移還不能完成：%2$@"
+          }
+        }
+      }
+    },
+    "The original is in %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元の仮想マシンは %@ にあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原来的虚拟机在 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原本那份在 %@。"
+          }
+        }
+      }
+    },
+    "The interrupted move of “%@” can't be finished: something else is in %@. What the move left is in %@.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断した“%1$@”の移動を完了できません。%2$@ に別のものがあります。移動の途中で残ったものは %3$@ にあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”中断的移动无法完成：%2$@ 中是其他内容。移动留下的内容在 %3$@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」中斷的搬移無法完成：%2$@ 裡是別的東西。搬移留下的內容在 %3$@。"
+          }
+        }
+      }
+    },
+    "The interrupted move of “%@” can't be finished: another virtual machine has its place in the library, and the original is in %@. Keep the one you want and delete the other.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断した“%1$@”の移動を完了できません。ライブラリの同じ場所に別の仮想マシンがあり、元の仮想マシンは %2$@ にあります。必要なほうを残し、もう一方を削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”中断的移动无法完成：虚拟机库中的相同位置已有另一台虚拟机，原来的虚拟机在 %2$@。请保留需要的，删除另一个。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」中斷的搬移無法完成：虛擬機器庫裡的同一個位置已有另一部虛擬機器，原本那份在 %2$@。請保留你要的，刪除另一個。"
+          }
+        }
+      }
+    },
+    "“%@” was moved, but the original still has to go to the Trash.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”は移動しましたが、元の仮想マシンをまだゴミ箱に入れていません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已移动，但原来的虚拟机还没有移到废纸篓。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已經搬好，但原本那份還沒移到垃圾桶。"
+          }
+        }
+      }
+    },
+    "The interrupted move of “%@” left an unfinished copy that has to be removed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断した“%@”の移動で、削除が必要な作りかけのコピーが残っています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”中断的移动留下了未完成的副本，需要移除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」中斷的搬移留下了未完成的複本，需要移除。"
+          }
+        }
+      }
+    },
+    "The original couldn't be put in the Trash: %@ Delete it yourself: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元の仮想マシンをゴミ箱に入れられませんでした: %1$@ ご自身で削除してください: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将原来的虚拟机移到废纸篓：%1$@ 请自行删除：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法把原本那份移到垃圾桶：%1$@ 請自行刪除：%2$@"
+          }
+        }
+      }
+    },
+    "Something is left of the move of “%@” in %@. Look at it and delete it yourself.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”の移動で残ったものが %2$@ にあります。内容を確認して、ご自身で削除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”的移动在 %2$@ 中留下了内容。请查看后自行删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」的搬移在 %2$@ 留下了內容。請查看後自行刪除。"
+          }
+        }
+      }
+    },
+    "The record of an interrupted move in %@ can't be read.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ にある、中断した移動の記録を読み取れません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 %@ 中的中断移动记录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取 %@ 裡的中斷搬移記錄。"
+          }
+        }
+      }
+    },
+    "The move of “%@” can't be finished yet: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”の移動をまだ完了できません: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”的移动尚无法完成：%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」的搬移還不能完成：%2$@"
+          }
+        }
+      }
+    },
+    "A virtual machine is being cloned": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンを複製しています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在克隆虚拟机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在複製虛擬機器"
+          }
+        }
+      }
+    },
+    "Stop Cloning": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製を中止"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止克隆"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止複製"
+          }
+        }
+      }
+    },
+    "Quitting stops cloning and removes the unfinished clone. The original is not changed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了すると複製を中止し、作りかけの複製を削除します。元の仮想マシンは変更されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出会停止克隆并移除未完成的克隆。原来的虚拟机不会改变。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束會停止複製，並移除未完成的複本。原本的虛擬機器不會變動。"
+          }
+        }
+      }
+    },
+    "Stop Cloning and Quit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製を中止して終了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止克隆并退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止複製並結束"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

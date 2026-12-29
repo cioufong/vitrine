@@ -1,5 +1,6 @@
 import AppKit
 import VitrineCore
+import os
 import VitrineAgentHost
 import VitrineAgentProtocol
 
@@ -135,7 +136,18 @@ final class GuestAppDock {
     nonisolated static let launchersRoot = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Applications/Vitrine Apps", isDirectory: true)
 
-    nonisolated static func vmID(_ bundle: VMBundle) -> String { GuestAppProxy.stableHash(bundle.url.path) }
+    /// What launchers and Dock icons know a VM by: its place in the library, so that they still work after it was moved.
+    /// Remembered, as it can't be found out any more when the VM's disk was just pulled out.
+    nonisolated static func identity(_ bundle: VMBundle) -> String {
+        let path = bundle.url.path
+        if let known = identities.withLock({ $0[path] }) { return known }
+        let found = bundle.libraryURL.path
+        if found != path { identities.withLock { $0[path] = found } }
+        return found
+    }
+    private nonisolated static let identities = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+
+    nonisolated static func vmID(_ bundle: VMBundle) -> String { GuestAppProxy.stableHash(Self.identity(bundle)) }
 
     private func iconURL(_ bundle: VMBundle, key: String) -> URL {
         Self.root.appendingPathComponent(Self.vmID(bundle)).appendingPathComponent("icons/\(GuestAppProxy.stableHash(key)).png")
@@ -149,7 +161,7 @@ final class GuestAppDock {
 
     /// Reconciles Dock icons with the apps that have windows in Coherence.
     func update(_ bundle: VMBundle, session: AgentSession, apps: [CoherenceController.GuestApp]) {
-        let vm = bundle.url.path
+        let vm = Self.identity(bundle)
         let wanted = Dictionary(apps.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
         self.wanted[vm] = wanted
         waitingForIcon[vm] = waitingForIcon[vm]?.filter { wanted[$0.key] != nil }
@@ -180,7 +192,7 @@ final class GuestAppDock {
     /// An icon arrived from the guest: cache it and show the Dock icon that was waiting for it.
     /// Only icons this side asked for are taken, and only reasonably sized ones.
     func receivedIcon(_ bundle: VMBundle, _ icon: AppIcon) {
-        let vm = bundle.url.path
+        let vm = Self.identity(bundle)
         let name = waitingForIcon[vm]?.removeValue(forKey: icon.key)
         let late = lateIcons[vm]?.remove(icon.key) != nil
         guard name != nil || late else { return }
@@ -193,7 +205,7 @@ final class GuestAppDock {
     }
 
     private func launchProxy(_ bundle: VMBundle, key: String, name: String) {
-        let vm = bundle.url.path
+        let vm = Self.identity(bundle)
         guard running[vm]?[key] == nil, launching[vm]?.contains(key) != true else { return }
         launching[vm, default: []].insert(key)
         let url = proxyURL(bundle, key: key, name: name)
@@ -255,7 +267,7 @@ final class GuestAppDock {
 
     /// Removes every Dock icon of a VM (Coherence ended).
     func removeAll(_ bundle: VMBundle) {
-        let vm = bundle.url.path
+        let vm = Self.identity(bundle)
         for key in (running[vm] ?? [:]).keys { sendQuit(vm: vm, key: key) }
         running[vm] = nil
         runningNames[vm] = nil
@@ -296,11 +308,12 @@ final class GuestAppDock {
         let fm = FileManager.default
         guard fm.fileExists(atPath: folder.path) else { return true }
         if let owner = try? String(contentsOf: folder.appendingPathComponent(ownerMarker), encoding: .utf8) {
-            return owner == bundle.url.path
+            return owner == Self.identity(bundle)
         }
         guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return false }
         let entries = items.filter { $0.lastPathComponent != ".DS_Store" }
-        return !entries.isEmpty && entries.allSatisfy { $0.pathExtension == "app" && launcherVMPath($0) == bundle.url.path }
+        let vm = Self.identity(bundle)
+        return !entries.isEmpty && entries.allSatisfy { $0.pathExtension == "app" && launcherVMPath($0) == vm }
     }
 
     nonisolated static func launcherVMPath(_ app: URL) -> String? {
@@ -317,12 +330,12 @@ final class GuestAppDock {
     /// (off the main thread: each launcher is code-signed).
     /// Returns the folder and how many launchers it holds (the catalog is filtered and capped).
     func writeLaunchers(_ bundle: VMBundle, catalog: AppCatalog) async throws -> (folder: URL, count: Int) {
-        guard !Self.exporting.values.contains(bundle.url.path) else {
+        guard !Self.exporting.values.contains(Self.identity(bundle)) else {
             throw VitrineError.invalidConfig("launchers for \(bundle.name) are already being created")
         }
         let target = Self.launchersFolder(bundle, reserved: Set(Self.exporting.keys))
         let key = target.path.lowercased()
-        Self.exporting[key] = bundle.url.path
+        Self.exporting[key] = Self.identity(bundle)
         defer { Self.exporting[key] = nil }
         // The catalog comes from the guest: bounded, named sensibly, no oversized icons (an
         // oversized icon is dropped — the launcher gets the generic one — not the app).
@@ -341,7 +354,7 @@ final class GuestAppDock {
                 .appendingPathComponent(".\(folder.lastPathComponent).\(UUID().uuidString)", isDirectory: true)
             try fm.createDirectory(at: staging, withIntermediateDirectories: true)
             do {
-                try bundle.url.path.write(to: staging.appendingPathComponent(Self.ownerMarker), atomically: true, encoding: .utf8)
+                try Self.identity(bundle).write(to: staging.appendingPathComponent(Self.ownerMarker), atomically: true, encoding: .utf8)
                 var used = Set<String>()
                 for app in apps {
                     var name = ProxyBundle.safeName(app.name)
@@ -349,7 +362,7 @@ final class GuestAppDock {
                     while !used.insert(name.lowercased()).inserted { name = "\(ProxyBundle.safeName(app.name)) \(n)"; n += 1 }
                     try ProxyBundle.write(at: staging.appendingPathComponent(name + ".app"), name: app.name,
                                           bundleID: "io.github.cioufong.vitrine.launcher.\(Self.vmID(bundle)).\(GuestAppProxy.stableHash(app.id))",
-                                          vmPath: bundle.url.path, key: nil, launchID: app.id, iconPNG: app.png)
+                                          vmPath: Self.identity(bundle), key: nil, launchID: app.id, iconPNG: app.png)
                 }
                 // Swap the finished folder in; the old one (ours, per launchersFolder) goes away —
                 // checked again, since someone may have created or filled it meanwhile.
@@ -394,7 +407,8 @@ final class GuestAppDock {
         // belong to this VM).
         let folder = launchersFolder(bundle)
         let apps = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let ids = Set(apps.filter { launcherVMPath($0) == bundle.url.path }.compactMap {
+        let vm = Self.identity(bundle)
+        let ids = Set(apps.filter { launcherVMPath($0) == vm }.compactMap {
             Bundle(url: $0)?.object(forInfoDictionaryKey: GuestAppProxy.InfoKey.launchID) as? String
         })
         if !ids.isEmpty { saveLaunchIDs(bundle, ids) }

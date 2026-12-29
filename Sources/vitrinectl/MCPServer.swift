@@ -332,7 +332,7 @@ enum MCPServer {
             [text(try creationStatus(try a.string("name")))]
         },
         Tool(name: "clone_vm", title: "Clone VM",
-             description: "Makes an instant copy (APFS clone) of a VM that is not running, with its own MAC address and identity; the guest account carries over. A suspended VM can't be cloned: shut it down first (or discard its suspended state, which loses what was in its memory).",
+             description: "Makes an instant copy (APFS clone) of a VM that is not running (a full copy, which takes minutes and disk space, if the VM was moved to another disk), with its own MAC address and identity; the guest account carries over. A suspended VM can't be cloned: shut it down first (or discard its suspended state, which loses what was in its memory).",
              properties: ["name": vmName, "new_name": ["type": "string"]], required: ["name", "new_name"]) { a in
             let b = try a.vm()
             let newName = try a.string("new_name")
@@ -372,9 +372,9 @@ enum MCPServer {
             return [text("deleted \(b.name)")]
         },
         Tool(name: "list_vms", title: "List VMs",
-             description: "Lists the VMs in the Vitrine library with their state (running, suspended, stopped), OS, size, network and whether they are isolated from the Mac.",
+             description: "Lists the VMs in the Vitrine library with their state (running, suspended, stopped, or unavailable when the disk it is on is not connected), OS, size, network and whether they are isolated from the Mac.",
              readOnly: true) { _ in
-            [text(json(VMLibrary.list().map(summary)))]
+            [text(json(VMLibrary.list().map(summary) + VMLibrary.unavailable().map { ["name": $0.name, "state": "unavailable", "reason": $0.error.localizedDescription] }))]
         },
         Tool(name: "vm_info", title: "VM details",
              description: "A VM's state, guest IP address (when it has a DHCP lease) and full configuration.",

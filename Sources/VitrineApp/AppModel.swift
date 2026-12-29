@@ -63,6 +63,15 @@ final class AppModel: ObservableObject {
     /// The VMs being moved to QEMU.
     let qemuConversions = QEMUConversions()
 
+    /// The VMs being moved to other folders.
+    let moves = VMMoves()
+    /// Moved VMs that can't be found now.
+    @Published private(set) var unavailable: [UnavailableVM] = []
+    /// Moves that were cut short and can't be finished yet.
+    @Published var moveProblems: [VMMove.Leftover] = []
+    /// VMs that are copied in full, by path: a clone of one on another disk.
+    @Published private(set) var cloning: [String: BackupCancellation] = [:]
+
     /// VMs that another process (vitrinectl) runs, by path, as far as the Control Center's cards have seen.
     @Published private(set) var runningElsewhere: Set<String> = []
 
@@ -74,12 +83,16 @@ final class AppModel: ObservableObject {
     }
 
     /// An import, an export or a move to QEMU runs that quitting would stop.
-    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy || qemuConversions.isBusy }
+    var isTransferring: Bool { importSession.isBusy || exportSession.isBusy || qemuConversions.isBusy || moves.isBusy || !cloning.isEmpty }
 
     /// Asks before what is under way is thrown away by quitting. True to go ahead.
     private func confirmStoppingTransfer() -> Bool {
         if qemuConversions.isBusy {
             guard Self.confirmStoppingMove() else { return false }
+            if !importSession.isBusy, !exportSession.isBusy, !moves.isBusy, cloning.isEmpty { return true }
+        }
+        if moves.isBusy || !cloning.isEmpty {
+            guard moves.isBusy ? Self.confirmStoppingMove(String(localized: "A virtual machine is being moved")) : Self.confirmStoppingClone() else { return false }
             if !importSession.isBusy, !exportSession.isBusy { return true }
         }
         guard exportSession.isBusy else { return Self.confirmStoppingImport() }
@@ -98,14 +111,28 @@ final class AppModel: ObservableObject {
         await importSession.cancelAndWait()
         await exportSession.cancelAndWait()
         await qemuConversions.cancelAndWait()
+        await moves.cancelAndWait()
+        for cancellation in cloning.values { cancellation.cancel() }
+        while !cloning.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
     }
 
-    private static func confirmStoppingMove() -> Bool {
+    private static func confirmStoppingMove(_ title: String = String(localized: "A virtual machine is being moved to QEMU")) -> Bool {
         let alert = NSAlert()
-        alert.messageText = String(localized: "A virtual machine is being moved to QEMU")
+        alert.messageText = title
         alert.informativeText = String(localized: "Quitting stops the move. The virtual machine stays as it was.")
         alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
         alert.addButton(withTitle: String(localized: "Stop Move and Quit"))
+        alert.alertStyle = .warning
+        NSApp.activate()
+        return alert.runModal() != .alertFirstButtonReturn
+    }
+
+    private static func confirmStoppingClone() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "A virtual machine is being cloned")
+        alert.informativeText = String(localized: "Quitting stops cloning and removes the unfinished clone. The original is not changed.")
+        alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
+        alert.addButton(withTitle: String(localized: "Stop Cloning and Quit"))
         alert.alertStyle = .warning
         NSApp.activate()
         return alert.runModal() != .alertFirstButtonReturn
@@ -189,13 +216,18 @@ final class AppModel: ObservableObject {
         self.exportSession = exportSession ?? VMExportSession()
         Self.recoverLibraryAtLaunch()
         let library = VMLibrary.root
-        Task.detached(priority: .utility) { VMBackup.removeLeftovers(in: library) }
+        Task.detached(priority: .utility) {
+            // The clones of a moved VM's export are next to it.
+            for folder in Set([library] + VMLibrary.movedPackages(in: library).map { $0.deletingLastPathComponent() }) { VMBackup.removeLeftovers(in: folder) }
+        }
         refresh()
         AppModel.shared = self
         thumbnailTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshThumbnails() }
         }
         watchLibrary()
+        watchVolumes()
+        finishMoves()
         watchClipboardFocus()
         self.importSession.onImported = { [weak self] bundle in
             self?.refresh()
@@ -339,13 +371,15 @@ final class AppModel: ObservableObject {
     func refresh() {
         try? FileManager.default.createDirectory(at: VMLibrary.root, withIntermediateDirectories: true)
         bundles = VMLibrary.list()
+        let away = VMLibrary.unavailable()
+        if away != unavailable { unavailable = away }
         // A VM removed outside the app is forgotten, so that its open windows close (UnavailableVMView).
         let live = Set(liveControllers.map(ObjectIdentifier.init))
         controllers = controllers.filter { live.contains(ObjectIdentifier($0.value)) || !$0.value.bundle.isMissing }
         for b in bundles { controllers[b.url.path]?.reloadConfig() }
         // A VM being created (by vitrinectl, say) appears once its marker goes, which the library
         // watcher doesn't see (it is inside the bundle): look again while one is in progress.
-        if !pendingCreationCheck, VMLibrary.list(includingInstalling: true).count > bundles.count {
+        if !pendingCreationCheck, VMLibrary.list(includingInstalling: true).contains(where: \.isInstalling) {
             pendingCreationCheck = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 MainActor.assumeIsolated {
@@ -420,6 +454,12 @@ final class AppModel: ObservableObject {
             case .forceStop: self?.stop(bundle, force: true)
             default: self?.stop(bundle)
             }
+        }
+        c.diskLostHandler = { [weak self] in
+            guard let self else { return }
+            self.alert = .init(title: String(localized: "“\(bundle.name)” was turned off"),
+                               message: String(localized: "Its disk was disconnected while it was running. What the virtual machine hadn't saved is lost."))
+            self.refresh()
         }
         // Leave Coherence automatically if the VM stops or the agent drops.
         subscriptions[bundle.url.path] = c.objectWillChange.sink { [weak self, weak c] in
@@ -535,11 +575,36 @@ final class AppModel: ObservableObject {
         var n = 2
         var name = "\(bundle.name) \(n)"
         while FileManager.default.fileExists(atPath: VMLibrary.bundleURL(named: name).path) { n += 1; name = "\(bundle.name) \(n)" }
-        do {
-            let out = try VMCloner.clone(bundle, to: VMLibrary.bundleURL(named: name), newName: name)
-            refresh()
-            selection = out
-        } catch { report(error, "Clone failed") }
+        let dest = VMLibrary.bundleURL(named: name)
+        guard let size = VMCloner.fullCopySize(of: bundle) else {
+            do {
+                let out = try VMCloner.clone(bundle, to: dest, newName: name)
+                refresh()
+                selection = out
+            } catch { report(error, "Clone failed") }
+            return
+        }
+        // On another disk nothing can be shared: say what it takes, and don't stand still meanwhile.
+        let question = NSAlert()
+        question.messageText = String(localized: "Clone “\(bundle.name)” to the library?")
+        question.informativeText = String(localized: "The virtual machine is on another disk, so \(formatBytes(size)) will be copied to the library's, which can take a while.")
+        question.addButton(withTitle: String(localized: "Clone"))
+        question.addButton(withTitle: String(localized: "Cancel"))
+        NSApp.activate()
+        guard question.runModal() == .alertFirstButtonReturn else { return }
+        let cancellation = BackupCancellation()
+        cloning[bundle.url.path] = cancellation
+        Task {
+            do {
+                let copyName = name
+                let out = try await Task.detached { try VMCloner.clone(bundle, to: dest, newName: copyName, cancellation: cancellation) }.value
+                refresh()
+                selection = out
+            } catch VitrineError.cancelled {
+                refresh()
+            } catch { report(error, "Clone failed") }
+            cloning[bundle.url.path] = nil
+        }
     }
 
     func installAgent(_ bundle: VMBundle) {

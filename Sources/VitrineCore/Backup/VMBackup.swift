@@ -58,7 +58,9 @@ public enum VMBackup {
         }
         let destination = try Destination(url, lock: hooks.lock)
         defer { destination.discard() }
-        removeLeftovers(in: library)
+        // Files can only be cloned on the disk they are on: for a VM that was moved to another, next to it.
+        let workplace = isSameVolume(bundle.url, library) ? library : bundle.url.deletingLastPathComponent()
+        removeLeftovers(in: workplace)
 
         do { try bundle.acquireRunLock(role: .operation) } catch {
             throw bundle.isLocked ? BackupError.inUse(error.localizedDescription) : error
@@ -83,9 +85,9 @@ public enum VMBackup {
         try hooks.beforeClones()
 
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-        let librarySpace = Space(library, library: library, hooks: hooks)
+        let cloneSpace = Space(workplace, library: library, hooks: hooks)
         // While the VM runs, the clones keep what it overwrites. A disk without room for that gets none.
-        let staging = librarySpace.isLow() ? nil : try Staging(cloning: paths, of: bundle, in: library, cancellation: cancellation, lock: hooks.lock)
+        let staging = cloneSpace.isLow() ? nil : try Staging(cloning: paths, of: bundle, in: workplace, cancellation: cancellation, lock: hooks.lock)
         defer { staging?.remove() }
         /// The settings can be changed without the VM's lock.
         func checkSettings(in root: URL) throws {
@@ -116,8 +118,8 @@ public enum VMBackup {
         let noSpace = BackupError.noSpace(needed: space.reserve + total)
         func checkSpace() throws {
             if space.isLow(before: UInt64(BackupArchive.maximumPiece)) { throw noSpace }
-            if staging != nil, librarySpace.isLow() {
-                throw VitrineError.io("the disk with the VM library has less than \(formatBytes(librarySpace.reserve)) left, so the export was stopped")
+            if staging != nil, cloneSpace.isLow() {
+                throw VitrineError.io("the disk with the VM has less than \(formatBytes(cloneSpace.reserve)) left, so the export was stopped")
             }
         }
         try checkSpace()
@@ -270,7 +272,7 @@ public enum VMBackup {
 
     // MARK: Clones
 
-    /// Clones of the VM's files in a folder of the library, so that the VM can run while they are read.
+    /// Clones of the VM's files in a hidden folder on the same disk, so that the VM can run while they are read.
     /// The folder's lock file is locked while an export uses it.
     private final class Staging {
         static let prefix = ".vitrine-export-"
@@ -284,10 +286,10 @@ public enum VMBackup {
 
         /// Nil where files can't be cloned (only APFS can, and only within a volume), or the folder can't be
         /// locked; the files are never copied.
-        init?(cloning paths: [String], of bundle: VMBundle, in library: URL, cancellation: BackupCancellation, lock flock: (Int32) -> Int32) throws {
+        init?(cloning paths: [String], of bundle: VMBundle, in workplace: URL, cancellation: BackupCancellation, lock flock: (Int32) -> Int32) throws {
             let id = UUID().uuidString
-            let new = library.appendingPathComponent(Self.unlockedPrefix + id, isDirectory: true)
-            folder = library.appendingPathComponent(Self.prefix + id, isDirectory: true)
+            let new = workplace.appendingPathComponent(Self.unlockedPrefix + id, isDirectory: true)
+            folder = workplace.appendingPathComponent(Self.prefix + id, isDirectory: true)
             guard mkdir(new.path, 0o700) == 0 else { throw VitrineError.io("cannot create \(new.path): \(String(cString: strerror(errno)))") }
             guard case .held(let lock) = Self.lock(new, flock) else {
                 Self.delete(new)
@@ -534,6 +536,11 @@ public enum VMBackup {
         func isLow(before bytes: UInt64 = 0) -> Bool {
             hooks.freeSpace(folder).map { $0 < reserve + bytes } ?? false
         }
+    }
+
+    private static func isSameVolume(_ a: URL, _ b: URL) -> Bool {
+        var first = stat(), second = stat()
+        return stat(a.path, &first) == 0 && stat(b.path, &second) == 0 && first.st_dev == second.st_dev
     }
 
     /// Equal for folders that share their free space, as APFS volumes in one container (disk3s1, disk3s5) do.

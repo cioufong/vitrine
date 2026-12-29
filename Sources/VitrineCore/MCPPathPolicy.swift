@@ -99,14 +99,31 @@ public struct MCPPathPolicy: Sendable {
     /// holds a protected root (`~`, `~/Library`, `/`) counts as protected: scp -r would copy all of
     /// it, and pulling into it could write anywhere below. The allow list opens a path and what is
     /// below it, so allowing `~/.ssh` doesn't open `~`, which still holds the other roots.
+    /// A VM's package is more than its folder: allowing the disk it was moved to doesn't open it, only allowing itself does.
     static func check(_ resolved: String, allowed: [String], roots: [String]) -> String? {
+        if let package = package(of: resolved) {
+            return allowed.contains { isInside(resolved, $0) && isInside($0, package) } ? nil : package
+        }
         if allowed.contains(where: { isInside(resolved, $0) }) { return nil }
         if let root = roots.first(where: { isInside(resolved, $0) }) { return root }
         return roots.first { root in isInside(root, resolved) && !allowed.contains { isInside(root, $0) } }
     }
 
+    /// The VM, or Vitrine's own work on one (a move, a deletion, an export), that a path is or is in, wherever it is:
+    /// it holds the guest's password and disks, and settings that decide what of the Mac the guest gets.
+    static func package(of resolved: String) -> String? {
+        let parts = resolved.split(separator: "/")
+        guard let i = parts.firstIndex(where: { part in
+            let name = part.lowercased()
+            return name.hasSuffix(".\(VMBundle.pathExtension)") || workPrefixes.contains { name.hasPrefix($0) }
+        }) else { return nil }
+        return "/" + parts[...i].joined(separator: "/")
+    }
+
+    static let workPrefixes = [".vitrine-move-", ".vitrine-new-move-", ".vitrine-delete-", ".vitrine-export-", ".vitrine-new-export-"]
+
     /// The protected root `path` falls in or contains, or nil when the tools may use it. For a
-    /// folder, also every symlink inside it (scp -r copies what they point to).
+    /// folder, also every symlink inside it (scp -r copies what they point to), and every VM.
     public func protectedRoot(for path: String) -> String? {
         let allowed = allowList()
         let roots = protectedRoots
@@ -118,6 +135,7 @@ public struct MCPPathPolicy: Sendable {
               let walker = FileManager.default.enumerator(at: URL(fileURLWithPath: resolved),
                                                           includingPropertiesForKeys: [.isSymbolicLinkKey]) else { return nil }
         for case let item as URL in walker {
+            if Self.package(of: item.path) != nil, let root = check(Self.resolve(item.path)) { return root }
             guard (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true else { continue }
             if let root = check(Self.resolve(item.path)) { return root }
         }

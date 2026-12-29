@@ -59,6 +59,9 @@ So are `click`, `type_text` and `press_keys`: keyboard and mouse input can do an
 guest could, such as confirm a dialog or run a command in an open terminal. The server itself asks
 for no confirmation; these annotations are hints for the client.
 
+A VM that was moved to another folder or an external disk is used by its name like any other. No tool moves one; while its disk isn't
+connected, `list_vms` says so and it can't be started.
+
 ## Creating VMs
 
 `create_vm` returns at once. It starts a detached `vitrinectl create-linux`, `create-windows` or

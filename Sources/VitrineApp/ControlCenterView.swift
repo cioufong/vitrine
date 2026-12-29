@@ -11,7 +11,7 @@ struct ControlCenterView: View {
 
     var body: some View {
         Group {
-            if model.bundles.isEmpty {
+            if model.bundles.isEmpty, model.unavailable.isEmpty {
                 EmptyLibraryView()
             } else {
                 ScrollViewReader { proxy in
@@ -20,7 +20,7 @@ struct ControlCenterView: View {
                             ForEach(model.bundles, id: \.self) { b in
                                 Group {
                                     if let c = model.controller(for: b) {
-                                        VMCard(bundle: b, controller: c)
+                                        VMCard(bundle: b, controller: c, moves: model.moves)
                                     } else {
                                         UnreadableVMCard(bundle: b)
                                     }
@@ -33,6 +33,11 @@ struct ControlCenterView: View {
                                     }
                                 }
                                 .id(b)
+                            }
+                            ForEach(model.unavailable, id: \.pointer) { AwayVMCard(vm: $0) }
+                            ForEach(model.moveProblems.map { VMMoveText.message(for: $0) }, id: \.self) { problem in
+                                Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                         .padding(12)
@@ -134,11 +139,14 @@ struct VMCard: View {
     @Environment(\.openWindow) private var openWindow
     let bundle: VMBundle
     @ObservedObject var controller: VirtualMachineController
+    @ObservedObject var moves: VMMoves
     @State private var hovering = false
     /// Another process (vitrinectl) runs this VM; Vitrine can't start it meanwhile.
     @State private var externalOwner: pid_t?
 
     var isIdle: Bool { [.stopped, .suspended, .error].contains(controller.state) && externalOwner == nil }
+    /// It is moved or copied, and can't be used until that is done.
+    private var isBusy: Bool { moves.isMoving(bundle) || model.cloning[bundle.url.path] != nil }
 
     var body: some View {
         row
@@ -167,7 +175,7 @@ struct VMCard: View {
                 VMThumbnail(osVersion: controller.config.osVersionLabel, state: controller.state,
                             isLinux: controller.config.guestOS == .linux, isWindows: controller.config.guestOS == .windows,
                             image: NSImage(contentsOf: bundle.thumbnailURL), generation: model.thumbnailGeneration)
-                if externalOwner == nil && (hovering || controller.state == .running) {
+                if externalOwner == nil && !isBusy && (hovering || controller.state == .running) {
                     Button {
                         if isIdle { model.start(bundle) }
                         openWindow(id: "vm", value: bundle.url.path)
@@ -185,7 +193,19 @@ struct VMCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(bundle.name).font(.headline).lineLimit(1)
                 Text(controller.config.osVersionLabel).font(.subheadline).foregroundStyle(.secondary)
-                HStack(spacing: 5) {
+                if let progress = moves.progress[bundle.url.path] {
+                    HStack(spacing: 6) {
+                        ProgressView(value: progress.fraction) {
+                            Text(progress.stage == .copying ? "Moving…" : "Checking the copy…").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .controlSize(.small)
+                        Button { moves.cancel(bundle) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            .buttonStyle(.plain).help("Stop Moving")
+                            .accessibilityLabel("Stop Moving")
+                    }
+                } else if isBusy {
+                    ProgressView("Cloning…").controlSize(.small).font(.caption)
+                } else { HStack(spacing: 5) {
                     if let pid = externalOwner {
                         Circle().fill(VirtualMachineController.RunState.running.color).frame(width: 7, height: 7)
                         Text("Running in vitrinectl").font(.caption).foregroundStyle(.secondary)
@@ -198,7 +218,7 @@ struct VMCard: View {
                         Image(systemName: "puzzlepiece.extension.fill").font(.caption2).foregroundStyle(.secondary)
                             .help("Vitrine Agent connected")
                     }
-                }
+                } }
             }
             Spacer(minLength: 0)
             Button { openWindow(id: "config", value: bundle.url.path) } label: {
@@ -206,6 +226,7 @@ struct VMCard: View {
             }
             .buttonStyle(.borderless)
             .help("Configure")
+            .disabled(isBusy)
             .opacity(hovering ? 1 : 0.55)
         }
         .padding(10)
@@ -213,7 +234,7 @@ struct VMCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) {
-            guard externalOwner == nil else { return }
+            guard externalOwner == nil, !isBusy else { return }
             if isIdle { model.start(bundle) }
             openWindow(id: "vm", value: bundle.url.path)
         }
@@ -263,6 +284,16 @@ struct VMActionsMenu: View {
     var runsElsewhere = false
 
     var body: some View {
+        if model.moves.isMoving(bundle) {
+            Button("Stop Moving") { model.moves.cancel(bundle) }
+        } else if let cloning = model.cloning[bundle.url.path] {
+            Button("Stop Cloning") { cloning.cancel() }
+        } else {
+            actions
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
         let exportBlocker = VMExportSession.blocker(state: controller.state, hasLiveBackend: controller.hasLiveBackend,
                                                     runsElsewhere: runsElsewhere, isInstalling: bundle.isInstalling)
         let running = controller.state == .running || controller.state == .paused
@@ -303,6 +334,10 @@ struct VMActionsMenu: View {
         }
         .disabled(exportBlocker != nil)
         .help(exportBlocker.map { VMExportSession.text(for: $0) } ?? "")
+        Button("Move To…") { model.chooseMoveDestination(bundle) }.disabled(exportBlocker != nil)
+        if bundle.libraryURL != bundle.url {
+            Button("Move Back to Library…") { model.confirmMove(bundle, to: nil) }.disabled(exportBlocker != nil)
+        }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([bundle.url]) }
         Divider()
         Button("Remove…", role: .destructive) { model.delete(bundle) }.disabled(running || controller.hasLiveBackend)

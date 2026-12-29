@@ -49,7 +49,11 @@ VMs
   drivers <name> [--eject]               QEMU Windows: attach (or eject) a disc of virtio drivers for a guest
                                          without them, such as an imported one; run install.cmd from it
   drivers <name> --3d                    QEMU Windows with 3D on: install the 3D driver (viogpu3d) in the running guest
-  clone <name> <new-name>                Instant APFS clone with a fresh identity
+  clone <name> <new-name>                Instant APFS clone with a fresh identity (a full copy when the VM is on another disk)
+  move <name> --to FOLDER|library        Keep a VM that is shut down in another folder or on an external disk (APFS), or bring
+                                         it back. Its name and everything else stay; the original goes to the Trash
+  forget <name>                          Take a VM out of the library that was moved and can't be found any more.
+                                         Nothing is deleted on its disk
   convert <name>                         Move a Linux VM from Virtualization.framework to QEMU, which 3D needs.
                                          Takes a snapshot first; restoring it moves the VM back, as it was then
   export <name> <file.vitrinebackup> [--password-stdin]
@@ -228,10 +232,7 @@ func networkCommand(_ args: Args) throws {
     case "list":
         if networks.isEmpty { print("no networks (vitrinectl network create <name>)"); return }
         for n in networks {
-            let users = VMLibrary.list().compactMap { b -> String? in
-                guard let c = try? b.loadConfig(), c.network.mode == .network, c.network.networkName == n.name else { return nil }
-                return c.network.fixedIPv4.map { "\(c.name) (\($0))" } ?? c.name
-            }
+            let users = VMLibrary.users(ofNetwork: n.name).map { vm in vm.network.fixedIPv4.map { "\(vm.name) (\($0))" } ?? vm.name }
             let subnet = n.subnet ?? VmnetNetworks.activeSubnet(networkName: n.name).map { "auto: \($0)" } ?? "auto"
             print("\(n.name)\t\(n.kind == .shared ? "shared" : "host-only")\t\(subnet)\tDHCP \(n.dhcp ? "on" : "off")\t\(users.joined(separator: ", "))")
         }
@@ -250,7 +251,7 @@ func networkCommand(_ args: Args) throws {
     case "delete":
         let name = args.arg(1, "network name")
         guard networks.contains(where: { $0.name == name }) else { die("there is no network named \(name)") }
-        let users = VMLibrary.list().compactMap { try? $0.loadConfig() }.filter { $0.network.mode == .network && $0.network.networkName == name }
+        let users = VMLibrary.users(ofNetwork: name)
         guard users.isEmpty else { die("\(users.map(\.name).joined(separator: ", ")) still use \(name); move them to another network first") }
         try VirtualNetworks.save(networks.filter { $0.name != name })
         print("deleted network \(name)")
@@ -408,8 +409,8 @@ do {
         }
 
     case "list":
-        let vms = VMLibrary.list()
-        if vms.isEmpty { print("No VMs in \(VMLibrary.root.path)"); exit(0) }
+        let vms = VMLibrary.list(), unavailable = VMLibrary.unavailable()
+        if vms.isEmpty, unavailable.isEmpty { print("No VMs in \(VMLibrary.root.path)"); exit(0) }
         print("NAME".padding(toLength: 24, withPad: " ", startingAt: 0) + "STATE      CPU  MEMORY   DISK")
         for b in vms {
             // A VM whose config can't be read is still there: say so rather than leave it out.
@@ -425,6 +426,7 @@ do {
                   + "\(c.memoryMiB / 1024) GiB".padding(toLength: 9, withPad: " ", startingAt: 0)
                   + formatBytes(disk))
         }
+        for vm in unavailable { print(vm.name.padding(toLength: 24, withPad: " ", startingAt: 0) + "unavailable: \(vm.error.localizedDescription)") }
 
     case "info":
         let b = try VMLibrary.find(args.arg(0, "name"))
@@ -648,8 +650,26 @@ do {
     case "clone":
         let src = try VMLibrary.find(args.arg(0, "name"))
         let newName = args.arg(1, "new-name")
-        let out = try VMCloner.clone(src, to: VMLibrary.bundleURL(named: newName), newName: newName)
+        if let size = VMCloner.fullCopySize(of: src) {
+            fputs("\(src.name) is on another disk than the library: copying \(formatBytes(size)), which can take a while\n", stderr)
+        }
+        let out = stoppable(leaves: "no VM was created") { cancellation in
+            try VMCloner.clone(src, to: VMLibrary.bundleURL(named: newName), newName: newName, cancellation: cancellation)
+        }
         print("cloned \(src.name) → \(out.url.path)")
+
+    case "move":
+        try moveVM(args)
+
+    case "forget":
+        try args.requireKnown(options: [], flags: [])
+        let name = args.arg(0, "name")
+        guard let vm = VMLibrary.unavailable().first(where: { $0.name.lowercased() == name.lowercased() }) else {
+            _ = try VMLibrary.find(name)
+            die("\(name) can be used; `vitrinectl delete` deletes it")
+        }
+        try VMLibrary.remove(vm)
+        print("\(vm.name) is no longer in the library; nothing was deleted on its disk. To have it back, move its folder into \(VMLibrary.root.path)")
 
     case "convert":
         try args.requireKnown(options: [], flags: [])

@@ -146,9 +146,15 @@ public struct VMBundle: Sendable, Hashable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(config)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        guard !VMLocation.isPointer(url) else { throw movedError }
+        // Never makes the package's folder: a disk that was pulled out would get an empty VM where it was.
         try data.write(to: configURL, options: .atomic)
+        // For a moved VM the library keeps the network settings, to know them without its disk.
+        VMLibrary.refreshPointers(to: self)
     }
+
+    /// Whoever still has the VM where it was must not write there: that is the library's pointer to it now.
+    private var movedError: VitrineError { .backend("VM \(name) was moved to another folder; open it again") }
 
     /// Creates a new bundle directory with the given config. Fails if it already exists.
     @discardableResult
@@ -286,6 +292,8 @@ public struct VMBundle: Sendable, Hashable {
         if BundleLocks.shared.fd(for: key) != nil {
             throw VitrineError.backend("VM \(name) is already in use by this process")
         }
+        guard !VMLocation.isPointer(url) else { throw movedError }
+        try VMMove.checkIsSettled(self)
         let fd = open(key, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
         guard fd >= 0 else { throw VitrineError.io("cannot open \(key): \(String(cString: strerror(errno)))") }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
@@ -345,6 +353,7 @@ public struct VMBundle: Sendable, Hashable {
             }
         }
         BundleLocks.shared.set(fd, for: key)
+        VMLibrary.refreshPointers(to: self)
     }
 
     /// A line in the VM's log (same format as the controller's).
@@ -367,8 +376,25 @@ public struct VMBundle: Sendable, Hashable {
 
     public func releaseRunLock() {
         guard let fd = BundleLocks.shared.take(lockURL.path) else { return }
+        // A snapshot restore brings other settings.
+        VMLibrary.refreshPointers(to: self)
         ftruncate(fd, 0)
         close(fd) // drops the flock
+    }
+
+    /// Whether the disk went away under a VM that this process holds the lock of. A file on it that is open stays
+    /// dead, also when the disk is connected again at once.
+    public var hasLostItsDisk: Bool {
+        guard let fd = BundleLocks.shared.fd(for: lockURL.path) else { return false }
+        var info = stat()
+        return fstat(fd, &info) != 0
+    }
+
+    /// Whether the package whose lock this process holds is still the one at this path.
+    var isStillLocked: Bool {
+        guard let fd = BundleLocks.shared.fd(for: lockURL.path) else { return false }
+        var held = stat(), there = stat()
+        return fstat(fd, &held) == 0 && lstat(lockURL.path, &there) == 0 && held.st_dev == there.st_dev && held.st_ino == there.st_ino
     }
 
     /// Runs `body` while holding the bundle lock, so the VM can't be started (or modified by
@@ -457,14 +483,10 @@ public enum VMLibrary {
         root.appendingPathComponent("\(name).\(VMBundle.pathExtension)", isDirectory: true)
     }
 
-    /// The library's VMs. Bundles still being created (or whose creation was interrupted) are
-    /// left out unless `includingInstalling`.
+    /// The library's VMs, moved ones where they are; those that can't be found now are in `unavailable`.
+    /// Bundles still being created (or whose creation was interrupted) are left out unless `includingInstalling`.
     public static func list(includingInstalling: Bool = false) -> [VMBundle] {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
-        return items.filter { $0.pathExtension == VMBundle.pathExtension }
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            .map(VMBundle.init(url:))
+        entries().compactMap { if case .vm(let bundle) = $0 { return bundle } else { return nil } }
             .filter { includingInstalling || !$0.isInstalling }
     }
 
@@ -474,18 +496,29 @@ public enum VMLibrary {
         if expanded.hasSuffix(".\(VMBundle.pathExtension)") || expanded.contains("/") {
             let url = URL(fileURLWithPath: expanded)
             guard FileManager.default.fileExists(atPath: url.path) else { throw VitrineError.fileNotFound(url.path) }
-            return VMBundle(url: url)
+            // Only the library's own pointers count: one anywhere else could come from anyone.
+            guard MCPPathPolicy.resolve(url.deletingLastPathComponent().path) == MCPPathPolicy.resolve(root.path) else { return VMBundle(url: url) }
+            return try follow(url, strict: false)
         }
         let url = bundleURL(named: nameOrPath)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw VitrineError.fileNotFound("no VM named \(nameOrPath) in \(root.path)")
         }
-        return VMBundle(url: url)
+        return try follow(spelledAsThere(url), strict: false)
+    }
+
+    /// Most disks take `DEV` for `dev`; a VM has one name.
+    private static func spelledAsThere(_ url: URL) -> URL {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+        guard !names.contains(url.lastPathComponent),
+              let name = names.first(where: { $0.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame }) else { return url }
+        return url.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
     }
 
     /// Finds a VM by bundle name only, for callers that must not open a bundle elsewhere (the MCP
     /// server: a bundle an agent wrote to ~/Downloads could share the Mac's home). The name must be
-    /// a valid VM name, and the bundle, symlinks resolved, must be directly in the library.
+    /// a valid VM name, and the bundle, symlinks resolved, must be directly in the library, or where the library
+    /// says the user moved it, with the id it had then.
     public static func findByName(_ name: String, in library: URL = root) throws -> VMBundle {
         guard VMCreationJob.isValidVMName(name) else {
             throw VitrineError.invalidConfig("\(name) is not a VM name (letters, digits, . - _; no paths)")
@@ -498,7 +531,7 @@ public enum VMLibrary {
         guard parent == library.resolvingSymlinksInPath().standardizedFileURL.path else {
             throw VitrineError.invalidConfig("the VM \(name) is not in \(library.path)")
         }
-        return VMBundle(url: url)
+        return try follow(url, strict: true)
     }
 }
 

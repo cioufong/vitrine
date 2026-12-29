@@ -480,8 +480,17 @@ extension VMConfig {
 
 /// Full copy of a VM with a fresh identity. Disks are APFS clones.
 public enum VMCloner {
+    /// What a clone in `folder` takes of its disk when that isn't the VM's: everything is copied then, which takes a
+    /// while. nil on the same disk, where a clone is instant and takes nothing at first.
+    public static func fullCopySize(of source: VMBundle, to folder: URL = VMLibrary.root) -> UInt64? {
+        guard !VMMove.isSameVolume(source.url, folder) else { return nil }
+        let left = ["snapshots/", "cache/", "transfer/"]
+        return ((try? VMMove.items(of: source.url)) ?? []).filter { item in !left.contains { item.path.hasPrefix($0) } }.reduce(0) { $0 + $1.allocated }
+    }
+
     /// - Parameter change: made to the copy's configuration before anything is written.
-    public static func clone(_ source: VMBundle, to dest: URL, newName: String,
+    /// - Parameter cancellation: of the copying that a clone on another disk takes.
+    public static func clone(_ source: VMBundle, to dest: URL, newName: String, cancellation: BackupCancellation? = nil,
                              change: (inout VMConfig) throws -> Void = { _ in }) throws -> VMBundle {
         try source.withExclusiveLock {
             // A suspended guest's disks are consistent only with its saved memory, which a clone
@@ -511,23 +520,45 @@ public enum VMCloner {
             config.driverMedia = config.driverMedia.map(readOnlyReference)
             let fm = FileManager.default
             try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let size = fullCopySize(of: source, to: dest.deletingLastPathComponent())
+            if let size {
+                let space = VMBackup.Space(dest.deletingLastPathComponent(), library: VMLibrary.root, hooks: .init())
+                guard !space.isLow(before: size) else { throw BackupError.noSpace(needed: size + space.reserve) }
+            }
             guard mkdir(dest.path, 0o700) == 0 else { throw VitrineError.io("\(dest.path) already exists") }
             let out = VMBundle(url: dest)
             do {
+                if size != nil {
+                    // It takes a while: until it is whole nobody may use it, and Vitrine clears it away if this process dies.
+                    guard fm.createFile(atPath: out.installingMarkerURL.path, contents: nil) else { throw VitrineError.io("cannot write \(out.installingMarkerURL.path)") }
+                    try out.acquireRunLock(role: .operation)
+                }
                 // Disks and media inside the bundle, platform identity/NVRAM, EFI variables and the
                 // TPM (a clone without it would fail BitLocker/TPM-sealed secrets), credentials.
                 for f in files where fm.fileExists(atPath: source.resolve(f).path) {
                     let dst = out.resolve(f)
                     try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try DiskImage.clone(source.resolve(f), to: dst)
+                    var info = stat()
+                    if size != nil, lstat(source.resolve(f).path, &info) == 0, info.st_mode & S_IFMT == S_IFREG {
+                        // Not as large as the disk claims to be.
+                        try DiskImage.copySparse(from: source.resolve(f).path, size: UInt64(info.st_size), to: dst) { _ in try cancellation?.check() }
+                        _ = copyfile(source.resolve(f).path, dst.path, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_STAT))
+                    } else {
+                        try DiskImage.clone(source.resolve(f), to: dst)
+                    }
                 }
                 // machine-identifier.bin is intentionally not copied: the backend generates a new one,
                 // since two VMs with the same identifier must never run together.
                 config.rename(to: newName)
                 config.takeNewIdentity()
                 try out.saveConfig(config)
+                if size != nil {
+                    try fm.removeItem(at: out.installingMarkerURL)
+                    out.releaseRunLock()
+                }
             } catch {
-                try? fm.removeItem(at: dest)
+                try? fm.removeItemForcibly(at: dest)
+                if size != nil { out.releaseRunLock() }
                 throw error
             }
             return out

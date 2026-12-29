@@ -64,10 +64,7 @@ struct NetworksSettingsView: View {
     }
 
     private func users(of name: String) -> [String] {
-        VMLibrary.list().compactMap { b -> String? in
-            guard let c = try? b.loadConfig(), c.network.mode == .network, c.network.networkName == name else { return nil }
-            return c.name
-        }
+        VMLibrary.users(ofNetwork: name).map(\.name)
     }
 
     private func commit(_ list: [VirtualNetwork]) -> Bool {

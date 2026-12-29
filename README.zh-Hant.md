@@ -64,6 +64,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | Windows 11 on Arm／x64 | QEMU＋HVF／實驗性 TCG 模擬 |
 | 快照 | 以 APFS 複製套件內的磁碟，可選擇一併保存記憶體狀態；請見下方的快照安全性 |
 | 備份 | 將已關機的虛擬機器輸出成單一壓縮的 `.vitrinebackup` 檔案，可設定密碼；可在這台或另一台 Mac 上還原成新的虛擬機器。請見[備份與還原](#備份與還原) |
+| 其他資料夾或磁碟 | 已關機的虛擬機器可以放在任何資料夾或外接 APFS 磁碟，也能搬回來。請見[把虛擬機器放在別處](#把虛擬機器放在別處) |
 | 休眠／繼續執行 | VZ 與 QEMU，包含 Windows on Arm |
 | 結束 App 時的行為 | 預設會讓執行中的虛擬機器休眠；失敗時會回報，而不是默默丟棄狀態 |
 | 剪貼板 | macOS：文字、RTF、HTML、影像；Linux／Windows：文字與 PNG。透過 Vitrine agent 時，只有虛擬機器視窗（或其無縫模式視窗）在前景時才把 Mac 剪貼板傳給它，客體系統也只能在此時或失焦後 2 秒內改寫 Mac 剪貼板；密碼管理器標為隱藏或暫時的內容一律不分享。未由 Vitrine 安裝 agent 的 VZ 客體系統使用 VZ 的 SPICE 剪貼板，隨時都會共享；Vitrine 裝好 agent 後，下次從磁碟開機（不是從休眠繼續）才會移除 |
@@ -230,6 +231,7 @@ vitrinectl push deb ./notes /home/me/notes                # 複製進去（pull 
 vitrinectl console deb                                    # 序列主控台；Ctrl-] 中斷連接
 vitrinectl export deb ~/Desktop/deb.vitrinebackup         # 備份已關機的虛擬機器；會詢問密碼
 vitrinectl import ~/Desktop/deb.vitrinebackup --name deb2 # 還原成新的虛擬機器
+vitrinectl move deb --to /Volumes/T7/VMs                  # 放到外接磁碟；--to library 可搬回來
 vitrinectl import old.utm                                 # 或 .vmwarevm/.pvm/.vbox/.ova，或 .qcow2/.vmdk/.vhdx/.vdi 磁碟
 open 'vitrine://start?vm=deb'                             # 從腳本 start/show/suspend/stop
 vitrinectl list
@@ -288,6 +290,22 @@ Vitrine 會在還原後逐一列出：共享資料夾、套件以外的檔案、
 3D 加速也會保持開啟，讓客體系統可以接觸到這台 Mac 上更多的圖形軟體，直到你在「組態」▸「硬體」▸「圖形」中將它關閉。
 
 哪些已用真實的虛擬機器驗證、哪些沒有，請見 [docs/verification.md](docs/verification.md)（英文）。
+
+### 把虛擬機器放在別處
+
+已關機的虛擬機器可以放在其他資料夾或外接磁碟：在控制中心的虛擬機器選單選擇 **搬到…**，或執行
+`vitrinectl move <虛擬機器> --to <資料夾>`。選擇 **搬回虛擬機器庫…** 或使用 `--to library` 就能搬回來。
+名稱、識別資訊、快照和設定都不變，使用方式也一樣；AI 代理可以照常使用，但不能搬移虛擬機器。
+
+- **磁碟** 必須是 APFS 格式，並直接連接這台 Mac。網路資料夾、會與雲端同步的資料夾和其他格式的磁碟都不接受。
+  「磁碟工具程式」可以把磁碟格式化為 APFS，但會清除磁碟上的內容。
+- **原本那份會移到** 它所在磁碟的垃圾桶，而且是在複本寫完並完整讀回檢查之後。搬到另一個磁碟時，清空垃圾桶之前它仍會佔用空間。
+  搬移如果被取消、強制結束或遇到停電，虛擬機器會留在原處，或是完成搬移；Vitrine 下次執行時會收拾乾淨。
+- **磁碟沒有接上時**，虛擬機器會變暗並顯示磁碟名稱。如果在虛擬機器執行中拔掉磁碟，Vitrine 會在幾秒內把它關掉，
+  還沒儲存的內容會遺失：請先關機並退出磁碟。
+- **拿到磁碟的人** 都能讀取上面的虛擬機器和它的帳號密碼，除非磁碟有加密。搬到沒有加密的磁碟之前，Vitrine 會先提醒。
+- **磁碟再也找不回來時**：在虛擬機器選單選擇 *從虛擬機器庫移除…*，或執行 `vitrinectl forget <虛擬機器>`，就會從虛擬機器庫移除，
+  不會動到任何磁碟。要找回來，請在 Finder 中把它的 `.vitrinevm` 資料夾移進虛擬機器庫；要在另一台 Mac 使用，也是同樣的做法。
 
 ### 測試
 
