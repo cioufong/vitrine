@@ -277,11 +277,13 @@ extension VMBackup {
             // Settings can be away for a moment, while a snapshot is restored or a VM is renamed.
             if attempt > 0 { hooks.beforeLookingAgain() }
             var unreadable: [VMBundle] = []
+            // Moved VMs: the library knows the id even while their disk isn't connected. One it can't read may be this.
+            if VMLibrary.pointers(in: library).contains(where: { $0.location.map { $0.vmID == id } ?? true }) { return true }
             for name in try FileManager.default.contentsOfDirectory(atPath: library.path) where name != own.url.lastPathComponent {
                 let bundle = VMBundle(url: library.appendingPathComponent(name, isDirectory: true))
                 var isFolder: ObjCBool = false
                 guard bundle.url.pathExtension == VMBundle.pathExtension,
-                      FileManager.default.fileExists(atPath: bundle.url.path, isDirectory: &isFolder), isFolder.boolValue else { continue }
+                      FileManager.default.fileExists(atPath: bundle.url.path, isDirectory: &isFolder), isFolder.boolValue, !VMLocation.isPointer(bundle.url) else { continue }
                 if let data = try? Data(contentsOf: bundle.configURL), let identity = try? JSONDecoder().decode(Identity.self, from: data) {
                     if identity.id == id, !isLeftover(bundle) { return true }
                 } else {

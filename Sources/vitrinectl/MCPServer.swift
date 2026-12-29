@@ -372,9 +372,9 @@ enum MCPServer {
             return [text("deleted \(b.name)")]
         },
         Tool(name: "list_vms", title: "List VMs",
-             description: "Lists the VMs in the Vitrine library with their state (running, suspended, stopped), OS, size, network and whether they are isolated from the Mac.",
+             description: "Lists the VMs in the Vitrine library with their state (running, suspended, stopped, or unavailable when the disk it is on is not connected), OS, size, network and whether they are isolated from the Mac.",
              readOnly: true) { _ in
-            [text(json(VMLibrary.list().map(summary)))]
+            [text(json(VMLibrary.list().map(summary) + VMLibrary.unavailable().map { ["name": $0.name, "state": "unavailable", "reason": $0.error.localizedDescription] }))]
         },
         Tool(name: "vm_info", title: "VM details",
              description: "A VM's state, guest IP address (when it has a DHCP lease) and full configuration.",

@@ -122,10 +122,10 @@ public enum VmnetNetworks {
 
     /// Fixed addresses of the library's VMs on network `name`.
     private static func reservations(for name: String, in subnet: IPv4Subnet) -> [(ether_addr_t, UInt32)] {
-        VMLibrary.list().compactMap { bundle -> (ether_addr_t, UInt32)? in
-            guard let c = try? bundle.loadConfig(), c.network.mode == .network, c.network.networkName == name,
-                  let fixed = c.network.fixedIPv4, subnet.contains(fixed), let ip = IPv4Subnet.parse(fixed),
-                  subnet.assignableRange.contains(ip), let mac = etherAddress(c.network.macAddress) else { return nil }
+        // Also of VMs whose disk isn't connected: it can be before the network stops.
+        VMLibrary.users(ofNetwork: name).compactMap { vm -> (ether_addr_t, UInt32)? in
+            guard let fixed = vm.network.fixedIPv4, subnet.contains(fixed), let ip = IPv4Subnet.parse(fixed),
+                  subnet.assignableRange.contains(ip), let mac = etherAddress(vm.network.macAddress) else { return nil }
             return (mac, ip)
         }
     }

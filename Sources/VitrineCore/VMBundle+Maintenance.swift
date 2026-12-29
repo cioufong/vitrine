@@ -11,14 +11,22 @@ public extension VMBundle {
         try withExclusiveLock {
             try check()
             let fm = FileManager.default
-            if trash { return try trashWhileLocked() } // its network's keys stay, as it can be put back
+            // Of a VM that was moved out of the library. They go last: until then the VM is there, or known to be missing.
+            let pointers = VMLibrary.pointers(to: url).map(\.url)
+            func removePointers() { for pointer in pointers { try? VMLibrary.removePointer(pointer) } }
+            if trash { // its network's keys stay, as it can be put back
+                let trashed = try trashWhileLocked()
+                removePointers()
+                return trashed
+            }
             let id = try? loadConfig().id
             let retired = url.deletingLastPathComponent().appendingPathComponent(".vitrine-delete-\(UUID().uuidString)")
             try fm.moveItem(at: url, to: retired)
             do {
                 try fm.removeItemForcibly(at: retired)
+                removePointers()
                 // A copy made in the Finder has the same ID, and uses the same item.
-                if let id, !VMLibrary.list().contains(where: { (try? $0.loadConfig().id) == id }) { GatewaySecrets.forget(id) }
+                if let id, !VMLibrary.hasVM(withID: id) { GatewaySecrets.forget(id) }
             } catch {
                 // Preserve the recoverable package if deletion fails. Never overwrite a new VM
                 // that another creator has meanwhile installed under the old name.

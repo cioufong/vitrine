@@ -228,10 +228,7 @@ func networkCommand(_ args: Args) throws {
     case "list":
         if networks.isEmpty { print("no networks (vitrinectl network create <name>)"); return }
         for n in networks {
-            let users = VMLibrary.list().compactMap { b -> String? in
-                guard let c = try? b.loadConfig(), c.network.mode == .network, c.network.networkName == n.name else { return nil }
-                return c.network.fixedIPv4.map { "\(c.name) (\($0))" } ?? c.name
-            }
+            let users = VMLibrary.users(ofNetwork: n.name).map { vm in vm.network.fixedIPv4.map { "\(vm.name) (\($0))" } ?? vm.name }
             let subnet = n.subnet ?? VmnetNetworks.activeSubnet(networkName: n.name).map { "auto: \($0)" } ?? "auto"
             print("\(n.name)\t\(n.kind == .shared ? "shared" : "host-only")\t\(subnet)\tDHCP \(n.dhcp ? "on" : "off")\t\(users.joined(separator: ", "))")
         }
@@ -250,7 +247,7 @@ func networkCommand(_ args: Args) throws {
     case "delete":
         let name = args.arg(1, "network name")
         guard networks.contains(where: { $0.name == name }) else { die("there is no network named \(name)") }
-        let users = VMLibrary.list().compactMap { try? $0.loadConfig() }.filter { $0.network.mode == .network && $0.network.networkName == name }
+        let users = VMLibrary.users(ofNetwork: name)
         guard users.isEmpty else { die("\(users.map(\.name).joined(separator: ", ")) still use \(name); move them to another network first") }
         try VirtualNetworks.save(networks.filter { $0.name != name })
         print("deleted network \(name)")
@@ -408,8 +405,8 @@ do {
         }
 
     case "list":
-        let vms = VMLibrary.list()
-        if vms.isEmpty { print("No VMs in \(VMLibrary.root.path)"); exit(0) }
+        let vms = VMLibrary.list(), unavailable = VMLibrary.unavailable()
+        if vms.isEmpty, unavailable.isEmpty { print("No VMs in \(VMLibrary.root.path)"); exit(0) }
         print("NAME".padding(toLength: 24, withPad: " ", startingAt: 0) + "STATE      CPU  MEMORY   DISK")
         for b in vms {
             // A VM whose config can't be read is still there: say so rather than leave it out.
@@ -425,6 +422,7 @@ do {
                   + "\(c.memoryMiB / 1024) GiB".padding(toLength: 9, withPad: " ", startingAt: 0)
                   + formatBytes(disk))
         }
+        for vm in unavailable { print(vm.name.padding(toLength: 24, withPad: " ", startingAt: 0) + "unavailable: \(vm.error.localizedDescription)") }
 
     case "info":
         let b = try VMLibrary.find(args.arg(0, "name"))

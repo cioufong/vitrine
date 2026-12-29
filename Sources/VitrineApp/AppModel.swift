@@ -189,7 +189,10 @@ final class AppModel: ObservableObject {
         self.exportSession = exportSession ?? VMExportSession()
         Self.recoverLibraryAtLaunch()
         let library = VMLibrary.root
-        Task.detached(priority: .utility) { VMBackup.removeLeftovers(in: library) }
+        Task.detached(priority: .utility) {
+            // The clones of a moved VM's export are next to it.
+            for folder in Set([library] + VMLibrary.movedPackages(in: library).map { $0.deletingLastPathComponent() }) { VMBackup.removeLeftovers(in: folder) }
+        }
         refresh()
         AppModel.shared = self
         thumbnailTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
@@ -345,7 +348,7 @@ final class AppModel: ObservableObject {
         for b in bundles { controllers[b.url.path]?.reloadConfig() }
         // A VM being created (by vitrinectl, say) appears once its marker goes, which the library
         // watcher doesn't see (it is inside the bundle): look again while one is in progress.
-        if !pendingCreationCheck, VMLibrary.list(includingInstalling: true).count > bundles.count {
+        if !pendingCreationCheck, VMLibrary.list(includingInstalling: true).contains(where: \.isInstalling) {
             pendingCreationCheck = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 MainActor.assumeIsolated {
