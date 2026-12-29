@@ -557,7 +557,7 @@ public enum VMCloner {
                     out.releaseRunLock()
                 }
             } catch {
-                try? fm.removeItem(at: dest)
+                try? fm.removeItemForcibly(at: dest)
                 if size != nil { out.releaseRunLock() }
                 throw error
             }

@@ -277,6 +277,17 @@ final class VMMoveTests: XCTestCase {
         }
     }
 
+    /// Killed while the old pointer was being removed: its folder is there, empty.
+    func testTheEmptyFolderOfTheOldPointerIsNoObstacle() throws {
+        let moved = try move(try makeVM(), to: far).bundle
+        XCTAssertThrowsError(try move(moved, to: nil, hooks(crashAfter: .trashed)))
+        let work = try XCTUnwrap(try fm.contentsOfDirectory(atPath: library.path).first { $0.hasPrefix(".vitrine-move-") })
+        try fm.removeItem(at: library.appendingPathComponent(work).appendingPathComponent("dev.vitrinevm/location.json"))
+        XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [])
+        XCTAssertEqual(VMLibrary.list().map(\.name), ["dev"])
+        try checkClean("empty folder")
+    }
+
     /// Another folder took the VM's place during the move, with the same settings: it is not what was copied.
     func testADuplicateThatTookThePlaceIsLeftAlone() throws {
         let vm = try makeVM(), other = trash.appendingPathComponent("other.vitrinevm"), away = trash.appendingPathComponent("away.vitrinevm")

@@ -92,8 +92,7 @@ final class AppModel: ObservableObject {
             if !importSession.isBusy, !exportSession.isBusy, !moves.isBusy, cloning.isEmpty { return true }
         }
         if moves.isBusy || !cloning.isEmpty {
-            let title = moves.isBusy ? String(localized: "A virtual machine is being moved") : String(localized: "A virtual machine is being cloned")
-            guard Self.confirmStoppingMove(title) else { return false }
+            guard moves.isBusy ? Self.confirmStoppingMove(String(localized: "A virtual machine is being moved")) : Self.confirmStoppingClone() else { return false }
             if !importSession.isBusy, !exportSession.isBusy { return true }
         }
         guard exportSession.isBusy else { return Self.confirmStoppingImport() }
@@ -123,6 +122,17 @@ final class AppModel: ObservableObject {
         alert.informativeText = String(localized: "Quitting stops the move. The virtual machine stays as it was.")
         alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
         alert.addButton(withTitle: String(localized: "Stop Move and Quit"))
+        alert.alertStyle = .warning
+        NSApp.activate()
+        return alert.runModal() != .alertFirstButtonReturn
+    }
+
+    private static func confirmStoppingClone() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "A virtual machine is being cloned")
+        alert.informativeText = String(localized: "Quitting stops cloning and removes the unfinished clone. The original is not changed.")
+        alert.addButton(withTitle: String(localized: "Keep Vitrine Open"))
+        alert.addButton(withTitle: String(localized: "Stop Cloning and Quit"))
         alert.alertStyle = .warning
         NSApp.activate()
         return alert.runModal() != .alertFirstButtonReturn

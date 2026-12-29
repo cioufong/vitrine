@@ -17045,6 +17045,50 @@
           }
         }
       }
+    },
+    "Quitting stops cloning and removes the unfinished clone. The original is not changed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了すると複製を中止し、作りかけの複製を削除します。元の仮想マシンは変更されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出会停止克隆并移除未完成的克隆。原来的虚拟机不会改变。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束會停止複製，並移除未完成的複本。原本的虛擬機器不會變動。"
+          }
+        }
+      }
+    },
+    "Stop Cloning and Quit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製を中止して終了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止克隆并退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止複製並結束"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

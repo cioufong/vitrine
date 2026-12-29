@@ -470,6 +470,8 @@ public enum VMMove {
         }
         func isTwice(_ location: VMLocation) -> Bool { !location.candidates(among: volumes).isEmpty }
 
+        // The removal of an old pointer that was cut short leaves its folder. Goes only when it is empty.
+        rmdir(aside.path)
         let says = VMLocation.isPointer(entry) ? VMLocation.read(from: entry) : nil
         let isDone: Bool
         if let to = note.to {
