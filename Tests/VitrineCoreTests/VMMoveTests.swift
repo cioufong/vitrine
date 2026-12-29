@@ -442,6 +442,31 @@ final class VMMoveTests: XCTestCase {
         try checkClean("original")
     }
 
+    /// The VM was forgotten and its original deleted: a copy that the move left is never removed unasked, and without one nothing is left to say.
+    func testAForgottenVMWhoseOriginalIsDeleted() throws {
+        for step in [VMMove.Hooks.Step.switched, .unmarked, .copied] {
+            XCTAssertThrowsError(try move(try makeVM(), to: far, hooks(crashAfter: step)))
+            let entry = library.appendingPathComponent("dev.vitrinevm"), copy = far.appendingPathComponent("dev.vitrinevm")
+            try fm.removeItemForcibly(at: entry)
+            if step != .copied {
+                guard case .onlyOriginal(_, let original)? = VMMove.finishInterrupted(in: library, hooks: hooks()).first else { return XCTFail("\(step)") }
+                try fm.removeItemForcibly(at: URL(fileURLWithPath: original))
+            }
+            let problems = VMMove.finishInterrupted(in: library, hooks: hooks())
+            if step == .unmarked {
+                XCTAssertEqual(problems, []) // it is a VM as any other
+                XCTAssertTrue(fm.fileExists(atPath: copy.path))
+            } else {
+                guard case .left(_, let path)? = problems.first else { return XCTFail("\(step): \(problems)") }
+                XCTAssertTrue(fm.fileExists(atPath: path + "/disk.img"), path)
+                try fm.removeItemForcibly(at: URL(fileURLWithPath: path))
+                XCTAssertEqual(VMMove.finishInterrupted(in: library, hooks: hooks()), [], "\(step)")
+            }
+            try checkClean("\(step)")
+            try? fm.removeItemForcibly(at: copy)
+        }
+    }
+
     func testARunningVMIsRefused() throws {
         let vm = try makeVM()
         try vm.acquireRunLock()

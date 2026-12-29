@@ -89,7 +89,7 @@ public enum VMMove {
             case .notTrashed(let path, let reason):
                 return "the VM was moved, but the original couldn't be put in the Trash (\(reason.localizedDescription)). Delete it yourself: \(path)"
             case .onlyOriginal(let name, let original):
-                return "\(name) isn't in the library any more, nor where it was moved to, but the original is still in \(original). Move it into the library to use it, or delete it if you don't need it"
+                return "\(name) isn't in the library any more, but the original is still in \(original). Move it into the library to use it, or delete it if you don't need it"
             case .left(let name, let path): return "something is left of a move of \(name) in \(path); look at it and delete it yourself"
             case .unreadable(let path): return "the note of an interrupted move at \(path) can't be read"
             case .failed(let name, let reason): return "a move of \(name) can't be finished yet: \(reason.localizedDescription)"
@@ -616,10 +616,17 @@ public enum VMMove {
         } else if !isVM(entry) {
             if isForgotten {
                 if let original { return .onlyOriginal(name: note.name, original: original) }
-                return .left(name: note.name, path: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
+                // A copy may be the last there is of the VM, so it is the user's to delete. Without one, only the note is left to go.
+                let target = note.to.flatMap(place), hidden = target?.deletingLastPathComponent().appendingPathComponent(prefix + id.uuidString).appendingPathComponent(package)
+                var copies: [String] = []
+                if let target, marker(target) == id.uuidString { copies.append(target.path) }
+                if let hidden, fm.fileExists(atPath: hidden.path) { copies.append(hidden.path) }
+                if !copies.isEmpty { return .left(name: note.name, path: copies.joined(separator: ", ")) }
+            } else if let original {
+                return .putAside(name: note.name, original: original)
+            } else {
+                return .replaced(name: note.name, by: entry.path, left: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
             }
-            if let original { return .putAside(name: note.name, original: original) }
-            return .replaced(name: note.name, by: entry.path, left: ([work.path] + [note.to.flatMap(place)?.path].compactMap { $0 }).joined(separator: ", "))
         }
 
         // The original, put aside, with something else in its place by now: neither may go.

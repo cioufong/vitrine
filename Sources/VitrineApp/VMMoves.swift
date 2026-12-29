@@ -177,7 +177,7 @@ enum VMMoveText {
         case .notTrashed(let path, let reason):
             return String(localized: "The original couldn't be put in the Trash: \(message(for: reason, bundle: bundle)) Delete it yourself: \(path)", bundle: bundle)
         case .onlyOriginal(let name, let original):
-            return String(localized: "“\(name)” isn't in the library any more, nor where it was moved to. The original is still in \(original). Move it into the library to use it, or delete it if you don't need it.", bundle: bundle)
+            return String(localized: "“\(name)” isn't in the library any more. The original is still in \(original). Move it into the library to use it, or delete it if you don't need it.", bundle: bundle)
         case .left(let name, let path):
             return String(localized: "Something is left of the move of “\(name)” in \(path). Look at it and delete it yourself.", bundle: bundle)
         case .unreadable(let path): return String(localized: "The record of an interrupted move in \(path) can't be read.", bundle: bundle)

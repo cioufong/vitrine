@@ -669,12 +669,11 @@ do {
             die("\(name) can be used; `vitrinectl delete` deletes it")
         }
         try VMLibrary.remove(vm)
-        let problems = VMMove.finishInterrupted()
+        for problem in VMMove.finishInterrupted() { fputs("note: \(problem.localizedDescription)\n", stderr) }
         if FileManager.default.fileExists(atPath: vm.pointer.path) {
             print("\(vm.name) is again what it was before the interrupted move" + ((try? VMLibrary.find(vm.name)).map { ": \($0.url.path)" } ?? ""))
             break
         }
-        for problem in problems { fputs("note: \(problem.localizedDescription)\n", stderr) }
         print("\(vm.name) is no longer in the library; nothing was deleted on its disk. To have it back, move its folder into \(VMLibrary.root.path)")
 
     case "convert":
