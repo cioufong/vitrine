@@ -707,6 +707,12 @@ public enum VMMove {
         defer { close(output) }
         // Past the cache, so that what is read back comes from the disk.
         _ = fcntl(output, F_NOCACHE, 1)
+        // APFS fills the short gaps between writes, so they are given back once what follows is written.
+        var end: off_t = 0
+        func punchGap(upTo next: off_t) {
+            var hole = fpunchhole_t(fp_flags: 0, reserved: 0, fp_offset: end, fp_length: (next - end) & ~4095)
+            if hole.fp_length > 0 { _ = fcntl(output, F_PUNCHHOLE, &hole) }
+        }
         var size: off_t = 0
         let hash = try readFile(from, cancellation: cancellation, size: &size, done: done) { bytes, offset in
             // Zeros within: a part of the file that nothing is written to stays empty.
@@ -724,9 +730,12 @@ public enum VMMove {
                     }
                     written += n
                 }
+                punchGap(upTo: offset + off_t(start))
+                end = offset + off_t(start + part.count)
             }
         }
         guard ftruncate(output, size) == 0 else { throw VitrineError.io("cannot write \(to.path): \(String(cString: strerror(errno)))") }
+        punchGap(upTo: size)
         return hash
     }
 

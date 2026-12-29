@@ -277,6 +277,29 @@ final class VMMoveTests: XCTestCase {
         }
     }
 
+    /// APFS fills short gaps between writes: a copy made without giving them back takes much more space than the VM did.
+    func testTheCopyTakesNoMoreSpace() throws {
+        let vm = try makeVM(), disk = vm.url.appendingPathComponent("disk.img")
+        let file = try FileHandle(forWritingTo: disk), size: UInt64 = 64 << 20
+        try file.truncate(atOffset: 0)
+        try file.truncate(atOffset: size)
+        for offset in stride(from: 0, to: size, by: 1 << 19) {
+            try file.seek(toOffset: offset)
+            try file.write(contentsOf: Data(repeating: UInt8(offset >> 19) | 1, count: 1 << 16))
+            var hole = fpunchhole_t(fp_flags: 0, reserved: 0, fp_offset: off_t(offset) + (1 << 16), fp_length: (1 << 19) - (1 << 16))
+            XCTAssertEqual(fcntl(file.fileDescriptor, F_PUNCHHOLE, &hole), 0)
+        }
+        try file.close()
+        func allocated(_ url: URL) -> Int64 { var info = stat(); return lstat(url.path, &info) == 0 ? info.st_blocks * 512 : -1 }
+        let before = try Data(contentsOf: disk)
+        let moved = try move(vm, to: far).bundle
+        XCTAssertLessThan(allocated(moved.url.appendingPathComponent("disk.img")), 16 << 20)
+        // The disk with the temporary folder does it; a small new one may not.
+        let back = try move(moved, to: nil).bundle.url.appendingPathComponent("disk.img")
+        XCTAssertEqual(try Data(contentsOf: back), before)
+        XCTAssertLessThan(allocated(back), 16 << 20)
+    }
+
     /// Killed while the old pointer was being removed: its folder is there, empty.
     func testTheEmptyFolderOfTheOldPointerIsNoObstacle() throws {
         let moved = try move(try makeVM(), to: far).bundle
