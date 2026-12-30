@@ -81,6 +81,7 @@ struct NetworkAdapterSection: View {
                 Text("Disconnected").tag(Source.none)
             }
             caption
+            if config.guestOS == .oldMac { Text(OldMacText.securityNote).font(.caption).foregroundStyle(.secondary) }
             LabeledContent("MAC address", value: config.network.macAddress).textSelection(.enabled)
             if let ip = controller.bundle.guestIPAddress(config) {
                 LabeledContent("IP address", value: ip).textSelection(.enabled)
@@ -166,7 +167,9 @@ struct NetworkAdapterSection: View {
                  : "The VM reaches the other VMs on “\(name)” and this Mac, but not the internet. Needs macOS 26 or later.")
             windowsSharesNote
         case .offline:
-            note("The VM reaches nothing: not the internet, not this Mac, not other VMs. Commands and files still go through the guest agent.")
+            note(config.supportsAgent
+                 ? "The VM reaches nothing: not the internet, not this Mac, not other VMs. Commands and files still go through the guest agent."
+                 : "The VM reaches nothing: not the internet, not this Mac, not other VMs.")
             windowsSharesNote
         case .allowedSites:
             note(config.network.gateway?.route == .allowlist

@@ -60,6 +60,9 @@ public enum QEMUArguments {
         /// A `-netdev` backend replacing user-mode networking (vmnet and bridged networks), without
         /// `id`. Forwards, the SSH and agent ports and Samba ride on user networking and are left out.
         public var netdev: String?
+        /// Old Macs: the disc in the drive, and whether this start is from it.
+        public var disc: URL?
+        public var startsFromDisc = false
         public init(withTPM: Bool, incomingState: URL? = nil, agentTCPPort: UInt16? = nil, sshPort: UInt16? = nil,
                     smbCommand: String? = nil) {
             self.withTPM = withTPM; self.incomingState = incomingState; self.agentTCPPort = agentTCPPort; self.sshPort = sshPort
@@ -87,6 +90,10 @@ public enum QEMUArguments {
     public static func build(config: VMConfig, bundle: VMBundle, env: QEMUEnvironment, sockets: QEMUSockets,
                              options: Options) -> [String] {
         let arch = config.effectiveArchitecture
+        if arch == .ppc {
+            return buildOldMac(config: config, bundle: bundle, sockets: sockets, options: options,
+                               disc: options.disc, fromDisc: options.startsFromDisc)
+        }
         let windows = config.guestOS == .windows
         let threeD = config.display.acceleration3D
         // `-name` is a QemuOpts list: name the key and double commas so "Work, 2" stays one value.
@@ -100,6 +107,7 @@ public enum QEMUArguments {
         switch arch {
         case .aarch64:
             a += ["-machine", "virt,highmem=on,gic-version=max", "-accel", threeD ? "hvf,ipa-granule-size=0x1000" : "hvf", "-cpu", "host"]
+        case .ppc: preconditionFailure("buildOldMac makes this command line")
         case .x86_64:
             // x86-64-v2 without AVX: Windows 11 under TCG crashed with AVX exposed (`max`: bugcheck 0x3B
             // in OOBE; Skylake: AppXSvc fail-fast inside ucrtbase's vectorised routines, so OOBE never
@@ -234,7 +242,7 @@ public enum QEMUArguments {
             }
         case (.aarch64, false):
             a += ["-device", "virtio-gpu-pci", "-display", "none", "-vnc", "unix:\(sockets.vnc.path)"]
-        case (.x86_64, _):
+        case (.x86_64, _), (.ppc, _):
             // Windows Setup needs a linear framebuffer, which OVMF only provides on standard VGA (on
             // virtio-vga it drives the virtio-gpu side and Setup runs on a black screen). After setup
             // the guest moves to virtio-vga, where the viogpudo driver gives it real resolutions.
@@ -252,22 +260,8 @@ public enum QEMUArguments {
         // add device properties). Without one QEMU assigns its own.
         let mac = VMConfig.NetworkConfig.isMACAddress(config.network.macAddress) ? ",mac=\(config.network.macAddress)" : ""
         let slot = likeVZ ? ",addr=0x1" : ""
-        if config.network.isConnected, let netdev = options.netdev {
-            a.insert(contentsOf: ["-netdev", "\(netdev),id=net0", "-device", "\(nic),netdev=net0\(mac)\(slot)"],
-                     at: likeVZ ? firstDevice : a.count)
-        } else if config.network.isConnected, config.network.mode != .gateway { // never QEMU's network instead of a gateway
-            var fwd = config.network.mode == .hostOnly ? ",restrict=on" : ""
-            fwd += options.agentTCPPort.map { ",hostfwd=tcp:127.0.0.1:\($0)-:\(agentGuestTCPPort)" } ?? ""
-            // validate() rejects these; never splice an unchecked address into the option string.
-            for f in config.network.portForwards where VMConfig.PortForward.isListenAddress(f.hostAddress) {
-                fwd += ",hostfwd=\(f.proto.rawValue):\(f.hostAddress):\(f.hostPort)-:\(f.guestPort)"
-            }
-            fwd += options.sshPort.map { ",hostfwd=tcp:127.0.0.1:\($0)-:22" } ?? ""
-            // QEMU option values escape commas by doubling them.
-            fwd += options.smbCommand.map {
-                ",guestfwd=tcp:\(SambaServer.guestAddress):445-cmd:\($0.replacingOccurrences(of: ",", with: ",,"))"
-            } ?? ""
-            a.insert(contentsOf: ["-netdev", "user,id=net0\(fwd)", "-device", "\(nic),netdev=net0\(mac)\(slot)"],
+        if let netdev = networkBackend(config: config, options: options) {
+            a.insert(contentsOf: ["-netdev", netdev, "-device", "\(nic),netdev=net0\(mac)\(slot)"],
                      at: likeVZ ? firstDevice : a.count)
         }
 
@@ -309,21 +303,45 @@ public enum QEMUArguments {
                                               : "tpm-tis,tpmdev=tpm0"]
         }
 
-        // Serial console: the first UART (PL011 on aarch64 virt, COM1 on q35), on a socket for
-        // `vitrinectl console` and copied to console.log.
-        a += ["-chardev", "socket,id=ser0,path=\(sockets.serial.path),server=on,wait=off,logfile=\(qemuEscape(bundle.consoleLogURL.path)),logappend=on",
-              "-serial", "chardev:ser0"]
-        // GDB remote stub for kernel debugging, on loopback only.
-        if let port = config.features.gdbPort { a += ["-gdb", "tcp:127.0.0.1:\(port)"] }
-
-        // Control plane.
-        a += ["-qmp", "unix:\(sockets.qmp.path),server=on,wait=off"]
-        a += ["-qmp", "unix:\(sockets.qmpTools.path),server=on,wait=off"]
+        a += hostChannels(config: config, bundle: bundle, sockets: sockets)
         // Windows keeps the RTC in local time, everything else in UTC.
         a += ["-rtc", windows ? "base=localtime" : "base=utc"]
         if let state = options.incomingState {
             a += ["-incoming", "file:\(state.path)"]
         }
+        return a
+    }
+
+    /// The `-netdev` value for the adapter `net0`, or nil without a network.
+    static func networkBackend(config: VMConfig, options: Options) -> String? {
+        guard config.network.isConnected else { return nil }
+        if let netdev = options.netdev { return "\(netdev),id=net0" }
+        guard config.network.mode != .gateway else { return nil } // never QEMU's network instead of a gateway
+        var fwd = config.network.mode == .hostOnly ? ",restrict=on" : ""
+        fwd += options.agentTCPPort.map { ",hostfwd=tcp:127.0.0.1:\($0)-:\(agentGuestTCPPort)" } ?? ""
+        // validate() rejects these; never splice an unchecked address into the option string.
+        for f in config.network.portForwards where VMConfig.PortForward.isListenAddress(f.hostAddress) {
+            fwd += ",hostfwd=\(f.proto.rawValue):\(f.hostAddress):\(f.hostPort)-:\(f.guestPort)"
+        }
+        fwd += options.sshPort.map { ",hostfwd=tcp:127.0.0.1:\($0)-:22" } ?? ""
+        // QEMU option values escape commas by doubling them.
+        fwd += options.smbCommand.map {
+            ",guestfwd=tcp:\(SambaServer.guestAddress):445-cmd:\($0.replacingOccurrences(of: ",", with: ",,"))"
+        } ?? ""
+        return "user,id=net0\(fwd)"
+    }
+
+    /// Serial console, GDB stub and control sockets: the same on every machine.
+    static func hostChannels(config: VMConfig, bundle: VMBundle, sockets: QEMUSockets) -> [String] {
+        // The first UART (PL011 on aarch64 virt, COM1 on q35, the modem port on mac99), on a socket for
+        // `vitrinectl console` and copied to console.log.
+        var a = ["-chardev", "socket,id=ser0,path=\(sockets.serial.path),server=on,wait=off,logfile=\(qemuEscape(bundle.consoleLogURL.path)),logappend=on",
+                 "-serial", "chardev:ser0"]
+        // GDB remote stub for kernel debugging, on loopback only.
+        if let port = config.features.gdbPort { a += ["-gdb", "tcp:127.0.0.1:\(port)"] }
+        // Control plane.
+        a += ["-qmp", "unix:\(sockets.qmp.path),server=on,wait=off"]
+        a += ["-qmp", "unix:\(sockets.qmpTools.path),server=on,wait=off"]
         return a
     }
 }

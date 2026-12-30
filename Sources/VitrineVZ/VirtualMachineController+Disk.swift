@@ -5,11 +5,12 @@ import VitrineCore
 extension VirtualMachineController {
     /// Why the system disk can't grow. The app shows its own translated text for each case.
     public enum DiskGrowBlocker: Equatable, Sendable {
-        case macOSGuest, running, inUse(pid: Int32), suspended
+        case macOSGuest, oldMacGuest, running, inUse(pid: Int32), suspended
 
         public var message: String {
             switch self {
             case .macOSGuest: "macOS keeps its Recovery partition behind the system container, so the container can't take extra space. Create the VM with a larger disk instead."
+            case .oldMacGuest: "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk."
             case .running: "Shut the VM down first."
             case .inUse(let pid): "The VM is in use by another process (pid \(pid))."
             case .suspended: "The VM is suspended: start it and shut it down (a saved state expects the current disk size)."
@@ -20,6 +21,7 @@ extension VirtualMachineController {
     /// Why the system disk can't grow, or nil if it can (VM shut down, not suspended).
     public var diskGrowBlocker: DiskGrowBlocker? {
         if config.guestOS == .macOS { return .macOSGuest }
+        if config.guestOS == .oldMac { return .oldMacGuest }
         if state != .stopped && state != .error { return .running }
         if let owner = bundle.lockOwner(), owner.pid != getpid() { return .inUse(pid: owner.pid) }
         if hasSavedState { return .suspended }
@@ -62,6 +64,7 @@ extension VirtualMachineController {
     public func growSystemDiskWhileLocked(to bytes: UInt64, proposedConfig: VMConfig) throws -> VMConfig {
         guard bundle.lockOwner()?.pid == getpid() else { throw VitrineError.backend("disk growth requires the VM lock") }
         guard proposedConfig.guestOS != .macOS else { throw VitrineError.invalidConfig("macOS system disks cannot be grown") }
+        guard proposedConfig.guestOS != .oldMac else { throw VitrineError.invalidConfig(DiskGrowBlocker.oldMacGuest.message) }
         if hasSavedState { throw VitrineError.invalidConfig("The VM is suspended: start it and shut it down first.") }
         try proposedConfig.validate(bundle: bundle)
         guard let disk = proposedConfig.disks.first, let current = DiskImage.virtualSize(of: systemDiskFile(disk)) else {
@@ -80,7 +83,7 @@ extension VirtualMachineController {
     func extendGuestPartitionIfNeeded() {
         guard config.pendingDiskGrow == true else { return }
         let bundle = self.bundle, os = config.guestOS
-        guard os != .macOS, config.account != nil else {
+        guard os != .macOS, os != .oldMac, config.account != nil else {
             finishDiskGrow("could not extend the guest partition: Vitrine has no account to sign in to the guest with; extend it in the guest's disk utility")
             return
         }

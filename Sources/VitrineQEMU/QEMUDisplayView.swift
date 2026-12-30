@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import VitrineAgentHost
+import VitrineCore
 
 /// Shows a QEMU guest's display (VNC framebuffer or SPICE scanout) (IOSurface-backed, aspect-fit) and forwards input.
 public final class QEMUDisplayView: NSView {
@@ -14,6 +15,8 @@ public final class QEMUDisplayView: NSView {
     public var autoResize = true
     /// Swap ⌘ and ⌥ for the guest (its Alt key sits where the Mac has ⌘).
     public var swapCommandOption = false
+    /// ⌘Q, ⌘W and ⌘H go to the guest too: a Mac has uses for them.
+    public var capturesSystemKeys = false
     /// Nearest-neighbour scaling (crisp pixels) instead of smooth scaling.
     public var pixelPerfect = false {
         didSet { imageLayer.magnificationFilter = pixelPerfect ? .nearest : .linear }
@@ -36,6 +39,13 @@ public final class QEMUDisplayView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// What depends on the kind of guest.
+    public func setUp(for config: VMConfig) {
+        guard config.guestOS == .oldMac else { return }
+        capturesSystemKeys = true
+        autoResize = false // its size is chosen in the guest
+    }
 
     public override var acceptsFirstResponder: Bool { true }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -172,8 +182,8 @@ public final class QEMUDisplayView: NSView {
     }
     public override func performKeyEquivalent(with e: NSEvent) -> Bool {
         guard window?.firstResponder === self, e.type == .keyDown else { return false }
-        // Keep ⌘Q / ⌘W / ⌘H for the host; everything else goes to the guest.
-        if e.modifierFlags.contains(.command), ["q", "w", "h"].contains(e.charactersIgnoringModifiers ?? "") { return false }
+        // Keep ⌘Q / ⌘W / ⌘H for the host unless the guest is a Mac; everything else goes to the guest.
+        if !capturesSystemKeys, e.modifierFlags.contains(.command), ["q", "w", "h"].contains(e.charactersIgnoringModifiers ?? "") { return false }
         key(e, down: true); key(e, down: false)
         return true
     }

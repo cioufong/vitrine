@@ -277,7 +277,7 @@ private struct ImportReviewForm: View {
 
     private func engineLabel(_ backend: VMConfig.Backend, _ arch: VMConfig.Architecture) -> String {
         backend == .vz ? "Virtualization.framework"
-            : (arch == .x86_64 ? String(localized: "QEMU (emulated)") : "QEMU")
+            : (arch == .aarch64 ? "QEMU" : String(localized: "QEMU (emulated)"))
     }
 
     @ViewBuilder private var system: some View {

@@ -105,6 +105,7 @@ extension VMConfig.Acceleration3DUnavailability {
     var localizedMessage: String {
         switch self {
         case .macOSGuest: String(localized: "macOS guests already have Metal acceleration.")
+        case .oldMacGuest: String(localized: "Old Macs have no 3D acceleration.")
         case .x86Guest: String(localized: "3D acceleration needs an Arm (aarch64) guest.")
         case .needsQEMU: String(localized: "3D needs the QEMU backend; move the VM to QEMU first.")
         case .windowsSetup: String(localized: "Turn 3D on after Windows setup has finished.")

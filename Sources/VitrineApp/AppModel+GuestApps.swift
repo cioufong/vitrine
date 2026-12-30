@@ -93,6 +93,7 @@ extension AppModel {
             // needs the user's confirmation. Starting and suspending lose nothing.
             guard running else { return }
             NSApp.activate()
+            if controller(for: bundle)?.needsShutDownInGuest == true { return stop(bundle) } // only says how
             let alert = NSAlert()
             alert.messageText = String(localized: "Shut down “\(bundle.name)”?")
             alert.informativeText = String(localized: "A link or shortcut asked Vitrine to shut this virtual machine down. Unsaved work in the guest will be lost.")

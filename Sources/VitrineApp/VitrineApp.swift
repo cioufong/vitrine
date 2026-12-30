@@ -115,6 +115,10 @@ struct VitrineCommands: Commands {
                 Button("Shut Down") { model.stop(b) }.disabled(!running)
                 Button("Restart") { model.restart(b) }.disabled(!running)
                 Button("Force Stop") { model.stop(b, force: true) }.disabled(!running && !c.hasLiveBackend)
+                if c.config.guestOS == .oldMac {
+                    Divider()
+                    DiscMenuItems(bundle: b, controller: c)
+                }
                 Divider()
                 Button("Take Snapshot…") { model.configTab = .snapshots; openWindow(id: "config", value: b.url.path) }
                     .keyboardShortcut("s", modifiers: [.command, .control])
@@ -129,12 +133,16 @@ struct VitrineCommands: Commands {
                 Button("Open Serial Console") { model.openSerialConsole(b) }
                     .disabled(c.state != .running || c.config.guestOS == .macOS)
                 Divider()
-                Button("Install Vitrine Agent") { model.installAgent(b) }.disabled(c.state != .running)
+                if c.config.supportsAgent {
+                    Button("Install Vitrine Agent") { model.installAgent(b) }.disabled(c.state != .running)
+                }
                 if c.config.guestOS == .macOS {
                     Button("Allow Vitrine Agent Control…") { model.allowAgentControl(b) }
                         .disabled(c.state != .running || !(c.agentLacksPermissions || c.agentLacksFullDiskAccess))
                 }
-                Button("Add Apps to Launchpad") { model.createLaunchers(b) }.disabled(c.state != .running)
+                if c.config.supportsAgent {
+                    Button("Add Apps to Launchpad") { model.createLaunchers(b) }.disabled(c.state != .running)
+                }
                 Button("Configure…") { model.configTab = .general; openWindow(id: "config", value: b.url.path) }
                     .keyboardShortcut(",", modifiers: [.command, .shift])
             } else {
@@ -160,6 +168,7 @@ struct VitrineCommands: Commands {
                     model.toggleCoherence(b)
                 }
                 .keyboardShortcut("c", modifiers: [.command, .control])
+                .disabled(model.controller(for: b)?.config.supportsAgent == false)
                 Button(model.pictureInPicture.contains(b.url.path) ? "Exit Picture in Picture" : "Enter Picture in Picture") {
                     model.togglePictureInPicture(b)
                 }
@@ -288,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if transferring, !MainActor.assumeIsolated({ model.askBeforeStopping() }) { return .terminateCancel }
         guard transferring || !model.liveControllers.isEmpty else { removeDockIcons(); return .terminateNow }
         // VMs with a drive attached can't be suspended safely: ask before shutting them down.
-        let blocked = MainActor.assumeIsolated { model.activeControllers.filter { $0.suspendBlocker != nil } }
+        let blocked = MainActor.assumeIsolated { model.activeControllers.filter { $0.suspendBlocker != nil && !$0.needsShutDownInGuest } }
         if !blocked.isEmpty {
             let alert = NSAlert()
             let names = ListFormatter.localizedString(byJoining: blocked.map(\.bundle.name))

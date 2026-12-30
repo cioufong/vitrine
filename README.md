@@ -63,6 +63,7 @@ unless you allow them (see the security note in [docs/mcp.md](docs/mcp.md#securi
 | One-click macOS | macOS 27 provisioning + automatic agent installation |
 | One-click Linux desktop | Debian 13, Ubuntu 26.04 LTS and Fedora 45 with Xfce, from cloud image + cloud-init |
 | Windows 11 on Arm / x64 | QEMU + HVF / experimental TCG emulation |
+| Old Macs (PowerPC) | Mac OS 9 and Mac OS X 10.4 and 10.5 from your own disc, on QEMU emulation: experimental, and not tested with those systems yet (only with Darwin 8, the open-source core of 10.4). No sound, shared clipboard or folders, or seamless mode |
 | Snapshots | APFS clones of bundle-contained disks, optional memory state; see snapshot safety below |
 | Backups | A VM that is shut down as one compressed `.vitrinebackup` file, with a password if you like; restored as a new VM on this or another Mac. See [backup and restore](#backup-and-restore) |
 | Another folder or disk | A VM that is shut down can be kept in any folder or on an external APFS disk, and brought back. See [keeping a VM elsewhere](#keeping-a-vm-elsewhere) |
@@ -165,6 +166,7 @@ matter how many guest windows are open. (The code calls this feature *Coherence*
 - Apple Silicon Mac, macOS 14+ (macOS 27 recommended: automatic macOS account setup, ASIF disks)
 - Xcode 16+ / Swift 6 to build
 - For Windows / x86_64 guests: `brew install qemu swtpm`
+- For old Macs (PowerPC): `brew install qemu`
 - For Windows shared folders and host-to-guest file drops: `brew install samba`
 - Linux seamless integration requires an X11 session; Wayland is not supported.
 
@@ -187,6 +189,10 @@ Use **File → New…** (the Installation Assistant):
 - **Linux** — any arm64 installer ISO (Ubuntu, Fedora, Debian…).
 - **Windows 11** — pick a Microsoft ISO; choose Arm64 (recommended — x64 apps run through Prism) or
   x64 (full emulation, experimental).
+- **Old Mac (PowerPC)** — experimental: pick an image (.iso, .cdr or .toast) of your own Mac OS 9, or
+  Mac OS X 10.4 or 10.5, disc. Use one that was sold on its own: discs that came with a Mac usually only
+  install on that model. Vitrine can't ask such a system to shut down: choose Shut Down in its own menu.
+  These systems get no security updates any more.
 
 The first boot of a ready-made Linux desktop downloads its packages, so it needs a network. Here it took
 about 3 minutes for Fedora, 7 for Ubuntu and 13 for Debian. If it was interrupted in Ubuntu or Fedora,
@@ -210,6 +216,8 @@ vitrinectl create dev --user me --password '…'            # macOS VM
 vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # or ubuntu-26.04, fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # any Linux ISO (VZ)
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # unattended Windows 11
+vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac, from your own disc (experimental)
+vitrinectl disc tiger --insert Disc2.cdr                  # change discs, also while it runs; run --from-disc starts from it
 #   Setup answers in the ISO's own language (sources/lang.ini); --locale zh-TW picks one
 vitrinectl set win --eject                                # after install: detach installer + seed media
 vitrinectl agent probe win --editor Notepad               # end-to-end agent check (QEMU guests)
@@ -401,9 +409,8 @@ and scripted agents; they never boot guests.
 - Linux guests: seamless mode on Wayland sessions (today it needs X11); RTF and HTML in the clipboard,
   which macOS guests already have.
 - Backups: incremental and scheduled ones, and exporting snapshots (a whole VM can be exported today).
-- Old Mac systems, with their apps in windows of their own: PowerPC first (Mac OS 9, and Mac OS X for
-  PowerPC), on QEMU and with the user's own install media. Whether they run well enough is checked first
-  ([#39](https://github.com/cioufong/vitrine/issues/39)).
+- Old Macs ([#39](https://github.com/cioufong/vitrine/issues/39)): tests with real Mac OS 9 and Mac OS X
+  discs, sound, and their apps in windows of their own.
 - Export to other formats, the reverse of the importers.
 - Templates for every guest type, not only Windows: install once, create many.
 - Start VMs at login, and scheduled start and stop.

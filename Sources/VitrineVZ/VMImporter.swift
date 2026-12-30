@@ -26,6 +26,9 @@ public enum VMImporter {
         guard o.guestOS != .macOS else {
             throw VitrineError.unsupported("a macOS disk alone can't be imported (it needs its platform identity); import the whole VM bundle instead")
         }
+        guard o.guestOS != .oldMac, o.architecture != .ppc else {
+            throw VitrineError.unsupported("disks of old Macs can't be imported")
+        }
         config.architecture = o.architecture
         config.backend = (o.guestOS == .linux && o.architecture == .aarch64) ? .vz : .qemu
         if o.guestOS == .linux { config.boot = .efi }

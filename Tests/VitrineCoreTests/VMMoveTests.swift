@@ -24,7 +24,22 @@ final class VMMoveTests: XCTestCase {
     }
 
     private static func attach() throws { try hdiutil(["attach", image.path, "-nobrowse", "-quiet", "-mountpoint", disk.path]) }
-    private static func detach() throws { try hdiutil(["detach", disk.path, "-force", "-quiet"]) }
+    /// By its device: on a busy Mac the volume can be unmounted and the image still be held for a moment, which hdiutil calls a failure.
+    private static func detach() throws {
+        var info = statfs()
+        guard statfs(disk.path, &info) == 0 else { throw VitrineError.io("no disk at \(disk.path)") }
+        let device = withUnsafeBytes(of: info.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let mountPoint = withUnsafeBytes(of: info.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        // Never the Mac's own disk, when the image isn't attached.
+        guard mountPoint.hasSuffix("/\(disk.deletingLastPathComponent().lastPathComponent)/mount") else { throw VitrineError.io("the disk isn't attached") }
+        for attempt in 1... {
+            do { return try hdiutil(["detach", device, "-force", "-quiet"]) } catch {
+                if !FileManager.default.fileExists(atPath: device) { return }
+                if attempt == 20 { throw error }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+    }
     private static func hdiutil(_ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")

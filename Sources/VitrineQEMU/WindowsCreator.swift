@@ -25,7 +25,7 @@ public enum WindowsCreator {
             switch architecture {
             case .aarch64:
                 return max(4, processors / 2)
-            case .x86_64:
+            case .x86_64, .ppc:
                 // Leave two cores for the host: an emulating vCPU thread never yields, so the guest
                 // must not be allowed to claim every core.
                 return max(4, min(8, processors - 2))

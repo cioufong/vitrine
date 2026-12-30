@@ -47,7 +47,13 @@ enum ImportIssueText {
                         : String(localized: "\(Int(mib)) MB", bundle: bundle)
     }
 
-    static func architectureLabel(_ a: VMConfig.Architecture) -> String { a == .aarch64 ? "Arm64" : "x86_64" }
+    static func architectureLabel(_ a: VMConfig.Architecture) -> String {
+        switch a {
+        case .aarch64: "Arm64"
+        case .x86_64: "x86_64"
+        case .ppc: "PowerPC"
+        }
+    }
 
     /// A sentence for `code` in the app's language; nil for codes only the engine's message describes.
     static func localized(_ code: ImportPlan.Issue.Code, plan: ImportPlan?, bundle: Bundle = .main) -> String? {

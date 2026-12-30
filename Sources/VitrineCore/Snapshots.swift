@@ -307,7 +307,11 @@ public struct SnapshotStore: Sendable {
             new.takeAccess(from: now)
             let removed = old.hostFiles.subtracting(now.hostFiles)
             new.disks.removeAll { $0.readOnly && removed.contains($0.path) }
-            if let disc = new.installMedia, removed.contains(disc) { new.installMedia = nil }
+            if new.guestOS == .oldMac, !memory || now.installMedia == nil {
+                new.installMedia = now.installMedia // what is in the drive stays there; a suspended guest needs the disc it had
+            } else if new.guestOS != .oldMac, let disc = new.installMedia, removed.contains(disc) {
+                new.installMedia = nil
+            }
             if let disc = new.driverMedia, removed.contains(disc) { new.driverMedia = nil }
             if let discs = new.extraMedia, discs.contains(where: removed.contains) { new.extraMedia = discs.filter { !removed.contains($0) } }
         }
@@ -496,7 +500,7 @@ public enum VMCloner {
             // A suspended guest's disks are consistent only with its saved memory, which a clone
             // can't take (it gets a new identity); booting the copy would be like after a power cut.
             if source.hasSavedState {
-                throw VitrineError.invalidConfig("\(source.name) is suspended; shut it down (or discard its suspended state) before cloning it")
+                throw source.oldMacSuspended ?? VitrineError.invalidConfig("\(source.name) is suspended; shut it down (or discard its suspended state) before cloning it")
             }
             var config = try source.loadConfig()
             config.features.sandbox = false // no copy may be deleted by an agent, unless `change` makes it a sandbox

@@ -11,7 +11,8 @@ struct InstallationAssistantView: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
 
-    enum Source: Equatable { case latestMacOS, ipswFile(URL), linuxISO(URL), cloud(CloudImageInstaller.Distro), windowsISO(URL, VMConfig.Architecture) }
+    enum Source: Equatable { case latestMacOS, ipswFile(URL), linuxISO(URL), cloud(CloudImageInstaller.Distro), windowsISO(URL, VMConfig.Architecture),
+                                  oldMac(URL, VMConfig.OldMacSystem) }
     enum Step: Equatable { case chooseSource, details, working, failed(String) }
 
     @State private var step: Step = .chooseSource
@@ -60,8 +61,8 @@ struct InstallationAssistantView: View {
             ScrollView { sources.id("sources") }
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: source, initial: true) {
-                    // What a Windows or Linux image needs is below the tiles; it is there after this update.
-                    guard isWindows || isLinux else { return }
+                    // What a Windows, Linux or old Mac image needs is below the tiles; it is there after this update.
+                    guard isWindows || isLinux || oldMacSystem != nil else { return }
                     DispatchQueue.main.async { page.scrollTo("sources", anchor: .bottom) }
                 }
         }
@@ -99,6 +100,11 @@ struct InstallationAssistantView: View {
                            badge: "QEMU", selected: isWindows) {
                     chooseWindowsISO()
                 }
+                SourceTile(icon: "desktopcomputer", title: String(localized: "Old Mac (PowerPC)"),
+                           subtitle: { if case .oldMac(let u, _) = source { return u.lastPathComponent } else { return String(localized: "Mac OS 9 or Mac OS X 10.4 and 10.5, from your own disc") } }(),
+                           badge: String(localized: "Experimental"), selected: oldMacSystem != nil) {
+                    chooseOldMacDisc()
+                }
             }
             if isWindows {
                 VStack(alignment: .leading, spacing: 8) {
@@ -120,6 +126,7 @@ struct InstallationAssistantView: View {
                 }
                 .font(.callout)
             }
+            if case .oldMac(let disc, let system) = source { oldMacNotes(disc, system) }
             if isLinux {
                 HStack(spacing: 14) {
                     Text("Get an arm64 installer:").foregroundStyle(.secondary)
@@ -135,6 +142,9 @@ struct InstallationAssistantView: View {
 
     var isLinux: Bool { if case .linuxISO = source { return true } else { return false } }
     var isCloud: Bool { if case .cloud = source { return true } else { return false } }
+    var oldMacSystem: VMConfig.OldMacSystem? { if case .oldMac(_, let system) = source { return system } else { return nil } }
+    /// Vitrine sets up an account in the VM.
+    private var asksForAccount: Bool { (provisioningAvailable && !isLinux && !isWindows && oldMacSystem == nil) || isCloud || isWindows }
     var isWindows: Bool { if case .windowsISO = source { return true } else { return false } }
 
     func chooseWindowsISO() {
@@ -157,12 +167,37 @@ struct InstallationAssistantView: View {
         }
     }
 
+    func chooseOldMacDisc() {
+        guard let disc = AppModel.askForDisc() else { return }
+        do { try OldMacDisc.checkInstaller(disc) } catch { return model.report(error, "This disc can't be used") }
+        let system = oldMacSystem ?? .osx
+        source = .oldMac(disc, system)
+        settings.suggestOldMac(system)
+    }
+
+    private func oldMacNotes(_ disc: URL, _ system: VMConfig.OldMacSystem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("System on the disc", selection: Binding(get: { system }, set: { source = .oldMac(disc, $0); settings.suggestOldMac($0) })) {
+                Text(verbatim: "Mac OS 9").tag(VMConfig.OldMacSystem.os9)
+                Text("Mac OS X for PowerPC (10.4 and 10.5)").tag(VMConfig.OldMacSystem.osx)
+            }
+            .pickerStyle(.radioGroup)
+            Text("Vitrine doesn't supply the system. Use an image of a disc you own, and one that was sold on its own: discs that came with a Mac usually only install on that model. The PowerPC processor is emulated, so it is slow.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(OldMacText.securityNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if (try? QEMUEnvironment.detect()) == nil {
+                Label("Requires QEMU: brew install qemu", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+        }
+        .font(.callout)
+    }
+
     // MARK: Step 2 — name, account, resources
 
     var details: some View {
         HStack(alignment: .top, spacing: 24) {
             VStack(spacing: 10) {
-                Image(systemName: isWindows ? "pc" : (isCloud ? "shippingbox" : (isLinux ? "terminal" : "apple.logo"))).font(.system(size: 64, weight: .light))
+                Image(systemName: oldMacSystem != nil ? "desktopcomputer" : isWindows ? "pc" : (isCloud ? "shippingbox" : (isLinux ? "terminal" : "apple.logo"))).font(.system(size: 64, weight: .light))
                 Text(sourceLabel).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(width: 170)
@@ -173,7 +208,7 @@ struct InstallationAssistantView: View {
                     LabeledContent("Saved in", value: VMLibrary.root.path).font(.caption)
                     if nameTaken { Text("A VM with this name already exists.").foregroundStyle(.red).font(.caption) }
                 }
-                if (provisioningAvailable && !isLinux && !isWindows) || isCloud || isWindows {
+                if asksForAccount {
                     Section {
                         TextField("Full name", text: $fullName)
                         TextField("Account name", text: $username)
@@ -187,8 +222,19 @@ struct InstallationAssistantView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if oldMacSystem != nil {
+                    Text("The system's own installer asks for everything else. The new disk is empty: if the installer doesn't offer it, erase it with the disc's disk utility first (Drive Setup in Mac OS 9, Disk Utility in Mac OS X).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Customize settings before installation", isOn: $customize)
-                if customize {
+                if customize, let system = oldMacSystem {
+                    Section("Hardware") {
+                        ValueSlider("Memory", selection: $settings.oldMacMemoryMiB.value, values: system.memoryChoices, format: OldMacText.memory)
+                        ValueSlider("Disk (grows as needed)", selection: $settings.oldMacDiskGB.value, values: [4, 10, 20, 40, 60, 80, 120]) {
+                            String(localized: "\($0) GB")
+                        }
+                    }
+                } else if customize {
                     Section("Hardware") {
                         ValueSlider("Processors", selection: $cpus, values: Array(2...max(2, ProcessInfo.processInfo.processorCount))) { "\($0)" }
                         ValueSlider("Memory", selection: $settings.memoryGB.value, values: Array(4...max(4, Int(ProcessInfo.processInfo.physicalMemory >> 30)))) {
@@ -259,6 +305,7 @@ struct InstallationAssistantView: View {
         case .latestMacOS: return latest.map { "macOS \($0.osVersion)\n(\($0.buildVersion))" } ?? "Latest macOS"
         case .ipswFile(let u), .linuxISO(let u): return u.lastPathComponent
         case .cloud(let d): return d.name
+        case .oldMac(let u, let system): return "\(u.lastPathComponent)\n(\(system.label))"
         case .windowsISO(let u, let a): return "\(u.lastPathComponent)\n(\(a == .aarch64 ? "Arm64" : "x64, emulated"))"
         }
     }
@@ -268,7 +315,7 @@ struct InstallationAssistantView: View {
     var detailsValid: Bool {
         let n = settings.name.value.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, !n.contains("/"), !nameTaken else { return false }
-        if ((provisioningAvailable && !isLinux && !isWindows) || isCloud || isWindows) && (username.isEmpty || password.count < 4) { return false }
+        if asksForAccount && (username.isEmpty || password.count < 4) { return false }
         return true
     }
 
@@ -284,6 +331,7 @@ struct InstallationAssistantView: View {
     func create() {
         if case .linuxISO(let iso) = source { createLinux(iso: iso); return }
         if case .cloud(let distro) = source { createCloud(distro); return }
+        if case .oldMac(let disc, let system) = source { createOldMac(disc: disc, system: system); return }
         if case .windowsISO(let iso, let arch) = source { createWindows(iso: iso, arch: arch); return }
         var opts = MacInstaller.Options(name: settings.name.value.trimmingCharacters(in: .whitespaces))
         opts.cpuCount = cpus
@@ -302,7 +350,7 @@ struct InstallationAssistantView: View {
                 let ipsw: URL
                 switch src {
                 case .ipswFile(let url), .linuxISO(let url): ipsw = url // Linux returns earlier via createLinux
-                case .cloud, .windowsISO: return
+                case .cloud, .windowsISO, .oldMac: return
                 case .latestMacOS:
                     let info = try await RestoreImages.latestSupported()
                     phase = String(localized: "Downloading macOS \(info.osVersion)…")
@@ -408,6 +456,21 @@ extension InstallationAssistantView {
             } catch {
                 step = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    func createOldMac(disc: URL, system: VMConfig.OldMacSystem) {
+        var o = OldMacCreator.Options(name: settings.name.value.trimmingCharacters(in: .whitespaces), system: system, disc: disc)
+        o.memoryMiB = settings.oldMacMemoryMiB.value
+        o.diskBytes = UInt64(settings.oldMacDiskGB.value) << 30
+        do {
+            let bundle = try OldMacCreator.create(o)
+            model.refresh()
+            dismissWindow(id: "assistant")
+            model.start(bundle)
+            openWindow(id: "vm", value: bundle.url.path)
+        } catch {
+            step = .failed(VMMoveText.message(for: error))
         }
     }
 

@@ -43,6 +43,8 @@ public final class QEMUMachine: @unchecked Sendable {
     private var lettingGuestGo = false
     /// Set before `start` to put the VM on a vmnet or bridged network instead of user networking.
     public var netdev: String?
+    /// Set before `start`, for an old Mac: start from the disc once, whatever is on the disk.
+    public var startsFromDisc = false
     private var userNetworking: Bool { config.network.isConnected && config.network.mode != .gateway && netdev == nil }
 
     public init(bundle: VMBundle, config: VMConfig) throws {
@@ -95,7 +97,7 @@ public final class QEMUMachine: @unchecked Sendable {
     public static func launchPlan(config: VMConfig, env: QEMUEnvironment, runtime: Runtime3D?,
                                   base: [String: String], logDirectory: URL? = nil) throws -> LaunchPlan {
         guard config.display.acceleration3D else {
-            return LaunchPlan(executable: env.system(config.effectiveArchitecture), environment: base, workingDirectory: nil)
+            return LaunchPlan(executable: try env.requireSystem(config.effectiveArchitecture), environment: base, workingDirectory: nil)
         }
         guard let runtime else {
             // The switch already shows on (e.g. a new Mac, or an app update that needs a newer runtime):
@@ -143,7 +145,7 @@ public final class QEMUMachine: @unchecked Sendable {
         try fm.createDirectory(at: bundle.socketDirectory, withIntermediateDirectories: true)
         let startup = Self.startupSockets(config: config, sockets: sockets)
         for s in startup.stale { try? fm.removeItem(at: s) }
-        try prepareEFIVariables()
+        if config.guestOS != .oldMac { try prepareEFIVariables() }
         let needsTPM = config.guestOS == .windows
         try checkNotStopped()
         if needsTPM { try startTPM() }
@@ -167,6 +169,10 @@ public final class QEMUMachine: @unchecked Sendable {
         var options = QEMUArguments.Options(withTPM: needsTPM, incomingState: resume ? bundle.qemuStateURL : nil,
                                             agentTCPPort: agentTCPPort, sshPort: sshPort, smbCommand: samba?.command)
         options.netdev = netdev
+        if config.guestOS == .oldMac {
+            options.disc = config.oldMacDisc(in: bundle)
+            options.startsFromDisc = QEMUArguments.oldMacStartsFromDisc(config, bundle: bundle, resume: resume, requested: startsFromDisc)
+        }
         if agentTCPPort != nil { options.agentToken = try bundle.agentToken() }
         let args = QEMUArguments.build(config: config, bundle: bundle, env: env, sockets: sockets, options: options)
         if !fm.fileExists(atPath: bundle.qemuLogURL.path) { fm.createFile(atPath: bundle.qemuLogURL.path, contents: nil) }
@@ -305,7 +311,7 @@ public final class QEMUMachine: @unchecked Sendable {
         switch attachment {
         case .image(let path, let readOnly):
             guard FileManager.default.isReadableFile(atPath: path) else { throw VitrineError.io("can't read \(path)") }
-            let node = "\(id)-img"
+            let node = "\(id)-img", bus = QEMUArguments.usbBus(config)
             // UDIF disk images (.dmg) carry a container format; QEMU's dmg driver reads them (read-only).
             let udif = DiskImage.isUDIF(URL(fileURLWithPath: path))
             let ro = readOnly || udif
@@ -316,7 +322,7 @@ public final class QEMUMachine: @unchecked Sendable {
             }
             do {
                 try await control {
-                    try $0.execute("device_add", arguments: ["driver": "usb-storage", "bus": "xhci.0", "id": id,
+                    try $0.execute("device_add", arguments: ["driver": "usb-storage", "bus": bus, "id": id,
                                                              "drive": node, "removable": true])
                 }
             } catch {
@@ -325,6 +331,7 @@ public final class QEMUMachine: @unchecked Sendable {
             }
             return nil
         case .host(let device):
+            guard config.guestOS != .oldMac else { throw VitrineError.unsupported(Self.noHostUSBOnOldMacs) }
             let logStart = (try? FileManager.default.attributesOfItem(atPath: bundle.qemuLogURL.path)[.size] as? UInt64) ?? 0
             try await control {
                 try $0.execute("device_add", arguments: ["driver": "usb-host", "bus": "xhci.0", "id": id,
@@ -334,6 +341,34 @@ public final class QEMUMachine: @unchecked Sendable {
             let lines = (Self.output(of: bundle.qemuLogURL, from: logStart) ?? "")
                 .split(separator: "\n").filter { $0.contains("libusb") || $0.contains("usb-host") }
             return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        }
+    }
+
+    static let noHostUSBOnOldMacs = "old Mac VMs can't use this Mac's USB devices; a disk image can be plugged in"
+
+    // MARK: Disc drive
+
+    /// Puts another disc in an old Mac's drive, or takes the one in it out (nil). A guest that uses the disc keeps the
+    /// drive locked; it is asked to let go of it.
+    public func changeDisc(to disc: URL?) async throws {
+        guard config.guestOS == .oldMac else { throw VitrineError.unsupported("only old Mac VMs have a disc drive to change discs in") }
+        for attempt in 0... {
+            do {
+                try await control {
+                    if let disc {
+                        try $0.execute("blockdev-change-medium", arguments: ["id": QEMUArguments.discDrive, "filename": disc.path,
+                                                                             "format": "raw", "read-only-mode": "read-only"])
+                    } else {
+                        try $0.execute("eject", arguments: ["id": QEMUArguments.discDrive])
+                    }
+                }
+                return
+            } catch where "\(error)".contains("is locked") {
+                guard attempt < 3 else {
+                    throw VitrineError.invalidConfig("the guest is using the disc in the drive; eject it there first (drag it to the Trash)")
+                }
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
     }
 
@@ -353,9 +388,17 @@ public final class QEMUMachine: @unchecked Sendable {
             throw VitrineError.backend("the guest didn't release \(attachment.label); eject it in the guest and try again")
         }
         if case .image = attachment {
-            do {
-                try await control { _ = try $0.execute("blockdev-del", arguments: ["node-name": "\(id)-img"]) }
-            } catch where "\(error)".contains("Failed to find node") {} // removed by an earlier attempt
+            // QEMU lets go of the image a moment after the device is gone, later when it emulates the processor.
+            for attempt in 0... {
+                do {
+                    try await control { _ = try $0.execute("blockdev-del", arguments: ["node-name": "\(id)-img"]) }
+                    break
+                } catch where "\(error)".contains("Failed to find node") {
+                    break // removed by an earlier attempt
+                } catch where "\(error)".contains("is in use") && attempt < 50 {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
         }
     }
 
@@ -729,6 +772,9 @@ public final class QEMUMachine: @unchecked Sendable {
     /// `spice.sock` (startup removes both display sockets), not the saved config: a 3D toggle saved
     /// while a VNC VM runs takes effect at the next start.
     public static func setDisplaySize(bundle: VMBundle, width: Int, height: Int) async throws -> (Int, Int) {
+        if try bundle.loadConfig().guestOS == .oldMac {
+            throw VitrineError.unsupported("choose the resolution of an old Mac in the guest, or with `vitrinectl set --display` while it is shut down")
+        }
         let sockets = QEMUSockets(directory: bundle.socketDirectory)
         if FileManager.default.fileExists(atPath: sockets.spice.path) {
             let request = VMControl.Request(op: .displaySize, width: width, height: height)

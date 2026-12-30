@@ -58,6 +58,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// installed (`convertToQEMU`): disks on the interface in their settings instead of always NVMe,
     /// and the network adapter in the same PCI slot.
     public var virtualizationHardware: Bool?
+    /// Old Macs: the system they run.
+    public var oldMacSystem: OldMacSystem?
 
     public init(name: String, guestOS: GuestOS = .macOS, cpuCount: Int = 4, memoryMiB: UInt64 = 8192) {
         self.name = name
@@ -68,12 +70,14 @@ public struct VMConfig: Codable, Equatable, Sendable {
 
     public enum GuestOS: String, Codable, Sendable, CaseIterable {
         case macOS, linux, windows
+        /// Mac OS 9 or Mac OS X on an emulated PowerPC Mac (`oldMacSystem`).
+        case oldMac
     }
 
     /// Execution engine. nil/`.vz` = Apple Virtualization.framework (fastest); `.qemu` = QEMU child
     /// process (Windows, x86_64 emulation, devices VZ lacks).
     public enum Backend: String, Codable, Sendable, CaseIterable { case vz, qemu }
-    public enum Architecture: String, Codable, Sendable, CaseIterable { case aarch64, x86_64 }
+    public enum Architecture: String, Codable, Sendable, CaseIterable { case aarch64, x86_64, ppc }
 
     public var effectiveBackend: Backend { backend ?? .vz }
     public var effectiveArchitecture: Architecture { architecture ?? .aarch64 }
@@ -81,11 +85,12 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// Why `display.acceleration3D` can't be on for a VM. `message` is English, for the CLI, logs and
     /// validation errors; the app shows a translated sentence per case.
     public enum Acceleration3DUnavailability: Equatable, Sendable, CaseIterable {
-        case macOSGuest, x86Guest, needsQEMU, windowsSetup, windowsBasicDisplay
+        case macOSGuest, oldMacGuest, x86Guest, needsQEMU, windowsSetup, windowsBasicDisplay
 
         public var message: String {
             switch self {
             case .macOSGuest: "macOS guests already have Metal acceleration"
+            case .oldMacGuest: "old Macs have no 3D acceleration"
             case .x86Guest: "3D acceleration needs an Arm (aarch64) guest"
             case .needsQEMU: "3D needs the QEMU backend; move the VM to QEMU first (vitrinectl convert)"
             case .windowsSetup: "turn 3D on after Windows setup has finished"
@@ -97,6 +102,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// Why `display.acceleration3D` can't be on for this VM, or nil when it may be.
     public var acceleration3DUnavailability: Acceleration3DUnavailability? {
         if guestOS == .macOS { return .macOSGuest }
+        if guestOS == .oldMac { return .oldMacGuest }
         if effectiveArchitecture == .x86_64 { return .x86Guest }
         if guestOS == .linux && effectiveBackend != .qemu { return .needsQEMU }
         if guestOS == .windows && installMedia != nil { return .windowsSetup }
@@ -504,7 +510,8 @@ public extension VMConfig {
         if cpuCount > hostCPUs {
             throw VitrineError.invalidConfig("cpuCount \(cpuCount) exceeds host CPUs (\(hostCPUs))")
         }
-        if memoryMiB < VMConfig.minimumMemoryMiB {
+        try validateOldMac(bundle: bundle)
+        if guestOS != .oldMac, memoryMiB < VMConfig.minimumMemoryMiB {
             throw VitrineError.invalidConfig("memory must be at least \(VMConfig.minimumMemoryMiB) MiB")
         }
         if memoryMiB > hostMemoryMiB {
@@ -621,7 +628,8 @@ public extension VMConfig {
             throw VitrineError.invalidConfig("nested virtualization is only available for Linux guests on the Virtualization.framework backend")
         }
         if let bundle {
-            if let media = installMedia, !FileManager.default.fileExists(atPath: bundle.resolve(media).path) {
+            // An old Mac without the file of its disc starts with an empty drive.
+            if guestOS != .oldMac, let media = installMedia, !FileManager.default.fileExists(atPath: bundle.resolve(media).path) {
                 throw VitrineError.fileNotFound(bundle.resolve(media).path)
             }
             if let media = driverMedia, !FileManager.default.fileExists(atPath: bundle.resolve(media).path) {
@@ -685,13 +693,23 @@ extension KeyedDecodingContainer {
     func decode<T: Decodable>(_ key: Key, default value: @autoclosure () -> T) throws -> T {
         try decodeIfPresent(T.self, forKey: key) ?? value()
     }
+
+    /// A value of `T`; an unknown one may be a newer Vitrine's, which the error says.
+    func decodeKnown<T: RawRepresentable & CaseIterable>(_ key: Key, _ what: String) throws -> T where T.RawValue == String {
+        let raw = try decode(String.self, forKey: key)
+        guard let known = T(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription:
+                "unknown \(what) \"\(raw)\" (known: \(T.allCases.map(\.rawValue).joined(separator: ", "))); it may come from a newer Vitrine")
+        }
+        return known
+    }
 }
 
 extension VMConfig {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(name: try c.decode(String.self, forKey: .name),
-                  guestOS: try c.decode(GuestOS.self, forKey: .guestOS),
+                  guestOS: try c.decodeKnown(.guestOS, "guest system"),
                   cpuCount: try c.decode(Int.self, forKey: .cpuCount),
                   memoryMiB: try c.decode(UInt64.self, forKey: .memoryMiB))
         version = try c.decode(.version, default: VMConfig.currentVersion)
@@ -706,7 +724,8 @@ extension VMConfig {
         boot = try c.decodeIfPresent(LinuxBoot.self, forKey: .boot)
         installMedia = try c.decodeIfPresent(String.self, forKey: .installMedia)
         backend = try c.decodeIfPresent(Backend.self, forKey: .backend)
-        architecture = try c.decodeIfPresent(Architecture.self, forKey: .architecture)
+        architecture = try c.contains(.architecture) && !c.decodeNil(forKey: .architecture)
+            ? c.decodeKnown(.architecture, "processor architecture") : nil
         extraMedia = try c.decodeIfPresent([String].self, forKey: .extraMedia)
         driverMedia = try c.decodeIfPresent(String.self, forKey: .driverMedia)
         notes = try c.decode(.notes, default: "")
@@ -718,6 +737,7 @@ extension VMConfig {
         windows3DDriverRemovalFailure = try c.decodeIfPresent(String.self, forKey: .windows3DDriverRemovalFailure)
         guestHostname = try c.decodeIfPresent(String.self, forKey: .guestHostname)
         virtualizationHardware = try c.decodeIfPresent(Bool.self, forKey: .virtualizationHardware)
+        oldMacSystem = try c.decodeIfPresent(OldMacSystem.self, forKey: .oldMacSystem)
     }
 }
 

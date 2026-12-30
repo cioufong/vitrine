@@ -38,7 +38,7 @@ private struct VMWindowContent: View {
             ZStack {
                 Color.black
                 if let q = controller.qemu, let display = q.display, running {
-                    QEMUDisplayRepresentable(display: display, swapCommandOption: controller.config.features.swapCommandOption,
+                    QEMUDisplayRepresentable(display: display, config: controller.config, swapCommandOption: controller.config.features.swapCommandOption,
                                              pixelPerfect: controller.config.features.pixelPerfectScaling)
                     if controller.state == .paused { PausedOverlay { model.togglePause(bundle) } }
                 } else if let vm = controller.virtualMachine, running {
@@ -76,11 +76,13 @@ private struct VMWindowContent: View {
                         Label(controller.state == .paused ? "Resume" : "Pause",
                               systemImage: controller.state == .paused ? "play.fill" : "pause.fill")
                     }.help(controller.state == .paused ? "Resume" : "Pause")
-                    Button { model.toggleCoherence(bundle) } label: {
-                        Label("Seamless", systemImage: "square.on.square")
+                    if controller.config.supportsAgent {
+                        Button { model.toggleCoherence(bundle) } label: {
+                            Label("Seamless", systemImage: "square.on.square")
+                        }
+                        .help("Seamless mode: show the VM's apps as Mac windows (⌃⌘C)")
+                        .disabled(controller.agent?.guestHello == nil || controller.agentLacksDesktop || !controller.config.forRun.features.coherence)
                     }
-                    .help("Seamless mode: show the VM's apps as Mac windows (⌃⌘C)")
-                    .disabled(controller.agent?.guestHello == nil || controller.agentLacksDesktop || !controller.config.forRun.features.coherence)
                     Menu {
                         Button("Suspend") { model.suspend(bundle) }
                             .disabled(controller.suspendUnsupportedReason != nil)
@@ -276,10 +278,12 @@ final class FileDropContainer<Content: NSView>: NSView {
 
 struct QEMUDisplayRepresentable: NSViewRepresentable {
     let display: GuestDisplayConnection
+    let config: VMConfig
     var swapCommandOption = false
     var pixelPerfect = false
     func makeNSView(context: Context) -> QEMUDisplayView {
         let v = QEMUDisplayView(display: display)
+        v.setUp(for: config)
         updateNSView(v, context: context)
         DispatchQueue.main.async { v.window?.makeFirstResponder(v) }
         return v

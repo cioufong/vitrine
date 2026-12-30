@@ -307,12 +307,15 @@ struct VMActionsMenu: View {
             Button("Restart") { model.restart(bundle) }
             Button("Force Stop") { model.stop(bundle, force: true) }
             Divider()
-            Button(model.coherenceActive.contains(bundle.url.path) ? "Exit Seamless Mode" : "Enter Seamless Mode") {
-                model.toggleCoherence(bundle)
+            if controller.config.guestOS == .oldMac { DiscMenuItems(bundle: bundle, controller: controller) }
+            if controller.config.supportsAgent {
+                Button(model.coherenceActive.contains(bundle.url.path) ? "Exit Seamless Mode" : "Enter Seamless Mode") {
+                    model.toggleCoherence(bundle)
+                }
+                Button("Install Vitrine Agent") { model.installAgent(bundle) }
+                Button("Add Apps to Launchpad") { model.createLaunchers(bundle) }
+                    .disabled(controller.agent?.guestHello?.capabilities.contains("apps") != true)
             }
-            Button("Install Vitrine Agent") { model.installAgent(bundle) }
-            Button("Add Apps to Launchpad") { model.createLaunchers(bundle) }
-                .disabled(controller.agent?.guestHello?.capabilities.contains("apps") != true)
         } else if controller.hasLiveBackend {
             // E.g. .error after a suspend that couldn't be undone: the backend still runs.
             Button("Force Stop") { model.stop(bundle, force: true) }
@@ -320,7 +323,11 @@ struct VMActionsMenu: View {
             Button(controller.state == .suspended ? "Resume" : "Start") {
                 model.start(bundle); openWindow(id: "vm", value: bundle.url.path)
             }
-            Button("Start in Recovery Mode") { model.start(bundle, recovery: true); openWindow(id: "vm", value: bundle.url.path) }
+            if controller.config.guestOS == .oldMac {
+                DiscMenuItems(bundle: bundle, controller: controller)
+            } else {
+                Button("Start in Recovery Mode") { model.start(bundle, recovery: true); openWindow(id: "vm", value: bundle.url.path) }
+            }
             if controller.state == .suspended { Button("Discard Suspended State") { model.discardSavedState(bundle) } }
         }
         Divider()
@@ -333,7 +340,7 @@ struct VMActionsMenu: View {
             model.beginExport(bundle)
         }
         .disabled(exportBlocker != nil)
-        .help(exportBlocker.map { VMExportSession.text(for: $0) } ?? "")
+        .help(exportBlocker.map { VMExportSession.text(for: $0, oldMac: controller.config.oldMacSystem) } ?? "")
         Button("Move To…") { model.chooseMoveDestination(bundle) }.disabled(exportBlocker != nil)
         if bundle.libraryURL != bundle.url {
             Button("Move Back to Library…") { model.confirmMove(bundle, to: nil) }.disabled(exportBlocker != nil)
@@ -344,8 +351,29 @@ struct VMActionsMenu: View {
     }
 }
 
+/// The disc drive of an old Mac, in the VM's menus.
+struct DiscMenuItems: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+    let bundle: VMBundle
+    @ObservedObject var controller: VirtualMachineController
+
+    var body: some View {
+        let running = controller.state == .running || controller.state == .paused
+        let off = (controller.state == .stopped || controller.state == .error) && !controller.hasLiveBackend && !model.runsElsewhere(bundle)
+        Button("Change Disc…") { model.chooseDisc(bundle) }
+            .disabled(!off && !(running && !controller.config.features.isolated))
+        Button("Eject Disc") { model.ejectDisc(bundle) }
+            .disabled(!(running || off) || controller.config.installMedia == nil)
+        if !running {
+            Button("Start from Disc") { model.start(bundle, fromDisc: true); openWindow(id: "vm", value: bundle.url.path) }
+                .disabled(!off || controller.config.installMedia == nil)
+        }
+    }
+}
+
 extension VMConfig {
-    var osVersionLabel: String { installedOS ?? guestOS.rawValue.capitalized }
+    var osVersionLabel: String { installedOS ?? VMImportSession.osLabel(guestOS) }
 }
 
 extension VirtualMachineController.RunState {

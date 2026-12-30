@@ -17,6 +17,21 @@ final class NetworkModeDecodingTests: XCTestCase {
         }
     }
 
+    /// A VM of a newer Vitrine says so, rather than what the decoder expected.
+    func testUnknownGuestAndArchitectureMentionANewerVitrine() {
+        let good = String(decoding: config(network: "{}"), as: UTF8.self)
+        let cases = [(#""guestOS":"beos""#, "unknown guest system \"beos\""), (#""guestOS":"linux","architecture":"m68k""#, "unknown processor architecture \"m68k\"")]
+        for (field, message) in cases {
+            let data = Data(good.replacingOccurrences(of: #""guestOS":"linux""#, with: field).utf8)
+            XCTAssertThrowsError(try JSONDecoder().decode(VMConfig.self, from: data)) { error in
+                guard case DecodingError.dataCorrupted(let context) = error else { return XCTFail("\(error)") }
+                XCTAssertTrue(context.debugDescription.contains(message), context.debugDescription)
+                XCTAssertTrue(context.debugDescription.contains("newer Vitrine"), context.debugDescription)
+            }
+        }
+        XCTAssertNoThrow(try JSONDecoder().decode(VMConfig.self, from: Data(good.replacingOccurrences(of: #""guestOS":"linux""#, with: #""guestOS":"linux","architecture":null"#).utf8)))
+    }
+
     func testMissingModeIsNAT() throws {
         XCTAssertEqual(try JSONDecoder().decode(VMConfig.self, from: config(network: "{}")).network.mode, .nat)
     }

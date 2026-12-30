@@ -282,6 +282,7 @@ final class VMImportSession: ObservableObject {
         case .linux: return "Linux"
         case .windows: return "Windows"
         case .macOS: return "macOS"
+        case .oldMac: return "Mac OS (PowerPC)"
         }
     }
 

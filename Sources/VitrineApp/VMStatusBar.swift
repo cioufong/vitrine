@@ -23,7 +23,7 @@ struct VMStatusBar: View {
             stateItem
             desktopItem
             // The agent is in already, but answers only once there is a desktop.
-            if desktop.shown != .installing || agentConnected { agentItem }
+            if config.supportsAgent, desktop.shown != .installing || agentConnected { agentItem }
             if let ip = guestIP, !controller.networkCableDisconnected {
                 Button { copy(ip) } label: { Label(ip, systemImage: "network") }
                     .help("IP address — click to copy")
@@ -163,7 +163,7 @@ struct VMStatusBar: View {
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)
                     .help("Isolated: nothing is shared with this Mac")
                     .accessibilityLabel(Text("Isolated: nothing is shared with this Mac"))
-            } else {
+            } else if config.supportsAgent {
                 StatusToggle(label: "Clipboard sharing", isOn: config.features.clipboard, on: "doc.on.clipboard.fill", off: "doc.on.clipboard",
                              help: config.features.clipboard ? "Clipboard shared — click to stop sharing" : "Clipboard not shared — click to share") {
                     do { try controller.setClipboardSharing(!config.features.clipboard) } catch { model.report(error) }
@@ -175,7 +175,7 @@ struct VMStatusBar: View {
             if controller.guestTakesBluetooth || controller.bluetoothSharing != .off {
                 BluetoothSwitch(controller: controller)
             }
-            if controller.qemu == nil, config.guestOS != .windows {
+            if controller.qemu == nil, config.effectiveBackend == .vz {
                 StatusToggle(label: "Resize display with window", isOn: config.display.autoResize,
                              on: "arrow.up.left.and.arrow.down.right", off: "arrow.up.left.and.arrow.down.right",
                              help: config.display.autoResize ? "Display follows the window size — click to keep it fixed"

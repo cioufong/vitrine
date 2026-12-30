@@ -62,6 +62,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 | 一鍵安裝 macOS | macOS 27 自動佈建＋自動安裝 agent |
 | 一鍵安裝 Linux 桌面 | 以雲端映像檔＋cloud-init 安裝 Debian 13、Ubuntu 26.04 LTS 與 Fedora 45（Xfce）|
 | Windows 11 on Arm／x64 | QEMU＋HVF／實驗性 TCG 模擬 |
+| 舊型 Mac（PowerPC） | 用你自己的光碟安裝 Mac OS 9 與 Mac OS X 10.4、10.5，以 QEMU 模擬：實驗性，尚未用這些系統測試過（只測過 Darwin 8，也就是 10.4 的開放原始碼核心）。沒有聲音、共享剪貼板與資料夾，也沒有無縫模式 |
 | 快照 | 以 APFS 複製套件內的磁碟，可選擇一併保存記憶體狀態；請見下方的快照安全性 |
 | 備份 | 將已關機的虛擬機器輸出成單一壓縮的 `.vitrinebackup` 檔案，可設定密碼；可在這台或另一台 Mac 上還原成新的虛擬機器。請見[備份與還原](#備份與還原) |
 | 其他資料夾或磁碟 | 已關機的虛擬機器可以放在任何資料夾或外接 APFS 磁碟，也能搬回來。請見[把虛擬機器放在別處](#把虛擬機器放在別處) |
@@ -162,6 +163,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # 或任何 MCP 
 - Apple Silicon Mac，macOS 14 以上（建議 macOS 27：可自動設定 macOS 帳號、使用 ASIF 磁碟）
 - 建置需要 Xcode 16 以上／Swift 6
 - Windows／x86_64 客體系統需要：`brew install qemu swtpm`
+- 舊型 Mac（PowerPC）需要：`brew install qemu`
 - Windows 共享資料夾與從主機拖放檔案到客體系統需要：`brew install samba`
 - Linux 無縫整合需要 X11 工作階段；不支援 Wayland。
 
@@ -184,6 +186,9 @@ ad-hoc 建置不需要 Apple 帳號。VZ 自己的橋接網路、VZ USB 直通�
 - **Linux**——任何 arm64 安裝 ISO（Ubuntu、Fedora、Debian……）。
 - **Windows 11**——選擇一個 Microsoft ISO；可選 Arm64（建議——x64 App 透過 Prism 執行）或
   x64（完整模擬，實驗性）。
+- **舊型 Mac（PowerPC）**——實驗性：選擇你自己的 Mac OS 9 或 Mac OS X 10.4、10.5 光碟的映像檔（.iso、.cdr 或
+  .toast）。要用單獨販售的版本：隨 Mac 附的光碟通常只能裝在那個機型上。Vitrine 無法要求這類系統關機，
+  請在它自己的選單選擇「關機」。這些系統已經沒有安全性更新。
 
 現成的 Linux 桌面會在第一次開機時下載套件，因此需要網路。在我們的測試中，Fedora 約需 3 分鐘、Ubuntu 約 7 分鐘、
 Debian 約 13 分鐘。Ubuntu 或 Fedora 若中途被打斷，請在虛擬機器中執行 `sudo vitrine-install-desktop`。
@@ -205,6 +210,8 @@ vitrinectl create dev --user me --password '…'            # macOS 虛擬機器
 vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # 或 ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任何 Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人值守安裝 Windows 11
+vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac，用你自己的光碟（實驗性）
+vitrinectl disc tiger --insert Disc2.cdr                  # 更換光碟，執行中也可以；run --from-disc 從光碟啟動
 vitrinectl set win --eject                                # 安裝完成後：卸除安裝媒體與種子媒體
 vitrinectl agent probe win --editor Notepad               # 端對端 agent 檢查（QEMU 客體系統）
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C 關機
@@ -379,8 +386,8 @@ cloud-init YAML 測試需要 Python 3 與 PyYAML（CI 固定使用 6.0.3）。GU
 - 發佈：Developer ID 簽署與公證，之後可從 App 內安裝更新。
 - Linux 客體系統：Wayland 工作階段下的無縫模式（目前需要 X11）；剪貼板支援 RTF 與 HTML（macOS 客體系統已支援）。
 - 備份：增量備份、排程備份，以及輸出快照（目前已可輸出整台虛擬機器）。
-- 舊版 Mac 系統，並讓其中的 App 各自顯示為視窗：先做 PowerPC（Mac OS 9 與 PowerPC 版 Mac OS X），
-  使用 QEMU 與使用者自己的安裝媒體。會先確認能否順暢執行（[#39](https://github.com/cioufong/vitrine/issues/39)）。
+- 舊型 Mac（[#39](https://github.com/cioufong/vitrine/issues/39)）：用真正的 Mac OS 9 與 Mac OS X 光碟測試、
+  聲音，以及讓其中的 App 各自顯示為視窗。
 - 輸出成其他格式，與輸入功能相對應。
 - 所有客體系統類型都支援範本，不只 Windows：安裝一次，建立多台。
 - 登入時自動啟動虛擬機器，以及排程啟動與停止。

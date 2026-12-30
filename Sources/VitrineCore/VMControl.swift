@@ -31,6 +31,8 @@ public enum VMControl {
             /// displaySize: resize a QEMU 3D VM's display through its owner (`width`, `height`); the
             /// response has the size after the change.
             case displaySize
+            /// disc: puts the image `paths[0]` in an old Mac's drive, or takes the disc in it out (no path).
+            case disc
         }
         public var op: Op
         public var portForward: VMConfig.PortForward?

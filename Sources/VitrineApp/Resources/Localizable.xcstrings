@@ -15671,7 +15671,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "虚拟机已挂起。请先恢复运行，然后关机。"
+            "value": "虚拟机已挂起。请先继续运行，然后关机。"
           }
         },
         "zh-Hant": {
@@ -17724,6 +17724,996 @@
           "stringUnit": {
             "state": "translated",
             "value": "「%1$@」已經不在虛擬機器庫，但原本那份還在 %2$@。要用的話，請把它移到虛擬機器庫；不需要就刪除。"
+          }
+        }
+      }
+    },
+    "Mac OS of that time can't extend its partition onto more space. Create the VM with a larger disk.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当時の Mac OS は、増えた領域にパーティションを広げられません。より大きなディスクで VM を作り直してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当时的 Mac OS 无法把分区扩展到新增的空间。请用更大的磁盘新建虚拟机。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當時的 Mac OS 無法把分割區擴大到新增的空間。請用更大的磁碟建立新的虛擬機器。"
+          }
+        }
+      }
+    },
+    "Old Macs have no 3D acceleration.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧型 Mac には 3D アクセラレーションがありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧款 Mac 没有 3D 加速。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "舊型 Mac 沒有 3D 加速。"
+          }
+        }
+      }
+    },
+    "Restart “%@” from its own menu": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」はゲスト側のメニューから再起動してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“%@”自己的菜单中重新启动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請從「%@」自己的選單重新啟動"
+          }
+        }
+      }
+    },
+    "Shut “%@” down from its own menu": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」はゲスト側のメニューからシステム終了してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“%@”自己的菜单中关机"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請從「%@」自己的選單關機"
+          }
+        }
+      }
+    },
+    "Choose Shut Down in the Special menu inside the virtual machine. It then stops by itself.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン内の「特別」メニューから「システム終了」を選んでください。その後、自動的に停止します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在虚拟机内的“特殊”菜单中选择“关机”。之后虚拟机会自行停止。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在虛擬機器內的「特別」選單選擇「關機」，之後虛擬機器會自行停止。"
+          }
+        }
+      }
+    },
+    "Choose Shut Down in the Apple menu inside the virtual machine. It then stops by itself.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン内のアップルメニューから「システム終了」を選んでください。その後、自動的に停止します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在虚拟机内的苹果菜单中选择“关机”。之后虚拟机会自行停止。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在虛擬機器內的蘋果選單選擇「關機」，之後虛擬機器會自行停止。"
+          }
+        }
+      }
+    },
+    "Choose Restart in the Special menu inside the virtual machine.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン内の「特別」メニューから「再起動」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在虚拟机内的“特殊”菜单中选择“重新启动”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在虛擬機器內的「特別」選單選擇「重新啟動」。"
+          }
+        }
+      }
+    },
+    "Choose Restart in the Apple menu inside the virtual machine.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシン内のアップルメニューから「再起動」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在虚拟机内的苹果菜单中选择“重新启动”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在虛擬機器內的蘋果選單選擇「重新啟動」。"
+          }
+        }
+      }
+    },
+    "If it no longer responds, use Force Stop. That is like pulling the power cord: what isn't saved is lost, and the disk of the virtual machine can be damaged.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "応答しなくなった場合は「強制停止」を使ってください。電源コードを抜くのと同じで、保存していない内容は失われ、仮想マシンのディスクが壊れることもあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果它不再响应，请使用“强制停止”。这如同拔掉电源线：未保存的内容会丢失，虚拟机的磁盘也可能损坏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果它不再回應，請使用「強制停止」。這就像拔掉電源線：尚未儲存的內容會遺失，虛擬機器的磁碟也可能損壞。"
+          }
+        }
+      }
+    },
+    "It can't be suspended now: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在はサスペンドできません: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在无法挂起：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在無法休眠：%@"
+          }
+        }
+      }
+    },
+    "Vitrine can't shut an old Mac down. Keep Vitrine open and choose Shut Down in the menu inside the virtual machine. Forcing it off is like pulling the power cord: what isn't saved is lost, and its disk can be damaged.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine から旧型 Mac をシステム終了することはできません。Vitrine を開いたままにして、仮想マシン内のメニューから「システム終了」を選んでください。強制終了は電源コードを抜くのと同じで、保存していない内容は失われ、ディスクが壊れることもあります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 无法让旧款 Mac 关机。请保持 Vitrine 打开，并在虚拟机内的菜单中选择“关机”。强制关闭如同拔掉电源线：未保存的内容会丢失，其磁盘也可能损坏。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 無法讓舊型 Mac 關機。請讓 Vitrine 保持開啟，並在虛擬機器內的選單選擇「關機」。強制關閉就像拔掉電源線：尚未儲存的內容會遺失，磁碟也可能損壞。"
+          }
+        }
+      }
+    },
+    "Could not change the disc": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクを交換できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更换光盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法更換光碟"
+          }
+        }
+      }
+    },
+    "Choose the image of a Mac disc (.iso, .cdr or .toast).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 用ディスクのイメージ（.iso、.cdr、.toast）を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择 Mac 光盘的映像（.iso、.cdr 或 .toast）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請選擇 Mac 光碟的映像檔（.iso、.cdr 或 .toast）。"
+          }
+        }
+      }
+    },
+    "%@ doesn't exist.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は存在しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 不存在。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 不存在。"
+          }
+        }
+      }
+    },
+    "%@ can't be read.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を読み込めません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取 %@。"
+          }
+        }
+      }
+    },
+    "%@ is empty.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は空です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 是空的。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 是空的。"
+          }
+        }
+      }
+    },
+    "%@ is a .dmg image, which an old Mac's drive can't use. Convert it in Terminal first:\n\n%@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ は .dmg イメージで、旧型 Mac のドライブでは使えません。先にターミナルで変換してください:\n\n%2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 是 .dmg 映像，旧款 Mac 的光驱无法使用。请先在“终端”中转换：\n\n%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 是 .dmg 映像檔，舊型 Mac 的光碟機無法使用。請先在「終端機」轉換：\n\n%2$@"
+          }
+        }
+      }
+    },
+    "%@ is a raw copy of a CD (as in .bin and .cue files). Make an .iso or .cdr image of it first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は CD の生コピー（.bin と .cue のような形式）です。先に .iso か .cdr のイメージにしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 是 CD 的原始副本（如 .bin 和 .cue 文件）。请先将其制作成 .iso 或 .cdr 映像。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 是 CD 的原始拷貝（例如 .bin 與 .cue 檔）。請先把它轉成 .iso 或 .cdr 映像檔。"
+          }
+        }
+      }
+    },
+    "%@ doesn't look like the image of a Mac disc.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ は Mac 用ディスクのイメージではないようです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 看起来不是 Mac 光盘的映像。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 看起來不是 Mac 光碟的映像檔。"
+          }
+        }
+      }
+    },
+    "These systems get no security updates any more. Don't use them for anything confidential on the internet.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのシステムにはもうセキュリティアップデートが提供されません。インターネットで機密情報を扱う用途には使わないでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些系统不再获得安全更新。请不要用它们在互联网上处理任何机密内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些系統已經沒有安全性更新，請不要用它們在網路上處理任何機密內容。"
+          }
+        }
+      }
+    },
+    "Change Disc…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクを交換…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换光盘…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更換光碟…"
+          }
+        }
+      }
+    },
+    "Eject Disc": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクを取り出す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推出光盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出光碟"
+          }
+        }
+      }
+    },
+    "Start from Disc": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクから起動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从光盘启动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從光碟啟動"
+          }
+        }
+      }
+    },
+    "Disc Drive": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクドライブ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光驱"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光碟機"
+          }
+        }
+      }
+    },
+    "Disc": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスク"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光碟"
+          }
+        }
+      }
+    },
+    "Empty": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空的"
+          }
+        }
+      }
+    },
+    "The image isn't there any more, so the drive is empty.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "イメージが見つからないため、ドライブは空です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像已不存在，因此光驱是空的。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像檔已經不在，所以光碟機是空的。"
+          }
+        }
+      }
+    },
+    "The VM reaches nothing: not the internet, not this Mac, not other VMs.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM はどこにも接続できません。インターネットにも、この Mac にも、他の VM にも接続しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机无法连接任何地方：互联网、这台 Mac 和其他虚拟机都不行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器連不到任何地方：網際網路、這台 Mac 和其他虛擬機器都不行。"
+          }
+        }
+      }
+    },
+    "Old Mac (PowerPC)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧型 Mac（PowerPC）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧款 Mac（PowerPC）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "舊型 Mac（PowerPC）"
+          }
+        }
+      }
+    },
+    "Mac OS 9 or Mac OS X 10.4 and 10.5, from your own disc": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お手持ちのディスクから Mac OS 9 または Mac OS X 10.4、10.5"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用你自己的光盘安装 Mac OS 9 或 Mac OS X 10.4、10.5"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用你自己的光碟安裝 Mac OS 9 或 Mac OS X 10.4、10.5"
+          }
+        }
+      }
+    },
+    "Experimental": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実験的"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实验性"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "實驗性"
+          }
+        }
+      }
+    },
+    "This disc can't be used": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このディスクは使えません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法使用这张光盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法使用這張光碟"
+          }
+        }
+      }
+    },
+    "System on the disc": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスクのシステム"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光盘上的系统"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光碟上的系統"
+          }
+        }
+      }
+    },
+    "Mac OS X for PowerPC (10.4 and 10.5)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PowerPC 版 Mac OS X（10.4 と 10.5）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PowerPC 版 Mac OS X（10.4 和 10.5）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PowerPC 版 Mac OS X（10.4 與 10.5）"
+          }
+        }
+      }
+    },
+    "Vitrine doesn't supply the system. Use an image of a disc you own, and one that was sold on its own: discs that came with a Mac usually only install on that model. The PowerPC processor is emulated, so it is slow.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムは Vitrine に含まれません。お持ちのディスクのイメージを使ってください。単体で販売されたものが必要です。Mac に付属していたディスクは、通常その機種にしかインストールできません。PowerPC プロセッサはエミュレーションのため、動作は低速です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 不提供系统。请使用你拥有的光盘的映像，而且须为单独销售的版本：随 Mac 附带的光盘通常只能安装在该机型上。PowerPC 处理器由模拟实现，因此速度较慢。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitrine 不提供系統。請使用你自己擁有的光碟的映像檔，而且要是單獨販售的版本：隨 Mac 附的光碟通常只能裝在那個機型上。PowerPC 處理器是模擬的，所以速度較慢。"
+          }
+        }
+      }
+    },
+    "Requires QEMU: brew install qemu": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QEMU が必要です: brew install qemu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 QEMU：brew install qemu"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 QEMU：brew install qemu"
+          }
+        }
+      }
+    },
+    "The system's own installer asks for everything else. The new disk is empty: if the installer doesn't offer it, erase it with the disc's disk utility first (Drive Setup in Mac OS 9, Disk Utility in Mac OS X).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残りの設定はシステム自体のインストーラで行います。新しいディスクは空です。インストーラに表示されない場合は、先にディスク内のユーティリティ（Mac OS 9 は「ドライブ設定」、Mac OS X は「ディスクユーティリティ」）で消去してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其余设置由系统自己的安装程序询问。新磁盘是空的：如果安装程序没有列出它，请先用光盘中的磁盘工具将其抹掉（Mac OS 9 为 Drive Setup，Mac OS X 为“磁盘工具”）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其餘設定由系統自己的安裝程式詢問。新磁碟是空的：如果安裝程式沒有列出它，請先用光碟裡的磁碟工具清除它（Mac OS 9 是 Drive Setup，Mac OS X 是「磁碟工具程式」）。"
+          }
+        }
+      }
+    },
+    "One PowerPC G4 (emulated)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PowerPC G4 1 基（エミュレーション）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个 PowerPC G4（模拟）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一個 PowerPC G4（模擬）"
+          }
+        }
+      }
+    },
+    "The size the virtual machine starts with. It can also be changed in the guest (Monitors in Mac OS 9, Displays in Mac OS X).": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンの起動時のサイズです。ゲスト内でも変更できます（Mac OS 9 は「モニタ」、Mac OS X は「ディスプレイ」）。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机启动时的尺寸。也可以在客户机内更改（Mac OS 9 为“监视器”，Mac OS X 为“显示器”）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器啟動時的大小。也可以在客體系統內變更（Mac OS 9 是「螢幕」，Mac OS X 是「顯示器」）。"
+          }
+        }
+      }
+    },
+    "Old Macs can't use the Mac's USB devices. Disk images can be connected from the Devices menu, and discs changed under Hard Disk.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧型 Mac では Mac の USB デバイスを使えません。ディスクイメージはデバイスメニューから接続でき、ディスクの交換は「ハードディスク」で行えます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧款 Mac 无法使用这台 Mac 的 USB 设备。磁盘映像可从“设备”菜单连接，光盘可在“硬盘”中更换。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "舊型 Mac 無法使用這台 Mac 的 USB 裝置。磁碟映像檔可以從「裝置」選單連接，光碟可以在「硬碟」更換。"
+          }
+        }
+      }
+    },
+    "Force “%@” off?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を強制終了しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要强制关闭“%@”吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要強制關閉「%@」嗎？"
+          }
+        }
+      }
+    },
+    "This is like pulling the power cord: what isn't saved is lost, and the disk of the virtual machine can be damaged. If it still responds, choose Shut Down in its own menu instead.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電源コードを抜くのと同じで、保存していない内容は失われ、仮想マシンのディスクが壊れることもあります。まだ応答する場合は、ゲスト側のメニューから「システム終了」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这如同拔掉电源线：未保存的内容会丢失，虚拟机的磁盘也可能损坏。如果它仍有响应，请改为在它自己的菜单中选择“关机”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這就像拔掉電源線：尚未儲存的內容會遺失，虛擬機器的磁碟也可能損壞。如果它還有回應，請改從它自己的選單選擇「關機」。"
+          }
+        }
+      }
+    },
+    "The virtual machine is suspended. Resume it and choose Shut Down in the Special menu inside it first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはサスペンド中です。先に再開し、仮想マシン内の「特別」メニューから「システム終了」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已挂起。请先继续运行，并在虚拟机内的“特殊”菜单中选择“关机”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器目前已休眠。請先繼續執行，再從虛擬機器內的「特別」選單選擇「關機」。"
+          }
+        }
+      }
+    },
+    "The virtual machine is suspended. Resume it and choose Shut Down in the Apple menu inside it first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仮想マシンはサスペンド中です。先に再開し、仮想マシン内のアップルメニューから「システム終了」を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚拟机已挂起。请先继续运行，并在虚拟机内的苹果菜单中选择“关机”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虛擬機器目前已休眠。請先繼續執行，再從虛擬機器內的蘋果選單選擇「關機」。"
+          }
+        }
+      }
+    },
+    "Could not resume": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再開できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法继续运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法繼續執行"
           }
         }
       }

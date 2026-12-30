@@ -101,6 +101,27 @@ final class SuspendFailureTests: XCTestCase {
         XCTAssertFalse(QEMUMachine.migrationSettled(nil))
     }
 
+    /// QEMU may still hold the image for a moment after the guest gave the drive back.
+    func testUnpluggedImageIsReleasedOnceQEMULetsGo() async throws {
+        let (machine, bundle) = try machine(threeD: false)
+        let qmpPath = QEMUSockets(directory: bundle.socketDirectory).qmp.path
+        let tries = NSLock(); nonisolated(unsafe) var count = 0
+        let server = try ScriptedQMPServer(path: qmpPath) { cmd in
+            switch cmd {
+            case "qom-list": return #"{"return": []}"#
+            case "blockdev-del":
+                return tries.withLock { count += 1; return count } < 3 ? #"{"error": {"class": "GenericError", "desc": "Node usb1-img is in use"}}"# : #"{"return": {}}"#
+            default: return #"{"return": {}}"#
+            }
+        }
+        defer { server.stop(); try? FileManager.default.removeItem(at: bundle.socketDirectory) }
+        let process = try liveProcess()
+        defer { process.terminate() }
+        machine.adoptForTesting(process: process, control: try QMPClient(socketPath: qmpPath, timeout: 3, commandTimeout: 3))
+        try await machine.detachUSB(.image(path: "/x.img", readOnly: true), id: "usb1")
+        XCTAssertEqual(server.allCommands.filter { $0 == "blockdev-del" }.count, 3)
+    }
+
     /// A 3D VM (virgl blocks migration) is refused before anything is touched: no device unplugged,
     /// not stopped, no migration, and the state it had is reported so the owner keeps it.
     func testThreeDRefusalChangesNothing() async throws {

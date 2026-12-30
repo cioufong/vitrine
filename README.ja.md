@@ -64,6 +64,7 @@ claude mcp add vitrine -- "$PWD/.build/release/vitrinectl" mcp  # または任�
 | ワンクリック macOS | macOS 27 のプロビジョニング＋エージェントの自動インストール |
 | ワンクリック Linux デスクトップ | クラウドイメージ＋cloud-init による Debian 13、Ubuntu 26.04 LTS、Fedora 45（Xfce） |
 | Windows 11 on Arm / x64 | QEMU＋HVF / 実験的な TCG エミュレーション |
+| 旧型 Mac（PowerPC） | お手持ちのディスクから Mac OS 9、Mac OS X 10.4 と 10.5 を QEMU のエミュレーションで実行: 実験的で、これらのシステムではまだ未検証です（検証済みは 10.4 のオープンソースのコアである Darwin 8 のみ）。サウンド、クリップボードとフォルダの共有、シームレスモードはありません |
 | スナップショット | バンドル内のディスクの APFS クローン、メモリ状態は任意。後述の「スナップショットの安全性」を参照 |
 | バックアップ | システム終了した VM を 1 つの圧縮された `.vitrinebackup` ファイルに書き出し、パスワードも設定可能。この Mac や別の Mac で新しい VM として復元できます。[バックアップと復元](#バックアップと復元)を参照 |
 | 別のフォルダやディスク | システム終了した VM を、任意のフォルダや外部の APFS ディスクに置き、あとで戻せます。[VM を別の場所に置く](#vm-を別の場所に置く)を参照 |
@@ -164,6 +165,7 @@ macOS 27 を実行する M1 Max でエンドツーエンドに検証済みです
 - Apple Silicon Mac、macOS 14 以降（macOS 27 を推奨: macOS アカウントの自動セットアップ、ASIF ディスク）
 - ビルドには Xcode 16 以降 / Swift 6
 - Windows / x86_64 ゲストには: `brew install qemu swtpm`
+- 旧型 Mac（PowerPC）には: `brew install qemu`
 - Windows の共有フォルダとホストからゲストへのファイルのドロップには: `brew install samba`
 - Linux のシームレス統合には X11 セッションが必要です。Wayland には対応していません。
 
@@ -186,6 +188,10 @@ Apple が開発者チームに付与する entitlement が必要です。これ�
 - **Linux** — 任意の arm64 インストーラー ISO（Ubuntu、Fedora、Debian…）。
 - **Windows 11** — Microsoft の ISO を選択し、Arm64（推奨 — x64 アプリは Prism 経由で動作）または
   x64（完全エミュレーション、実験的）を選びます。
+- **旧型 Mac（PowerPC）** — 実験的: お持ちの Mac OS 9、または Mac OS X 10.4、10.5 のディスクのイメージ（.iso、.cdr、.toast）を
+  選択します。単体で販売されたものを使ってください。Mac に付属していたディスクは、通常その機種にしか
+  インストールできません。Vitrine からシステム終了を要求できないため、ゲスト側のメニューで「システム終了」を選んでください。
+  これらのシステムにはもうセキュリティアップデートが提供されません。
 
 すぐに使える Linux デスクトップは、初回起動時にパッケージをダウンロードするため、ネットワーク接続が必要です。手元の環境では Fedora で約 3 分、
 Ubuntu で約 7 分、Debian で約 13 分かかりました。Ubuntu または Fedora で途中で中断された場合は、VM 内で
@@ -209,6 +215,8 @@ vitrinectl create dev --user me --password '…'            # macOS VM
 vitrinectl create-linux deb --distro debian-13 --user me --password '…'   # または ubuntu-26.04、fedora-45
 vitrinectl create-linux alpine --iso alpine.iso           # 任意の Linux ISO（VZ）
 vitrinectl create-windows win --iso Win11_Arm64.iso --user me --password '…'   # 無人インストールの Windows 11
+vitrinectl create-oldmac tiger --iso Tiger.cdr --system osx  # PowerPC Mac、お手持ちのディスクから（実験的）
+vitrinectl disc tiger --insert Disc2.cdr                  # ディスクの交換（実行中も可）。run --from-disc でディスクから起動
 vitrinectl set win --eject                                # インストール後: インストーラーとシードのメディアを取り外す
 vitrinectl agent probe win --editor Notepad               # エージェントのエンドツーエンドチェック（QEMU ゲスト）
 vitrinectl run dev [--gui] [--console]                    # Ctrl-C でシャットダウン
@@ -391,8 +399,8 @@ CLI のライフサイクルランナーとエージェントプローブのテ�
 - 配布: Developer ID 署名と公証、その後アプリ内からのアップデートのインストール。
 - Linux ゲスト: Wayland セッションでのシームレスモード（現在は X11 が必要）。クリップボードでの RTF と HTML（macOS ゲストは対応済み）。
 - バックアップ: 増分バックアップ、スケジュールによるバックアップ、スナップショットの書き出し（VM 全体の書き出しは対応済み）。
-- 古い Mac のシステムと、そのアプリを個別のウインドウで表示すること: まず PowerPC（Mac OS 9 と PowerPC 版の Mac OS X）から、
-  QEMU とユーザー自身のインストールメディアを使って対応する。十分に動作するかを先に確認する（[#39](https://github.com/cioufong/vitrine/issues/39)）。
+- 旧型 Mac（[#39](https://github.com/cioufong/vitrine/issues/39)）: 実際の Mac OS 9 と Mac OS X のディスクでの検証、
+  サウンド、アプリを個別のウインドウで表示すること。
 - 他の形式への書き出し（インポート機能の逆方向）。
 - Windows だけでなくすべてのゲスト種別でテンプレートに対応: 一度インストールして、複数作成する。
 - ログイン時の VM の自動起動と、スケジュールによる起動・停止。
